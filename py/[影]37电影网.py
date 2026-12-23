@@ -44,7 +44,8 @@ class Spider(Spider):
                            '(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'),
             'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
             'Accept-Language': 'zh-CN,zh;q=0.9',
-            'Referer': self.host + '/'
+            'Referer': self.host + '/',
+            'Accept-Encoding': 'gzip, deflate'
         }
         self._session = None
         self._last = {}
@@ -76,9 +77,11 @@ class Spider(Spider):
     def _sess(self):
         if self._session is None:
             s = requests.Session()
-            s.trust_env = False
             self._session = s
         return self._session
+
+    def fetch(self, url, headers=None, timeout=15, verify=False, **kwargs):
+        return self._sess().get(url, headers=headers or self.header, timeout=timeout, verify=verify)
 
     def _get(self, url, timeout=15, headers=None, retry=2):
         """增强的GET请求，带重试机制"""
@@ -429,11 +432,12 @@ class Spider(Spider):
         play_page = id if str(id).startswith('http') else self._fix(id)
         headers = {
             'User-Agent': self.header['User-Agent'],
-            'Referer': self.host + '/'
+            'Referer': self.host + '/',
+            'Accept-Encoding': 'gzip, deflate'
         }
         result = {'parse': 1, 'url': play_page, 'playUrl': '', 'header': json.dumps(headers)}
         try:
-            html = self._get(play_page)
+            html = self._get(play_page).replace('\\/', '/')
             # 尝试从播放页提取真实视频地址
             found = re.findall(r'(https?:[^\s"\'<>\\]+\.(?:m3u8|mp4)[^\s"\'<>\\]*)', html)
             if found:

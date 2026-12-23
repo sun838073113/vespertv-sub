@@ -228,7 +228,7 @@ class Spider(Spider):
     def __init__(self):
         self._home_cache      = []
         self._home_cache_time = 0
-        self.header = {"User-Agent": UA, "Referer": HOST + "/"}
+        self.header = {"User-Agent": UA, "Referer": HOST + "/", "Accept-Encoding": "gzip, deflate"}
 
     def getName(self):
         return "量子资源"
@@ -249,7 +249,9 @@ class Spider(Spider):
 
     def _get_json(self, url, timeout=8):
         try:
-            text = self._rsp_text(self.fetch(url, headers=self.header, timeout=timeout))
+            import requests as _rq
+            r = _rq.get(url, headers=self.header, timeout=timeout, verify=False)
+            text = r.text
             return json.loads(text) if text else None
         except Exception:
             return None
@@ -360,7 +362,12 @@ class Spider(Spider):
     # ============================================================
 
     def homeContent(self, filter):
-        return {"class": CLASSES, "filters": FILTERS}
+        result = {"class": CLASSES, "filters": FILTERS, "list": []}
+        try:
+            result["list"] = self.homeVideoContent().get("list", [])
+        except Exception:
+            result["list"] = []
+        return result
 
     def homeVideoContent(self):
         now = int(time.time())

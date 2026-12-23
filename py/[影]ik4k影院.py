@@ -295,7 +295,7 @@ class IKGuard:
         return '; '.join('%s=%s' % (k, v) for k, v in self.ck.items())
 
     def _hd(self, ref=None):
-        hd = {'User-Agent': self.ua, 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'}
+        hd = {'User-Agent': self.ua, 'Accept-Encoding': 'gzip, deflate', 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'}
         if ref:
             hd['Referer'] = ref
         if self.ck:
@@ -432,7 +432,7 @@ class Spider(Spider):
 
     # ========== IKGuard通道: 自管cookie + 挑战检测 + 过盾重试 ==========
     def _ikget(self, url, headers=None, timeout=15000):
-        hd = dict(headers or {'User-Agent': self.ua, 'Referer': self.ref})
+        hd = dict(headers or {'User-Agent': self.ua, 'Referer': self.ref, 'Accept-Encoding': 'gzip, deflate'})
         for i in range(3):
             if time.time() < self._ban_until:
                 _log('ik: ban skip %s' % url[:60])
@@ -454,7 +454,7 @@ class Spider(Spider):
         return ''
 
     def _ikpost(self, url, data, headers=None, timeout=15000):
-        hd = dict(headers or {'User-Agent': self.ua, 'Referer': self.ref, 'X-Requested-With': 'XMLHttpRequest'})
+        hd = dict(headers or {'User-Agent': self.ua, 'Referer': self.ref, 'Accept-Encoding': 'gzip, deflate', 'X-Requested-With': 'XMLHttpRequest'})
         for i in range(3):
             if time.time() < self._ban_until:
                 _log('ik: ban skip post %s' % url[:60])
@@ -523,7 +523,7 @@ class Spider(Spider):
         else:
             _log('ik %s err %s' % (kind, msg[:80]))
     def _rfetch(self, url, headers=None, sec=15):
-        hd = dict(headers or {'User-Agent': self.ua, 'Referer': self.ref})
+        hd = dict(headers or {'User-Agent': self.ua, 'Referer': self.ref, 'Accept-Encoding': 'gzip, deflate'})
         for i in range(2):
             try:
                 try:
@@ -1003,7 +1003,7 @@ class Spider(Spider):
 
     def _m3u8_ok(self, u):
         try:
-            r = requests.get(u, headers={'User-Agent': self.ua, 'Referer': self.ref}, timeout=6, stream=True)
+            r = requests.get(u, headers={'User-Agent': self.ua, 'Referer': self.ref, 'Accept-Encoding': 'gzip, deflate'}, timeout=6, stream=True)
             ok = getattr(r, 'status_code', 0) == 200
             if ok:
                 try:
@@ -1195,7 +1195,7 @@ class Spider(Spider):
             return self._img(p)
         if '.m3u8' in p:
             return self._rewrite_m3u8(p)
-        r = self._rfetch(p, {'User-Agent': self.ua, 'Referer': self.ref}, 15)
+        r = self._rfetch(p, {'User-Agent': self.ua, 'Referer': self.ref, 'Accept-Encoding': 'gzip, deflate'}, 15)
         if r is None:
             return [404, 'text/plain', '']
         if hasattr(r, 'status_code') and r.status_code != 200:
@@ -1203,7 +1203,7 @@ class Spider(Spider):
         return {'code': 200, 'content': r.content, 'headers': {'Content-Type': r.headers.get('Content-Type', 'application/octet-stream')}}
 
     def _rewrite_m3u8(self, url):
-        r = self._rfetch(url, {'User-Agent': self.ua, 'Referer': self.ref}, 15)
+        r = self._rfetch(url, {'User-Agent': self.ua, 'Referer': self.ref, 'Accept-Encoding': 'gzip, deflate'}, 15)
         if r is None:
             return [404, 'text/plain', '']
         if hasattr(r, 'status_code') and r.status_code != 200:

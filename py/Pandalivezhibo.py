@@ -10,15 +10,13 @@ class Spider:
         self.headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
             'Referer': 'https://www.pandalive.co.kr/',
-            'Origin': 'https://www.pandalive.co.kr'
+            'Origin': 'https://www.pandalive.co.kr',
+            'Accept-Encoding': 'gzip, deflate'
         }
-        self.proxies = [
-            "https://hubu.515355.xyz/proxy/?",
-            "https://pol.515355.xyz/proxy/",
-            "https://f00.515355.xyz/proxy/",
-            "https://ce2.515355.xyz/proxy/?",
-        ]
         self._cache = {}
+
+    def fetch(self, url, headers=None, timeout=10, verify=True, **kwargs):
+        return requests.get(url, headers=headers or self.headers, timeout=timeout, verify=verify)
 
     def getName(self):
         return "PandaLive"
@@ -236,11 +234,7 @@ class Spider:
                 return {'list': []}
 
             stream_url = meta['url']
-
-            # 随机打乱代理顺序，避免单线路过载
-            shuffled = list(self.proxies)
-            random.shuffle(shuffled)
-            play_links = [f"代理{i}${p}{stream_url}" for i, p in enumerate(shuffled, 1)]
+            play_links = [f"直播${stream_url}"]
 
             vod = {
                 'vod_id': first_id,

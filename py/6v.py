@@ -105,7 +105,7 @@ class Spider(Spider):
         return {'list': [vod]}
 
     def searchContent(self, key, quick, pg='1'):
-        url = self.host + '/e/search/11index.php'
+        url = self.host + '/e/search/so.php'
         body = 'keyboard=%s&show=title&tempid=1&tbname=article&mid=1&dopost=search&submit=' % quote(key or '')
         html = self._html(url, method='post', data=body, extra_headers={'Content-Type': 'application/x-www-form-urlencoded'})
         return {'list': self._parse_list(html)}
@@ -127,15 +127,15 @@ class Spider(Spider):
             headers.update(extra_headers)
         try:
             if method.lower() == 'post':
-                res = self.fetch(url, headers=headers, data=data, method='post', timeout=20)
+                res = self.fetch(url, headers=headers, data=data, method='post', timeout=15)
             else:
-                res = self.fetch(url, headers=headers, timeout=20)
+                res = self.fetch(url, headers=headers, timeout=15)
             return self._res_text(res)
         except Exception:
             # 某些壳不支持 method 参数，POST 搜索失败时返回空；分类/首页不受影响
             try:
                 if method.lower() == 'post':
-                    res = self.fetch(url, headers=headers, postData=data, timeout=20)
+                    res = self.fetch(url, headers=headers, postData=data, timeout=15)
                     return self._res_text(res)
             except Exception:
                 pass

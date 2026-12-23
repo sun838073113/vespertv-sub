@@ -22,9 +22,11 @@ class Spider(Spider):
         super().__init__()
         self.site = 'https://www.yiqiys.com'
         self.session = requests.Session()
+        self.session.verify = False
         self.session.headers.update({
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-            'Referer': 'https://www.yiqiys.com/'
+            'Referer': 'https://www.yiqiys.com/',
+            'Accept-Encoding': 'gzip, deflate'
         })
         self.cateManual = {
             '电影': '1',
@@ -175,6 +177,10 @@ class Spider(Spider):
             })
         if filter:
             result['filters'] = self.getFilters()
+        try:
+            result['list'] = self.homeVideoContent().get('list', [])
+        except Exception:
+            result['list'] = []
         return result
 
     def homeVideoContent(self):

@@ -159,7 +159,7 @@ class Spider(Spider):
             'User-Agent': self.ua,
             'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
             'Accept-Language': 'zh-CN,zh;q=0.9',
-            'Accept-Encoding': 'identity',
+            'Accept-Encoding': 'gzip, deflate',
             'Referer': self.host + '/',
             'Connection': 'keep-alive',
         }

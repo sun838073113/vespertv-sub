@@ -13,8 +13,14 @@ from base.spider import Spider
 class Spider(Spider):
 
     def init(self, extend=""):
-        self.uid = self.getuid()
-        self.token, self.code = self.getuserinfo()
+        self.uid = ''
+        self.token = ''
+        self.code = ''
+        try:
+            self.uid = self.getuid()
+            self.token, self.code = self.getuserinfo()
+        except Exception:
+            pass
         pass
 
     def getName(self):

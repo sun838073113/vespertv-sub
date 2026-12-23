@@ -374,6 +374,7 @@ class Spider(Spider):
         return {
             "class": CLASSES,
             "filters": FILTERS,
+            "list": self.homeVideoContent().get("list", []),
         }
 
     def homeVideoContent(self):

@@ -147,7 +147,7 @@ class Spider(Spider):
         headers = self._sign_headers('POST', path)
         headers['Content-Type'] = 'application/json'
         try:
-            resp = self.fetch(url, headers=headers, data=json.dumps(payload, ensure_ascii=False))
+            resp = self.post(url, headers=headers, json=payload, timeout=15)
             if not resp:
                 return {}
             return json.loads(resp.text)

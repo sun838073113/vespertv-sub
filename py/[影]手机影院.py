@@ -369,7 +369,7 @@ class Spider(Spider):
     # 首页
     # ============================================================
     def homeContent(self, filter):
-        return {"class": CLASSES, "filters": FILTERS}
+        return {"class": CLASSES, "filters": FILTERS, "list": self.homeVideoContent().get("list", [])}
 
     def homeVideoContent(self):
         now = int(time.time())
