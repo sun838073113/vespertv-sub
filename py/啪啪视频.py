@@ -37,10 +37,10 @@ class Spider(Spider):
         for item in items:
             try:
                 # 1. 提取标题：从 h4 标签下的 a 标签获取
-                name = item.xpath(".//h4[contains(@class,'title')]/a/text()")[0].strip()
+                name = item.xpath(".//h4/a/text()")[0].strip()
                 
                 # 2. 提取链接并截取 ID：从 href="/6/index.php/vod/play/id/116255..." 中提取 116255
-                href = item.xpath(".//h4[contains(@class,'title')]/a/@href")[0]
+                href = item.xpath(".//h4/a/@href")[0]
                 vid = re.search(r'id/(\d+)', href).group(1)
                 
                 # 3. 提取图片：优先获取 data-original (懒加载地址)
@@ -91,16 +91,18 @@ class Spider(Spider):
         }
         return {'list': [vod]}
 
-    def searchContent(self, key, quick, pg):
+    def searchContent(self, key, quick=False, pg='1'):
         url = f"{self.host}/6/index.php/vod/search/page/{pg}/wd/{key}.html"
         rsp = self.fetch(url, headers=self.headers)
         root = self.html(self.cleanText(rsp.text))
         return {'list': self._parse_vod_list(root), 'page': pg}
 
     def playerContent(self, flag, id, vipFlags):
-        # 此类网站通常需要 web 嗅探
-        return {
-            "parse": 1, 
-            "url": id,
-            "header": self.headers
-        }
+        try:
+            rsp = self.fetch(id, headers=self.headers)
+            m = re.search(r'"url"\s*:\s*"(https?:[^"]+?\.m3u8[^"]*)"', rsp.text)
+            if m:
+                return {"parse": 0, "url": m.group(1).replace('\\/', '/'), "header": self.headers}
+        except Exception:
+            pass
+        return {"parse": 1, "url": id, "header": self.headers}

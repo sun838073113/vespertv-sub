@@ -237,7 +237,7 @@ class _Http(object):
             try:
                 self._sess = requests.Session()
                 self._sess.verify = False
-                self._sess.trust_env = False
+                self._sess.trust_env = True
                 self._sess.headers.update({
                     'User-Agent': UA,
                     'Accept-Language': 'zh-CN,zh;q=0.9',
@@ -274,7 +274,7 @@ class _Http(object):
             pass
 
     def request(self, method, url, referer=None, data=None, timeout=15):
-        headers = {'Accept': 'text/html,application/xhtml+xml,application/json,*/*;q=0.8'}
+        headers = {'Accept-Encoding': 'gzip, deflate', 'Accept': 'text/html,application/xhtml+xml,application/json,*/*;q=0.8'}
         if referer:
             headers['Referer'] = referer
         if data is not None:
@@ -515,7 +515,7 @@ class Spider(_BaseSpider):
     # ---------- 道长壳子 T4 标准接口 ----------
 
     @_safe_api
-    def homeContent(self, filter):
+    def homeContent(self, filter=False):
         return {'class': [{'type_id': cid, 'type_name': name} for cid, name in CATS]}
 
     @_safe_api
@@ -527,7 +527,7 @@ class Spider(_BaseSpider):
         return {'list': items}
 
     @_safe_api
-    def categoryContent(self, tid, pg, filter, extend):
+    def categoryContent(self, tid, pg=1, filter=False, extend=""):
         try:
             pg = int(pg)
         except Exception:
@@ -582,7 +582,7 @@ class Spider(_BaseSpider):
         return {'list': [vod]}
 
     @_safe_api
-    def searchContent(self, key, quick, pg='1'):
+    def searchContent(self, key, quick=False, pg='1'):
         try:
             pg = int(pg)
         except Exception:
@@ -601,7 +601,7 @@ class Spider(_BaseSpider):
         return {'list': items, 'page': pg}
 
     @_safe_api
-    def playerContent(self, flag, id, vipFlags):
+    def playerContent(self, flag, id, vipFlags=None):
         try:
             vid, sid, nid = str(id).split('-')[:3]
         except Exception:

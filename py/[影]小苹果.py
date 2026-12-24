@@ -14,6 +14,7 @@ import sys
 sys.path.append('..')
 from base.spider import Spider
 import re
+import base64
 
 class Spider(Spider):
 
@@ -126,30 +127,14 @@ class Spider(Spider):
         for i in urls:
             key = (i.get('key') or i.get('name') or "").strip()
             url = (i.get('url') or "").strip()
-            
-            if key and url:
-                if key in allowed_chinese_keywords:
-                    play_items.append(f"{key}${url}")
-                else:
-                    # 使用预编译的正则表达式检查
-                    matched = False
-                    for pattern, flags in patterns:
-                        if flags:
-                            if re.match(pattern, key, flags):
-                                matched = True
-                                break
-                        else:
-                            if re.match(pattern, key):
-                                matched = True
-                                break
-                    
-                    if matched:
-                        play_items.append(f"{key}${url}")
+            if url:
+                ep_name = re.sub(r'[$#]', ' ', key).strip() or '播放'
+                play_items.append(f"{ep_name}${url}")
 
         play_url = "#".join(play_items)
         
         vod = {
-            'vod_id': v.get('id'),
+            'vod_id': str(v.get('id') or ids[0]),
             'vod_name': v.get('name'),
             'vod_pic': v.get('pic'),
             'vod_year': v.get('year'),
@@ -182,7 +167,14 @@ class Spider(Spider):
             'screeny': '1065',
         }
         if 'http' not in id:
-            id = f"http://c.xpgtv.net/m3u8/{id}.m3u8"
+            token = id
+            try:
+                decoded = base64.b64decode(token + '=' * (-len(token) % 4)).decode('utf-8')
+                if re.fullmatch(r'[A-Za-z0-9_+\-/]+', decoded):
+                    token = decoded
+            except Exception:
+                pass
+            id = f"http://c.xpgtv.net/m3u8/{token}.m3u8"
         return {"parse": 0, "url": id, "header": header}
 
     def localProxy(self, param):
@@ -194,7 +186,7 @@ class Spider(Spider):
             # 简化备注生成逻辑
             remarks = f"更新至{vod.get('updateInfo')}" if vod.get('updateInfo') else vod.get('score', '')
             videos.append({
-                "vod_id": vod['id'],
+                "vod_id": str(vod['id']),
                 "vod_name": vod['name'],
                 "vod_pic": vod['pic'],
                 "vod_remarks": remarks

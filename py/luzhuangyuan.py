@@ -68,7 +68,7 @@ class Spider(BaseSpider):
         if self.s:
             self.s.headers.update(self.headers)
             self.s.verify = False
-        self.timeout = 15
+        self.timeout = 10
         # 分类映射
         self.classes = [
             {"type_id": "10082", "type_name": "国产"},
@@ -130,8 +130,11 @@ class Spider(BaseSpider):
             return ""
         merged = dict(self.headers)
         merged["Referer"] = self.base
-        try:
-            r = self.s.get(url, headers=merged, timeout=self.timeout)
+        for _attempt in range(3):
+            try:
+                r = self.s.get(url, headers=merged, timeout=self.timeout)
+            except Exception:
+                continue
             if r.status_code == 200:
                 try:
                     # 优先从响应内容中解析 charset，避免 apparent_encoding 误判
@@ -146,8 +149,6 @@ class Spider(BaseSpider):
                 except Exception:
                     r.encoding = "utf-8"
                 return r.text
-        except Exception:
-            pass
         return ""
 
     def homeContent(self, filter):
@@ -232,7 +233,10 @@ class Spider(BaseSpider):
             pic = fix_url(pm.group(1), self.host)
 
         # 提取 m3u8 播放地址
-        m3u8_urls = re.findall(r'(https?://[^\s"\'<>]+\.m3u8[^\s"\'<>]*)', html)
+        m3u8_urls = re.findall(r'source:\s*"(https?://[^"]+\.m3u8[^"]*)"', html)
+        if not m3u8_urls:
+            m3u8_urls = re.findall(r'(https?://[^\s"\'<>]+\.m3u8[^\s"\'<>]*)', html)
+        m3u8_urls = [u.replace('\\/', '/') for u in m3u8_urls]
 
         if m3u8_urls:
             play_from_list = ["默认"]
@@ -242,7 +246,7 @@ class Spider(BaseSpider):
             play_url_list = ["#".join(ep_parts)]
         else:
             play_from_list = ["默认"]
-            play_url_list = [f"正片${vid}"]
+            play_url_list = [f"正片${self.base}?detail={vid}"]
 
         result["list"].append({
             "vod_id": vid,
@@ -267,7 +271,9 @@ class Spider(BaseSpider):
             }
             return result
 
-        # 去详情页取m3u8
+        dm = re.search(r'detail=(\d+)', pid)
+        if dm:
+            pid = dm.group(1)
         html = self._fetch(f"{self.base}?detail={pid}")
         if html:
             mm = re.search(r'(https?://[^\s"\'<>]+\.m3u8[^\s"\'<>]*)', html)

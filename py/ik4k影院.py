@@ -295,7 +295,7 @@ class IKGuard:
         return '; '.join('%s=%s' % (k, v) for k, v in self.ck.items())
 
     def _hd(self, ref=None):
-        hd = {'User-Agent': self.ua, 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'}
+        hd = {'User-Agent': self.ua, 'Accept-Encoding': 'gzip, deflate', 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'}
         if ref:
             hd['Referer'] = ref
         if self.ck:
@@ -349,10 +349,10 @@ class IKGuard:
         try:
             self.log('guard: start')
             self.ck.pop('guardret', None)
-            self.req(self.host + '/', ref=self.host + '/', timeout=10)
-            self.req(self.host + '/_guard/html.js?js=easy_slider_html', ref=self.host + '/', timeout=10)
+            self.req(self.host + '/', ref=self.host + '/', timeout=6)
+            self.req(self.host + '/_guard/html.js?js=easy_slider_html', ref=self.host + '/', timeout=6)
             r = self.req(self.host + '/_guard/easy_slide.png?t=%d' % int(time.time() * 1000),
-                         ref=self.host + '/', timeout=10)
+                         ref=self.host + '/', timeout=6)
             if r is None:
                 self.log('guard: png fail')
                 return False
@@ -380,7 +380,7 @@ class IKGuard:
                 seen.append(x)
                 self.ck['guardret'] = base64.b64encode(
                     _rc4(('%dx%d' % (x, gw)).encode('utf-8', 'ignore'), gk[:8].encode('utf-8', 'ignore'))).decode()
-                r3 = self.req(self.host + '/', ref=self.host + '/', timeout=10)
+                r3 = self.req(self.host + '/', ref=self.host + '/', timeout=6)
                 ok = r3 is not None and len(r3.text) > 8000
                 self.log('guard: try x=%d ok=%s' % (x, ok))
                 if ok:
@@ -389,7 +389,7 @@ class IKGuard:
                     self.save()
                     self._got = time.time()
                     return True
-                if len(seen) >= 16:
+                if len(seen) >= 6:
                     break
                 time.sleep(0.3)
             return False
@@ -433,7 +433,7 @@ class Spider(Spider):
     # ========== IKGuard通道: 自管cookie + 挑战检测 + 过盾重试 ==========
     def _ikget(self, url, headers=None, timeout=15000):
         hd = dict(headers or {'User-Agent': self.ua, 'Referer': self.ref})
-        for i in range(3):
+        for i in range(2):
             if time.time() < self._ban_until:
                 _log('ik: ban skip %s' % url[:60])
                 return ''
@@ -441,7 +441,7 @@ class Spider(Spider):
                 hd['Cookie'] = self.ik.cookie_header()
             text = self._ik_raw(url, hd, timeout, 'get', None)
             if text is None:
-                if i < 2 and time.time() >= self._ban_until:
+                if i < 1 and time.time() >= self._ban_until:
                     time.sleep(0.4 * (i + 1))
                     continue
                 return ''
@@ -455,7 +455,7 @@ class Spider(Spider):
 
     def _ikpost(self, url, data, headers=None, timeout=15000):
         hd = dict(headers or {'User-Agent': self.ua, 'Referer': self.ref, 'X-Requested-With': 'XMLHttpRequest'})
-        for i in range(3):
+        for i in range(2):
             if time.time() < self._ban_until:
                 _log('ik: ban skip post %s' % url[:60])
                 return ''
@@ -463,7 +463,7 @@ class Spider(Spider):
                 hd['Cookie'] = self.ik.cookie_header()
             text = self._ik_raw(url, hd, timeout, 'post', data)
             if text is None:
-                if i < 2 and time.time() >= self._ban_until:
+                if i < 1 and time.time() >= self._ban_until:
                     time.sleep(0.4 * (i + 1))
                     continue
                 return ''
@@ -483,7 +483,7 @@ class Spider(Spider):
             if gap < THROTTLE_GAP:
                 time.sleep(THROTTLE_GAP - gap)
             self._last_req = time.time()
-        s = max(8, int((timeout or 15000) / 1000))
+        s = min(10, max(5, int((timeout or 15000) / 1000)))
         r = None
         if method == 'post':
             try:

@@ -21,6 +21,7 @@ class Spider(Spider):
             'Referer': self.site_url + '/',
             'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
             'Accept-Language': 'zh-CN,zh;q=0.9',
+            'Accept-Encoding': 'gzip, deflate',
         }
         # 用户指定的分类与分页地址
         self.categories = [
@@ -62,7 +63,7 @@ class Spider(Spider):
 
     def _fetch(self, url):
         s = requests.Session()
-        s.trust_env = False
+        s.trust_env = True
         r = s.get(url, headers=self.headers, timeout=15, verify=False)
         r.encoding = 'utf-8'
         return r.text
@@ -139,7 +140,7 @@ class Spider(Spider):
 
     # ---------- 首页 ----------
 
-    def homeContent(self, filter):
+    def homeContent(self, filter=False):
         return {
             'class': self.categories,
             'filters': {},
@@ -151,7 +152,7 @@ class Spider(Spider):
 
     # ---------- 分类列表 ----------
 
-    def categoryContent(self, tid, pg, filter, extend):
+    def categoryContent(self, tid, pg=1, filter=False, extend=""):
         result = {
             'list': [],
             'page': pg,
@@ -243,7 +244,7 @@ class Spider(Spider):
 
     # ---------- 播放 ----------
 
-    def playerContent(self, flag, id, vipFlags):
+    def playerContent(self, flag, id, vipFlags=None):
         result = {
             "parse": 0,
             "jx": 0,
@@ -324,7 +325,7 @@ class Spider(Spider):
 
     # ---------- 搜索 ----------
 
-    def searchContent(self, key, quick, pg=1):
+    def searchContent(self, key, quick=False, pg=1):
         result = {
             'list': [],
             'page': pg,

@@ -17,7 +17,7 @@ class Spider(Spider):
             "main": "https://xiaoyakankan.com",
             "tw": "https://tw.xiaoyakankan.com"
         }
-        self.default_host = "tw"
+        self.default_host = "main"
         self.ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
         
         # 视频格式支持
@@ -402,7 +402,7 @@ class Spider(Spider):
             self.log(f"播放地址解析失败：{str(e)}", "ERROR")
             return {"parse": 0, "playUrl": '', "url": id, "header": {"User-Agent": self.ua}}
 
-    def searchContent(self, key, quick):
+    def searchContent(self, key, quick=False, pg='1'):
         result = {"list": []}
         try:
             # 构造Google搜索URL（带站点限定）
@@ -414,7 +414,7 @@ class Spider(Spider):
                 "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
                 "Referer": "https://www.google.com/",
                 "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
-                "Accept-Encoding": "gzip, deflate, br",
+                "Accept-Encoding": "gzip, deflate",
                 "Connection": "keep-alive"
             }
             
@@ -443,7 +443,7 @@ class Spider(Spider):
                         real_link = query_params['q'][0]
                         
                         # 检查链接是否属于目标站点
-                        if self.get_current_host() in real_link:
+                        if 'xiaoyakankan.com' in real_link:
                             # 尝试从链接中提取影片ID
                             vod_id_match = re.search(r'/post/([^/]+)\.html', real_link)
                             if not vod_id_match:

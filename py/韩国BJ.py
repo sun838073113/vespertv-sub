@@ -127,11 +127,19 @@ class Spider(Spider):
             if iframe_elem:
                 play_url = iframe_elem.attr('src')
         
-        if not play_url:
-            script_content = rsp.text
-            filemoon_match = re.search(r'filemoon\.to/e/([a-zA-Z0-9]+)', script_content)
+        play_urls = []
+        if play_url:
+            play_urls.append(('第1集', play_url))
+        if not play_urls:
+            for srv, srv_url in re.findall(r'data-server="([^"]+)"\s+data-url="([^"]+)"', rsp.text):
+                play_urls.append((srv, srv_url))
+        if not play_urls:
+            for srv_url in re.findall(r'loadPlayer\(player,\s*"([^"]+)"', rsp.text):
+                play_urls.append(('第1集', srv_url))
+        if not play_urls:
+            filemoon_match = re.search(r'filemoon\.to/e/([a-zA-Z0-9]+)', rsp.text)
             if filemoon_match:
-                play_url = f"https://filemoon.to/e/{filemoon_match.group(1)}"
+                play_urls.append(('第1集', f"https://filemoon.to/e/{filemoon_match.group(1)}"))
         
         tags = []
         tag_elems = root('a[href*="/tags/"]')
@@ -142,9 +150,9 @@ class Spider(Spider):
         if tags:
             vod['vod_actor'] = ','.join(tags)
         
-        if play_url:
+        if play_urls:
             vod['vod_play_from'] = 'KBJ视频'
-            vod['vod_play_url'] = f"第1集${play_url}"
+            vod['vod_play_url'] = '#'.join(f"{re.sub(r'[$#]', ' ', n)}${u}" for n, u in play_urls)
         
         return {'list': [vod]}
 
@@ -159,7 +167,7 @@ class Spider(Spider):
         result = {}
         
         # 优先直接播放（parse=1），快速
-        if id.startswith('https://filemoon.to/e/'):
+        if id.startswith('http') and ('/e/' in id or 'abyssplayer.com' in id or 'filemoon' in id):
             result["parse"] = 1
             result["playUrl"] = ""
             result["url"] = id

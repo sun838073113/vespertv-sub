@@ -18,7 +18,7 @@ class Spider(Spider):
         self.img_host = 'https://bimg.tangdou.com'  # 图片域名前缀
         self.header = {
             'Accept': 'application/json, text/plain, */*',
-            'Accept-Encoding': 'gzip, deflate, br',
+            'Accept-Encoding': 'gzip, deflate',
             'Accept-Language': 'zh,zh-CN;q=0.9',
             'Connection': 'keep-alive',
             'Host': 'api-h5.tangdou.com',
@@ -27,7 +27,7 @@ class Spider(Spider):
         }
         # 缓存机制
         self.cache = {}
-        self.cache_timeout = 300  # 5分钟缓存
+        self.cache_ttl = 300  # 5分钟缓存
         # 生成UUID (时间戳_随机数格式)
         self.uuid = f"{int(time.time() * 1000)}_{int(time.time() % 100000)}"
         
@@ -156,6 +156,11 @@ class Spider(Spider):
                 return {'list': []}
             
             data_info = share_data['data']
+            play_info = play_data.get('data') or {} if play_data else {}
+            if not data_info.get('title'):
+                data_info['title'] = play_info.get('title', '')
+            if not (data_info.get('cover') or data_info.get('img') or data_info.get('pic')):
+                data_info['cover'] = play_info.get('cover', '')
             
             # 获取简介内容，优先使用API返回的desc或description，否则使用默认简介
             content = data_info.get('desc', data_info.get('description', '')).strip()
@@ -163,7 +168,7 @@ class Spider(Spider):
                 content = '接口源码分享QQ交流群:212706934'
             
             # 修正：拼接完整缩略图URL
-            cover_path = data_info.get('cover', data_info.get('img', ''))
+            cover_path = data_info.get('cover') or data_info.get('img') or data_info.get('pic') or ''
             if cover_path and not cover_path.startswith('http'):
                 cover_url = self.img_host + cover_path
             else:
@@ -194,7 +199,8 @@ class Spider(Spider):
             
             if play_url:
                 # 糖豆视频直接播放，需要处理Referer
-                video_detail["vod_play_url"] = f"{video_detail['vod_name']}${vid}||{play_url}"
+                ep_name = re.sub(r'[$#]', ' ', video_detail['vod_name']).strip() or '播放'
+                video_detail["vod_play_url"] = f"{ep_name}${vid}||{play_url}"
             else:
                 video_detail["vod_play_url"] = ""
             
@@ -220,7 +226,7 @@ class Spider(Spider):
                         videos.append(video)
             else:
                 # 如果搜索API返回空，尝试从首页feed中过滤（仅第一页）
-                if pg == 1:
+                if str(pg) == '1':
                     feed_data = self.get_cached_data("search_feed", 1, 100)
                     if feed_data and 'data' in feed_data:
                         key_lower = key.lower()
@@ -325,7 +331,7 @@ class Spider(Spider):
         current_time = time.time()
         if cache_key in self.cache:
             cached_data, timestamp = self.cache[cache_key]
-            if current_time - timestamp < self.cache_timeout:
+            if current_time - timestamp < self.cache_ttl:
                 return cached_data
         
         # 缓存不存在或已过期，重新获取
@@ -342,7 +348,7 @@ class Spider(Spider):
             current_time = time.time()
             if use_cache and cache_key and cache_key in self.cache:
                 cached_data, timestamp = self.cache[cache_key]
-                if current_time - timestamp < self.cache_timeout:
+                if current_time - timestamp < self.cache_ttl:
                     return cached_data
             
             start_time = time.time()

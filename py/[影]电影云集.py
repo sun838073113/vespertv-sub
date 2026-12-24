@@ -8,7 +8,7 @@ class Spider(Spider):
     def __init__(self):
         self.name = "电影云集"
         self.host = "https://dyyjpro.com"
-        self.timeout = 10000
+        self.timeout = 15
         self.limit = 20
         self.headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"
@@ -37,7 +37,7 @@ class Spider(Spider):
     
     def categoryContent(self, tid, pg, filter, extend):
         result = {}
-        url = f"{self.host}/category/{tid}/" if pg == 1 else f"{self.host}/category/{tid}/page/{pg}/"
+        url = f"{self.host}/category/{tid}/" if str(pg) == '1' else f"{self.host}/category/{tid}/page/{pg}/"
             
         try:
             rsp = self.fetch(url, headers=self.headers, timeout=self.timeout)
@@ -169,11 +169,11 @@ class Spider(Spider):
                 "vod_play_url": "暂无资源$#"
             }
     
-    def searchContent(self, key, quick, pg):
+    def searchContent(self, key, quick=False, pg='1'):
         result = {'list': []}
         try:
             encoded_key = key.replace(" ", "+")
-            url = f"{self.host}/?cat=&s={encoded_key}" if pg == 1 else f"{self.host}/page/{pg}?cat=&s={encoded_key}"
+            url = f"{self.host}/?cat=&s={encoded_key}" if str(pg) == '1' else f"{self.host}/page/{pg}?cat=&s={encoded_key}"
             rsp = self.fetch(url, headers=self.headers, timeout=self.timeout)
             if rsp:
                 result['list'] = self._parse_video_list(rsp.text)
@@ -197,9 +197,13 @@ class Spider(Spider):
         }
     
     def homeVideoContent(self):
-        return {
-            'list': []
-        }
+        try:
+            rsp = self.fetch(f"{self.host}/", headers=self.headers, timeout=self.timeout)
+            if rsp:
+                return {'list': self._parse_video_list(rsp.text)}
+        except Exception:
+            pass
+        return {'list': []}
     
     def isVideoFormat(self, url):
         video_formats = ['.mp4', '.m3u8', '.flv', '.avi', '.mkv', '.wmv', '.rmvb', '.mov']

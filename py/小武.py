@@ -11,10 +11,10 @@ class Spider(Spider):
         pass
 
     def isVideoFormat(self, url):
-        pass
+        return bool(url and any(x in url for x in ['.m3u8', '.mp4', '.flv', '.ts']))
 
     def manualVideoCheck(self):
-        pass
+        return False
 
     def destroy(self):
         pass
@@ -22,7 +22,8 @@ class Spider(Spider):
     host = 'http://asp.xpgtv.com'
 
     headers = {
-        "User-Agent": "okhttp/3.12.11"
+        "User-Agent": "okhttp/3.12.11",
+        "Accept-Encoding": "gzip, deflate"
     }
 
     def homeContent(self, filter):
@@ -82,7 +83,7 @@ class Spider(Spider):
         rsp = self.fetch(f'{self.host}/api.php/v2.vod/androidfilter10086', headers=self.headers, params=params).json()
         result = {}
         result['list'] = self.getlist(rsp['data'])
-        result['page'] = pg
+        result['page'] = int(pg) if str(pg).isdigit() else 1
         result['pagecount'] = 9999
         result['limit'] = 90
         result['total'] = 999999
@@ -94,52 +95,17 @@ class Spider(Spider):
 
         urls = v.get('urls') or []
         play_items = []
-        
-        # 允许的中文关键词列表
-        allowed_chinese_keywords = [
-            '蓝光', '超清', '高清', '标清', '枪版', '全清',
-            '全集', '全', '完整版', '正片', '预告', '花絮'
-        ]
-        
         for i in urls:
-            key = (i.get('key') or i.get('name') or "").strip()
-            url = (i.get('url') or "").strip()
-            
-            if key and url:
-                # 检查是否在允许的中文关键词列表中
-                if key in allowed_chinese_keywords:
-                    play_items.append(f"{key}${url}")
-                else:
-                    # 使用正则表达式匹配数字格式
-                    # 纯数字序号：1, 2, 3... (无限大)
-                    if re.match(r'^\d+$', key):
-                        play_items.append(f"{key}${url}")
-                    # 数字范围：1-10, 11-20 (无限大)
-                    elif re.match(r'^\d+-\d+$', key):
-                        play_items.append(f"{key}${url}")
-                    # 第1集, 第2期, 第3话 (无限大)
-                    elif re.match(r'^第\d+[集期话节]$', key):
-                        play_items.append(f"{key}${url}")
-                    # 第1季, 第2季 (无限大)
-                    elif re.match(r'^第\d+季$', key):
-                        play_items.append(f"{key}${url}")
-                    # 集1, 期2, 话3 (无限大)
-                    elif re.match(r'^[集期话]?\d+$', key):
-                        play_items.append(f"{key}${url}")
-                    # EP1, E01, EP01 (无限大)
-                    elif re.match(r'^E[P]?\d+$', key, re.IGNORECASE):
-                        play_items.append(f"{key}${url}")
-                    # 1080P, 720P, 4K (无限大)
-                    elif re.match(r'^\d+[PpKk]$', key):
-                        play_items.append(f"{key}${url}")
-                    # HD, FHD, UHD
-                    elif re.match(r'^[Hh][Dd]$', key) or re.match(r'^[Ff][Hh][Dd]$', key) or re.match(r'^[Uu][Hh][Dd]$', key):
-                        play_items.append(f"{key}${url}")
-
+            if not isinstance(i, dict):
+                continue
+            key = str(i.get('key') or i.get('name') or '正片').strip().replace('$', ' ').replace('#', ' ')
+            url = str(i.get('url') or '').strip()
+            if url:
+                play_items.append(f"{key or '正片'}${url}")
         play_url = "#".join(play_items)
         
         vod = {
-            'vod_id': v.get('id'),
+            'vod_id': str(v.get('id') or (ids[0] if isinstance(ids, list) and ids else ids)),
             'vod_name': v.get('name'),
             'vod_pic': v.get('pic'),
             'vod_year': v.get('year'),
@@ -157,9 +123,9 @@ class Spider(Spider):
 
     def searchContent(self, key, quick, pg='1'):
         rsp = self.fetch(f'{self.host}/api.php/v2.vod/androidsearch10086?page={pg}&wd={key}', headers=self.headers).json()
-        return {'list': self.getlist(rsp['data']), 'page': pg}
+        return {'list': self.getlist(rsp['data']), 'page': int(pg) if str(pg).isdigit() else 1, 'pagecount': 9999, 'limit': 90, 'total': 999999}
 
-    def playerContent(self, flag, id, vipFlags):
+    def playerContent(self, flag, id, vipFlags=None):
         header = {
             'user_id': 'XPGBOX',
             'token2': 'SnAXiSW8vScXE0Z9aDOnK5xffbO75w1+uPom3WjnYfVEA1oWtUdi2Ihy1N8=',
@@ -184,9 +150,9 @@ class Spider(Spider):
         for vod in data:
             r = f"更新至{vod.get('updateInfo')}" if vod.get('updateInfo') else ''
             videos.append({
-                "vod_id": vod['id'],
-                "vod_name": vod['name'],
-                "vod_pic": vod['pic'],
-                "vod_remarks": r or vod['score']
+                "vod_id": str(vod.get('id', '')),
+                "vod_name": vod.get('name', ''),
+                "vod_pic": vod.get('pic', ''),
+                "vod_remarks": r or vod.get('score', '')
             })
         return videos

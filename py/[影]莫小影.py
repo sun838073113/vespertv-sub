@@ -24,8 +24,8 @@ class Spider(Spider):
     def init(self, extend=""):
         global HOST
         try:
-            r = self.fetch(HOST, headers={"User-Agent": UA}, timeout=15000)
-            if hasattr(r, 'url') and r.url and "moxy" not in r.url:
+            r = self.fetch(HOST, headers={"User-Agent": UA, "Accept-Encoding": "gzip, deflate"}, timeout=15)
+            if hasattr(r, 'url') and r.url and "moxy" not in r.url and "park" not in r.url.lower() and len(getattr(r, "text", "") or "") > 2000:
                 HOST = r.url.rstrip("/")
         except:
             pass
@@ -35,7 +35,7 @@ class Spider(Spider):
         for k, v in {"1":"电影","2":"连续剧","3":"综艺","4":"动漫","5":"短剧"}.items():
             r["class"].append({"type_id": k, "type_name": v})
         try:
-            resp = self.fetch(HOST, headers={"User-Agent": UA}, timeout=30000)
+            resp = self.fetch(HOST, headers={"User-Agent": UA, "Accept-Encoding": "gzip, deflate"}, timeout=15)
             html = resp.text if hasattr(resp, 'text') else str(resp)
             r["list"] = self._items(html)[:60]
         except:
@@ -55,7 +55,7 @@ class Spider(Spider):
                 url = f"{HOST}/vodshow/{cid}--------{pn}---.html"
             else:
                 url = f"{HOST}/vodshow/{cid}-----------.html"
-            resp = self.fetch(url, headers={"User-Agent": UA}, timeout=30000)
+            resp = self.fetch(url, headers={"User-Agent": UA, "Accept-Encoding": "gzip, deflate"}, timeout=15)
             html = resp.text if hasattr(resp, 'text') else str(resp)
             items = self._items(html)
             return {"page": pn, "pagecount": self._pagecount(html), "limit": 50, "total": len(items), "list": items}
@@ -71,7 +71,7 @@ class Spider(Spider):
         vid = m.group(1) if m else ""
         if not vid: return {"list": []}
         try:
-            resp = self.fetch(f"{HOST}/voddetail{vid}.html", headers={"User-Agent": UA}, timeout=30000)
+            resp = self.fetch(f"{HOST}/voddetail{vid}.html", headers={"User-Agent": UA, "Accept-Encoding": "gzip, deflate"}, timeout=15)
             h = resp.text if hasattr(resp, 'text') else str(resp)
         except:
             return {"list": []}
@@ -123,7 +123,7 @@ class Spider(Spider):
     def searchContent(self, key, quick=False, pg="1"):
         try:
             url = f"{HOST}/vodsearch/{quote(str(key))}-------------.html"
-            resp = self.fetch(url, headers={"User-Agent": UA}, timeout=15000)
+            resp = self.fetch(url, headers={"User-Agent": UA, "Accept-Encoding": "gzip, deflate"}, timeout=15)
             html = resp.text if hasattr(resp, 'text') else str(resp)
             if len(html) > 200:
                 return {"list": self._items(html)[:30]}
@@ -144,7 +144,7 @@ class Spider(Spider):
         else:
             url = a
         try:
-            resp = self.fetch(url, headers={"User-Agent": UA}, timeout=30000)
+            resp = self.fetch(url, headers={"User-Agent": UA, "Accept-Encoding": "gzip, deflate"}, timeout=15)
             h = resp.text if hasattr(resp, 'text') else str(resp)
         except:
             return {"url": ""}

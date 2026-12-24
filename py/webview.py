@@ -27,7 +27,14 @@ class Spider(BaseSpider):
         return {'list': self._action_list(), 'page': pg}
 
     def detailContent(self, ids):
-        return {'list': []}
+        try:
+            cfg = json.loads(ids[0]) if ids else {}
+        except Exception:
+            cfg = {}
+        url = cfg.get('url', '') if isinstance(cfg, dict) else ''
+        if not url:
+            return {'list': []}
+        return {'list': [{'vod_id': ids[0], 'vod_name': cfg.get('title', 'webview'), 'vod_pic': '', 'vod_remarks': '', 'vod_play_from': 'webview', 'vod_play_url': '打开$' + url}]}
 
     def searchContent(self, key, quick, pg="1"):
         return {'list': []}
@@ -57,7 +64,6 @@ class Spider(BaseSpider):
         return {'action': {'actionId': 'OPEN_URL', 'type': 'browser', 'title': 'browser',
                            'height': -50, 'textZoom': 100, 'url': value}}
 
-    # ==================== 数据列表 ====================
     def _action_list(self):
         return [
             self._vod('访问网址', {'actionId': '单项输入', 'id': 'text', 'type': 'input',
