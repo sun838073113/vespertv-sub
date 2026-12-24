@@ -1,9 +1,8 @@
-# -*- coding: utf-8 -*-
-# by @PyramidStore AutoGen
 import re
 import sys
 sys.path.append('..')
 import json
+import threading
 from urllib.parse import quote
 from base.spider import Spider
 
@@ -16,28 +15,50 @@ class Spider(Spider):
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
             'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
             'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+            'Accept-Encoding': 'gzip, deflate',
         }
-        self.host = self._get_host()
+        self.host = 'https://www.bzzdyy.com'
+        self._host_ready = False
+        self._home_cache = None
+        self._vod_name = ''
 
-    def _get_host(self):
-        """获取视频站点 URL，失败时从导航页获取"""
-        default_host = 'https://www.bzzdyy.com'
-        try:
-            r = self.fetch(default_host, headers=self.headers, timeout=10, verify=False)
-            if r.status_code == 200:
-                return default_host
-        except Exception:
-            pass
-        try:
-            r = self.fetch(self.nav_host, headers=self.headers, timeout=15, verify=False)
-            html = r.text
-            urls = re.findall(r'url:\s*["\']([^"\']+)["\']', html)
-            for url in urls:
-                if url.startswith('http') and 'xiguadh' not in url:
-                    return url.rstrip('/')
-        except Exception:
-            pass
-        return default_host
+    def _ensure_host(self):
+        if self._host_ready:
+            return self.host
+        self._host_ready = True
+        candidates = ['https://www.bzzdyy.com', 'http://www.xiguazx.cc']
+        box = {}
+        def _nav():
+            try:
+                r = self.fetch(self.nav_host, headers=self.headers, timeout=6, verify=False)
+                urls = []
+                for url in re.findall(r'url:\s*["\']([^"\']+)["\']', r.text):
+                    u = url.rstrip('/')
+                    if u.startswith('http') and 'xiguadh' not in u and 'sotvla' not in u and u not in candidates:
+                        urls.append(u)
+                box['urls'] = urls
+            except Exception:
+                box['urls'] = []
+        def _probe(u):
+            try:
+                r = self.fetch(u, headers=self.headers, timeout=6, verify=False)
+                if r.status_code == 200 and 'stui-vodlist' in r.text:
+                    box[u] = r.text
+            except Exception:
+                pass
+        ts = [threading.Thread(target=_nav)] + [threading.Thread(target=_probe, args=(u,)) for u in candidates]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join(6)
+        for u in candidates + box.get('urls', []):
+            if u not in box:
+                _probe(u)
+            if u in box:
+                self.host = u
+                self._home_html = box[u]
+                return self.host
+        return self.host
 
     def getName(self):
         return '西瓜影院'
@@ -49,10 +70,10 @@ class Spider(Spider):
         return True
 
     def homeContent(self, filter):
+        self._ensure_host()
         try:
-            r = self.fetch(self.host, headers=self.headers, timeout=15, verify=False)
+            r = self.fetch(self.host, headers=self.headers, timeout=8, verify=False)
             html = r.text
-            # 提取主要分类
             nav_match = re.search(r'<ul class="stui-header__menu">(.*?)</ul>', html, re.DOTALL)
             if nav_match:
                 nav_html = nav_match.group(1)
@@ -67,7 +88,6 @@ class Spider(Spider):
                     classes.append({'type_name': name, 'type_id': tid})
             if not classes:
                 raise Exception('No categories found')
-            # 提取首页推荐视频
             videos = self._parse_vodlist(html)
         except Exception:
             classes = [
@@ -79,10 +99,10 @@ class Spider(Spider):
                 {'type_name': '人人专区', 'type_id': '60'},
             ]
             videos = []
+        self._home_cache = videos
         return {"class": classes, "list": videos}
 
     def _parse_vodlist(self, html):
-        """解析视频列表"""
         items = re.findall(
             r'<a class="stui-vodlist__thumb[^"]*"\s+href="([^"]+)"\s+title="([^"]*)"[^>]*data-original="([^"]*)"',
             html
@@ -108,13 +128,24 @@ class Spider(Spider):
         return videos
 
     def homeVideoContent(self):
-        return ''
+        if self._home_cache is not None:
+            return {'list': self._home_cache}
+        try:
+            self._ensure_host()
+            html = getattr(self, '_home_html', '')
+            if not html:
+                html = self.fetch(self.host, headers=self.headers, timeout=8, verify=False).text
+            self._home_cache = self._parse_vodlist(html)
+        except Exception:
+            self._home_cache = []
+        return {'list': self._home_cache}
 
     def categoryContent(self, tid, pg, filter, extend):
+        self._ensure_host()
         pg = int(pg)
         url = f'{self.host}/index.php/vod/type/id/{tid}/page/{pg}.html'
         try:
-            r = self.fetch(url, headers=self.headers, timeout=15, verify=False)
+            r = self.fetch(url, headers=self.headers, timeout=8, verify=False)
             html = r.text
             items = re.findall(
                 r'<a class="stui-vodlist__thumb[^"]*"\s+href="([^"]+)"\s+title="([^"]*)"[^>]*data-original="([^"]*)"',
@@ -149,10 +180,11 @@ class Spider(Spider):
             return {"list": [], "page": pg, "pagecount": 1, "limit": 90, "total": 0}
 
     def detailContent(self, ids):
+        self._ensure_host()
         try:
             vod_id = ids[0] if isinstance(ids, list) else ids
             url = f'{self.host}/index.php/vod/detail/id/{vod_id}.html'
-            r = self.fetch(url, headers=self.headers, timeout=15, verify=False)
+            r = self.fetch(url, headers=self.headers, timeout=8, verify=False)
             html = r.text
             title_match = re.search(r'<h1 class="title">([^<]+)</h1>', html)
             title = title_match.group(1).strip() if title_match else ''
@@ -211,10 +243,11 @@ class Spider(Spider):
             return {"list": []}
 
     def searchContent(self, key, quick, pg="1"):
+        self._ensure_host()
         pg = int(pg)
         url = f'{self.host}/index.php/vod/search/wd/{quote(key)}.html'
         try:
-            r = self.fetch(url, headers=self.headers, timeout=15, verify=False)
+            r = self.fetch(url, headers=self.headers, timeout=8, verify=False)
             html = r.text
             items = re.findall(
                 r'<a class="stui-vodlist__thumb[^"]*"\s+href="([^"]+)"\s+title="([^"]*)"[^>]*data-original="([^"]*)"',
@@ -284,6 +317,7 @@ class Spider(Spider):
         return f'http://127.0.0.1:9978/proxy?do=appdanmu&{query}'
 
     def playerContent(self, flag, id, vipFlags):
+        self._ensure_host()
         try:
             ep_name = ''
             vod_index = ''
@@ -293,13 +327,15 @@ class Spider(Spider):
                 url = parts[1] if len(parts) > 1 else ''
             else:
                 url = id if id.startswith('http') else f'{self.host}{id}'
-            # 从 URL 中提取集数 (nid 参数)
             nid_match = re.search(r'nid/(\d+)\.html', url)
             if nid_match:
                 vod_index = nid_match.group(1)
             danmaku_url = self._build_danmaku_url(self._vod_name, vod_index)
-            r = self.fetch(url, headers=self.headers, timeout=15, verify=False)
+            r = self.fetch(url, headers=self.headers, timeout=8, verify=False)
             html = r.text
+            src_match = re.search(r'(https?://[^"\'<>\s]+\.m3u8[^"\'<>\s]*)', html)
+            if src_match:
+                return {"parse": 0, "url": src_match.group(1).replace('\\/', '/'), "header": self.headers, "danmaku": danmaku_url}
             iframe_match = re.search(r'<iframe[^>]+src="([^"]+)"', html)
             if iframe_match:
                 iframe_url = iframe_match.group(1)

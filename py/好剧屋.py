@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 好剧影视 (好剧屋 www.haojuwu.cc)
 适配 TVBox / 影视仓 / OK影视 等空壳影视 APP 的 Python 源
@@ -22,12 +21,12 @@ try:
     from base.spider import Spider as BaseSpider
 except ImportError:
     class BaseSpider:
-        def fetch(self, url, headers=None, timeout=20, verify=False, cookies=None):
+        def fetch(self, url, headers=None, timeout=10, verify=False, cookies=None):
             s = requests.Session()
             s.trust_env = False
             return s.get(url, headers=headers, timeout=timeout, verify=verify, cookies=cookies)
 
-        def post(self, url, headers=None, data=None, timeout=20, verify=False, cookies=None):
+        def post(self, url, headers=None, data=None, timeout=10, verify=False, cookies=None):
             s = requests.Session()
             s.trust_env = False
             return s.post(url, headers=headers, data=data, timeout=timeout, verify=verify, cookies=cookies)
@@ -106,19 +105,15 @@ class Spider(BaseSpider):
     ],
     }
 
-    # vodshow 段位索引 (共 12 段)
     SHOW_SEG = {'tid': 0, 'area': 1, 'by': 2, 'class': 3, 'lang': 4,
                 'letter': 5, 'plot': 6, 'state': 7, 'page': 8,
                 'tag': 9, 'version': 10, 'year': 11}
     SHOW_LEN = 12
-    # vodsearch 段位: 共 14 段, [0]=wd, [10]=page
     SEARCH_LEN = 14
     SEARCH_WD = 0
     SEARCH_PAGE = 10
 
-    # 需要走解析接口的线路 (playerconfig.js 中 ps=1)
     PARSE_API = 'https://api.jxapi.cc/api/?key=5eeebc4f347ad9a5197f3b13ba00fdb9&url='
-    # 线路展示名 (playerconfig.js)
     FLAG_NAME = {
         'lzm3u8': '在线播放1', 'liangzi': '在线播放2', 'mzm3u8': '在线播放3',
         'qq': '腾讯', 'qiyi': '爱奇艺', 'youku': '优酷', 'mgtv': '芒果',
@@ -135,9 +130,6 @@ class Spider(BaseSpider):
         self._debug = True
         self._last_ts = {}
 
-    # ==================================================================
-    # 三、TVBox 基础接口
-    # ==================================================================
 
     def getName(self):
         return self.name
@@ -168,6 +160,7 @@ class Spider(BaseSpider):
                           '(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
             'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
             'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+            'Accept-Encoding': 'gzip, deflate',
             'Referer': referer or self.host + '/',
         }
 
@@ -189,7 +182,7 @@ class Spider(BaseSpider):
             return True
         return ('请不要频繁操作' in html) or ('mac_msg_jump' in html)
 
-    def _fetch(self, url, referer=None, retries=3, timeout=20):
+    def _fetch(self, url, referer=None, retries=2, timeout=9):
         for i in range(retries):
             try:
                 if i > 0:
@@ -206,7 +199,7 @@ class Spider(BaseSpider):
                 self._log(f'请求异常 [{url}]: {e} (重试 {i + 1}/{retries})')
         return ''
 
-    def _fetch_list(self, url, key=None, gap=2.5, tries=3):
+    def _fetch_list(self, url, key=None, gap=1.0, tries=2):
         html = ''
         for i in range(tries):
             if key:
@@ -254,7 +247,6 @@ class Spider(BaseSpider):
         ext = extend if isinstance(extend, dict) else {}
         segs = [''] * self.SHOW_LEN
 
-        # 子分类: 优先使用筛选器里选中的 tid, 否则用传入 tid
         real_tid = str(ext.get('tid') or '').strip() or str(tid)
         segs[self.SHOW_SEG['tid']] = real_tid
 
@@ -300,21 +292,18 @@ class Spider(BaseSpider):
                     continue
                 seen.add(vid)
 
-                # 名称: title 属性优先, 其次同级 h4.title
                 name = (a.get('title') or '').strip()
                 box = a.find_parent(class_='stui-vodlist__box') or a.parent
                 if not name and box:
                     h4 = box.select_one('.stui-vodlist__detail h4.title a, h4.title a, h4.title')
                     name = self._txt(h4.get_text() if h4 else '')
 
-                # 封面: a 自身 data-original, 或内部 img
                 pic = self._pic(a)
                 if not pic:
                     pic = self._pic(a.select_one('img'))
                 if not pic and box:
                     pic = self._pic(box.select_one('img'))
 
-                # 备注: .pic-text (HD / 更新至第N集)
                 remarks = ''
                 rt = a.select_one('.pic-text')
                 if rt:
@@ -322,7 +311,6 @@ class Spider(BaseSpider):
                 if not remarks and box:
                     rt = box.select_one('.pic-text')
                     remarks = self._txt(rt.get_text()) if rt else ''
-                # 副标题(演员)兜底
                 if not remarks and box:
                     sub = box.select_one('.stui-vodlist__detail p.text')
                     remarks = self._txt(sub.get_text()) if sub else ''
@@ -347,7 +335,6 @@ class Spider(BaseSpider):
         m = re.search(r'class="active num"[^>]*>\s*<a[^>]*>\s*(\d+)\s*/\s*(\d+)\s*</a>', html)
         if m:
             return max(page, int(m.group(2)))
-        # 兜底: 尾页链接
         m = re.search(r'href="(/vod(?:show|search)/[^"]+)"[^>]*>\s*尾页\s*<', html)
         if m:
             nums = re.findall(r'-(\d+)-', m.group(1))
@@ -364,7 +351,7 @@ class Spider(BaseSpider):
             'jx': 0,
         }
         try:
-            html = self._fetch(self.host + '/')
+            html = self._fetch(self.host + '/', retries=1, timeout=6)
             result['list'] = self._parse_list(html)[:40]
         except Exception as e:
             self._log(f'homeContent 异常: {e}')
@@ -373,7 +360,7 @@ class Spider(BaseSpider):
 
     def homeVideoContent(self):
         try:
-            html = self._fetch(self.host + '/')
+            html = self._fetch(self.host + '/', retries=1, timeout=8)
             return {'list': self._parse_list(html)[:40], 'parse': 0, 'jx': 0}
         except Exception as e:
             self._log(f'homeVideoContent 异常: {e}')
@@ -422,20 +409,17 @@ class Spider(BaseSpider):
     def _parse_detail(self, vid, html):
         soup = BeautifulSoup(html, 'html.parser')
 
-        # --- 标题 ---
         h1 = soup.select_one('.stui-content__detail h1.title') or soup.select_one('h1.title')
         vod_name = self._txt(h1.get_text() if h1 else '')
         if not vod_name:
             m = re.search(r'<title>([^<]*?)(?:-[^-]*)?</title>', html)
             vod_name = self._txt(m.group(1)) if m else vid
 
-        # --- 封面 ---
         pic = self._pic(soup.select_one('.stui-content__thumb img'))
         if not pic:
             m = re.search(r'property="og:image"\s+content="([^"]+)"', html)
             pic = m.group(1) if m else ''
 
-        # --- 信息行 ---
         info = {}
         for p in soup.select('.stui-content__detail p.data'):
             t = self._txt(p.get_text(' '))
@@ -446,12 +430,9 @@ class Spider(BaseSpider):
                     if k not in info or len(v) > len(info[k]):
                         info[k] = v
 
-        # --- 简介 ---
         desc = soup.select_one('.detail-content') or soup.select_one('.detail-sketch')
         vod_content = self._txt(desc.get_text() if desc else '')
 
-        # --- 播放线路 ---
-        # tab 名称 -> #playlistN
         tab_map = {}
         for a in soup.select('ul.nav.nav-tabs.dpplay li a'):
             href = (a.get('href') or '').lstrip('#')
@@ -468,7 +449,6 @@ class Spider(BaseSpider):
                 m = re.search(r'/vodplay/(\d+)-(\d+)-(\d+)', href)
                 if not m:
                     continue
-                # 播放标识: vid-sid-nid, 由 playerContent 解析
                 eps.append(f'{ep_name}${m.group(1)}-{m.group(2)}-{m.group(3)}')
             if not eps:
                 continue
@@ -502,7 +482,6 @@ class Spider(BaseSpider):
             'Referer': self.host + '/',
         }
         try:
-            # 已经是直链
             if pid.startswith('http') and self.isVideoFormat(pid):
                 return self._play(pid, headers, parse=0)
 
@@ -521,22 +500,18 @@ class Spider(BaseSpider):
             raw = self._decode_url(data.get('url') or '', data.get('encrypt'))
             frm = (data.get('from') or '').strip()
 
-            # 1) 直链 m3u8 / mp4
             if raw and self.isVideoFormat(raw):
                 return self._play(raw, headers, parse=0)
 
-            # 2) share 分享页 -> var main = "/xxx/index.m3u8?sign=..."
             if raw and '/share/' in raw:
                 real = self._resolve_share(raw)
                 if real:
                     return self._play(real, headers, parse=0)
 
-            # 3) 官方解析接口 (爱奇艺/腾讯/优酷/B站等)
             if raw:
                 real = self._resolve_parse(raw)
                 if real:
                     return self._play(real, headers, parse=0)
-                # 解析失败 -> 交给 APP 自带解析
                 return self._play('', headers, parse=1, play_url=raw)
 
             return self._play('', headers, parse=1, play_url=play_page)
@@ -611,7 +586,7 @@ class Spider(BaseSpider):
         """调用站点 playerconfig.js 中的解析接口取真实播放地址"""
         try:
             api = self.PARSE_API + urllib.parse.quote(target, safe='')
-            r = self.fetch(api, headers=self._headers(), timeout=25, verify=False)
+            r = self.fetch(api, headers=self._headers(), timeout=12, verify=False)
             if getattr(r, 'status_code', 0) != 200:
                 return ''
             r.encoding = 'utf-8'
@@ -633,7 +608,7 @@ class Spider(BaseSpider):
         page = int(pg) if pg else 1
         try:
             url = self._search_url(key, page)
-            html = self._fetch_list(url, key='search', gap=2.5, tries=3)
+            html = self._fetch_list(url, key='search', gap=1.0, tries=2)
             items = self._parse_list(html)
             pc = self._pagecount(html, page)
             return {
@@ -664,110 +639,11 @@ class Spider(BaseSpider):
             r = self.fetch(url, headers={
                 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
                 'Referer': self.host + '/',
-            }, timeout=20, verify=False)
+                'Accept-Encoding': 'gzip, deflate',
+            }, timeout=12, verify=False)
             ct = r.headers.get('Content-Type', 'application/octet-stream')
             return [200, ct, r.content]
         except Exception:
             return None
 
 
-if __name__ == '__main__':
-    sp = Spider()
-    sp.init()
-
-    print('\n================ 1. 首页 / 分类 / 筛选器 ================')
-    home = sp.homeContent(True)
-    print(f"父分类 {len(home['class'])} 个: " + ', '.join(f"{c['type_name']}({c['type_id']})" for c in home['class']))
-    print(f"首页推荐 {len(home['list'])} 条")
-    for v in home['list'][:5]:
-        print(f"   {v['vod_name'][:26]:<28} id={v['vod_id']:<8} 备注={v['vod_remarks'][:12]:<14} 封面={'OK' if v['vod_pic'].startswith('http') else '缺失'}")
-    print('筛选器:')
-    for tid, groups in home['filters'].items():
-        tn = dict(sp.CATEGORIES).get(tid, tid)
-        print(f"   {tn}({tid}): " + ' | '.join(f"{g['name']}×{len(g['value'])}" for g in groups))
-
-    print('\n================ 2. 分类 + 分页 ================')
-    for tid, pg in [('1', 1), ('1', 3), ('2', 1), ('20', 2), ('4', 1), ('43', 1)]:
-        r = sp.categoryContent(tid, pg, True, {})
-        tn = dict(sp.CATEGORIES).get(tid, tid)
-        first = r['list'][0]['vod_name'][:20] if r['list'] else '-'
-        print(f"   {tn}({tid}) 第{pg}页: {len(r['list']):>2} 条 / 共 {r['pagecount']} 页  首条={first}")
-
-    print('\n================ 3. 每个父分类下的子分类(筛选器) ================')
-    for tid, groups in home['filters'].items():
-        tn = dict(sp.CATEGORIES).get(tid, tid)
-        sub = next((g for g in groups if g['key'] == 'tid'), None)
-        if not sub:
-            print(f"   {tn}({tid}): 无子分类")
-            continue
-        for item in sub['value']:
-            if not item['v']:
-                continue
-            r = sp.categoryContent(tid, 1, True, {'tid': item['v']})
-            first = r['list'][0]['vod_name'][:18] if r['list'] else '-'
-            print(f"   {tn}>{item['n']}({item['v']}): {len(r['list']):>2} 条 / {r['pagecount']} 页  首条={first}")
-
-    print('\n================ 4. 组合筛选 ================')
-    combos = [
-        ('1', {'tid': '6', 'area': '大陆', 'year': '2025', 'by': 'hits'}, '电影>动作片+大陆+2025+人气'),
-        ('1', {'class': '古装'}, '电影+剧情:古装'),
-        ('2', {'tid': '13', 'lang': '国语', 'year': '2026'}, '电视剧>国产剧+国语+2026'),
-        ('4', {'tid': '31', 'class': '热血'}, '动漫>日韩动漫+热血'),
-    ]
-    for tid, ext, label in combos:
-        r = sp.categoryContent(tid, 1, True, ext)
-        first = r['list'][0]['vod_name'][:20] if r['list'] else '-'
-        print(f"   {label}: {len(r['list'])} 条 / {r['pagecount']} 页  首条={first}")
-
-    print('\n================ 5. 详情 ================')
-    target = home['list'][0] if home['list'] else None
-    det = None
-    if target:
-        det = sp.detailContent([target['vod_id']])['list'][0]
-        print(f"   名称: {det['vod_name']}")
-        print(f"   封面: {det['vod_pic'][:80]}")
-        print(f"   类型: {det['type_name']} | 地区: {det['vod_area']} | 年份: {det['vod_year']} | 语言: {det['vod_lang']}")
-        print(f"   状态: {det['vod_remarks']}")
-        print(f"   导演: {det['vod_director'][:40]}")
-        print(f"   主演: {det['vod_actor'][:60]}")
-        print(f"   简介: {det['vod_content'][:70]}...")
-        fl = det['vod_play_from'].split('$$$')
-        ul = det['vod_play_url'].split('$$$')
-        print(f"   线路 {len(fl)} 条:")
-        for f, u in zip(fl, ul):
-            eps = u.split('#')
-            print(f"      {f}: {len(eps)} 集  -> {eps[0]}")
-
-    print('\n================ 6. 播放解析 ================')
-    if det:
-        fl = det['vod_play_from'].split('$$$')
-        ul = det['vod_play_url'].split('$$$')
-        for f, u in zip(fl, ul):
-            first_ep = u.split('#')[0]
-            pid = first_ep.split('$')[-1]
-            p = sp.playerContent(f, pid)
-            print(f"   [{f}] parse={p['parse']}  url={p['url'][:100]}")
-
-    print('\n================ 7. 剧集多线路(电视剧样例) ================')
-    tv = sp.categoryContent('2', 1, True, {})['list']
-    if tv:
-        d2 = sp.detailContent([tv[0]['vod_id']])['list'][0]
-        print(f"   {d2['vod_name']} | 封面={'OK' if d2['vod_pic'].startswith('http') else '缺失'}")
-        for f, u in zip(d2['vod_play_from'].split('$$$'), d2['vod_play_url'].split('$$$')):
-            eps = u.split('#')
-            print(f"      {f}: {len(eps)} 集")
-        f0 = d2['vod_play_from'].split('$$$')[0]
-        u0 = d2['vod_play_url'].split('$$$')[0].split('#')
-        pick = u0[min(2, len(u0) - 1)].split('$')[-1]
-        p = sp.playerContent(f0, pick)
-        print(f"      播放({f0} 第{min(3, len(u0))}集) parse={p['parse']} url={p['url'][:100]}")
-
-    print('\n================ 8. 搜索 + 搜索分页 ================')
-    for kw in ['斗罗大陆', '庆余年', '仙逆']:
-        r = sp.searchContent(kw, False, '1')
-        first = r['list'][0]['vod_name'][:24] if r['list'] else '-'
-        print(f"   搜索[{kw}]: {len(r['list'])} 条 / {r['pagecount']} 页  首条={first}")
-    r2 = sp.searchContent('斗罗大陆', False, '2')
-    print(f"   搜索[斗罗大陆] 第2页: {len(r2['list'])} 条  首条={r2['list'][0]['vod_name'][:24] if r2['list'] else '-'}")
-
-    print('\n完成。')

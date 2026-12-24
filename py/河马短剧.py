@@ -1,17 +1,11 @@
-"""
-@header({
-  searchable: 1,
-  filterable: 1,
-  quickSearch: 1,
-  title: '河马短剧',
-  lang: 'hipy'
-})
-"""
 
 import requests
 import json
 import base64
 import uuid
+import time
+import random
+import string
 from urllib.parse import quote
 try:
     from Cryptodome.Cipher import AES
@@ -44,6 +38,8 @@ class Spider(Spider):
         }
         self.key = base64.b64decode("ZHpramdmeXhnc2h5bGd6bQ==")
         self.iv = base64.b64decode("YXBpdXBkb3duZWRjcnlwdA==")
+        self.utdid_tmp = "A" + str(int(time.time() * 1000)) + "".join(random.choice(string.ascii_letters + string.digits) for _ in range(6))
+        self._home_cache = None
         
     def getName(self):
         return "河马短剧"
@@ -94,7 +90,7 @@ class Spider(Spider):
             "version": "2.1.0",
             "pname": "com.dz.hmjc",
             "channelCode": "HMJC1000002",
-            "utdidTmp": "A20250528195953036srZcvA",
+            "utdidTmp": self.utdid_tmp,
             "token": "",
             "utdid": "d5d959973340bb1325b551cce488a191",
             "os": os_encrypted,
@@ -119,7 +115,8 @@ class Spider(Spider):
             "alg": "HG45LKBS",
             "datas": encrypted_b64,
             "content-type": "application/json; charset=utf-8",
-            "user-agent": "okhttp/4.10.0"
+            "user-agent": "okhttp/4.10.0",
+            "Accept-Encoding": "gzip, deflate"
         }
     
     def fetch_api_data(self, portal, body_text):
@@ -132,7 +129,7 @@ class Spider(Spider):
                 f"{self.apiUrl}/free-video-portal/portal/{portal}",
                 headers=headers,
                 data=encrypted_body,
-                timeout=15
+                timeout=10
             )
             if response.status_code == 200:
                 result = response.json()
@@ -150,13 +147,18 @@ class Spider(Spider):
                   {"type_id": "55@重生", "type_name": "重生"},
                   {"type_id": "56@家庭", "type_name": "家庭"},
                   {"type_id": "57@恋爱", "type_name": "恋爱"}]
-        return {'class': classes, 'list': []}
-    
+        return {'class': classes, 'list': self.homeVideoContent()['list']}
+
     def homeVideoContent(self):
-        return {'list': []}
+        if self._home_cache:
+            return {'list': list(self._home_cache)}
+        result = self.categoryContent("53@精选", 1, False, {})
+        if result.get('list'):
+            self._home_cache = result['list']
+        return {'list': list(result.get('list') or [])}
     
     def categoryContent(self, tid, pg, filter, ext):
-        result = {'list': [], 'page': pg, 'pagecount': 9999, 'limit': 90, 'total': 999999}
+        result = {'list': [], 'page': int(pg) if str(pg).isdigit() else 1, 'pagecount': 9999, 'limit': 90, 'total': 999999}
         try:
             fenge = tid.split("@")
             cid = fenge[0]
@@ -178,7 +180,7 @@ class Spider(Spider):
                 videos = []
                 for vod in video_data:
                     videos.append({
-                        "vod_id": vod.get('bookId', ''),
+                        "vod_id": str(vod.get('bookId', '')),
                         "vod_name": vod.get('bookName', ''),
                         "vod_pic": vod.get('coverWap', ''),
                         "vod_remarks": vod.get('finishStatusCn', '')
@@ -192,7 +194,7 @@ class Spider(Spider):
         return self.searchContentPage(key, quick, pg)
     
     def searchContentPage(self, key, quick, pg):
-        result = {'list': [], 'page': pg, 'pagecount': 9999, 'limit': 90, 'total': 999999}
+        result = {'list': [], 'page': int(pg) if str(pg).isdigit() else 1, 'pagecount': 9999, 'limit': 90, 'total': 999999}
         try:
             body = json.dumps({
                 "keyword": key,
@@ -208,7 +210,7 @@ class Spider(Spider):
                 videos = []
                 for vod in api_data['searchVos']:
                     videos.append({
-                        "vod_id": vod.get('bookId', ''),
+                        "vod_id": str(vod.get('bookId', '')),
                         "vod_name": vod.get('bookName', ''),
                         "vod_pic": vod.get('coverWap', ''),
                         "vod_remarks": vod.get('finishStatusCn', '')
@@ -243,7 +245,7 @@ class Spider(Spider):
             book_tags_str = ', '.join(book_tags) if book_tags else ""
             vod_content = video_info.get('introduction', '')
             vod = {
-                "vod_id": book_id,
+                "vod_id": str(book_id),
                 "vod_name": video_info.get('bookName', ''),
                 "vod_pic": video_info.get('coverWap', ''),
                 "vod_remarks": video_info.get('finishStatusCn', '') + " " + book_tags_str,

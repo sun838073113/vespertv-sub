@@ -4148,17 +4148,6 @@
    "playerType": 2
   },
   {
-   "key": "[短]红豆短剧",
-   "name": "短剧｜[短]红豆短剧",
-   "type": 3,
-   "api": "./py/%5B%E7%9F%AD%5D%E7%BA%A2%E8%B1%86%E7%9F%AD%E5%89%A7.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
    "key": "[短]蚕驰短剧",
    "name": "短剧｜[短]蚕驰短剧",
    "type": 3,
@@ -9663,17 +9652,6 @@
    "name": "影视｜抖音",
    "type": 3,
    "api": "./py/%E6%8A%96%E9%9F%B3.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
-   "key": "抠爆B处",
-   "name": "影视｜抠爆B处",
-   "type": 3,
-   "api": "./py/%E6%8A%A0%E7%88%86B%E5%A4%84.py",
    "searchable": 1,
    "quickSearch": 1,
    "filterable": 1,

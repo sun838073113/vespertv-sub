@@ -1,7 +1,3 @@
-# -*- coding: utf-8 -*-
-# @Author  : 基于梦的 JS 版移植 (修复线路/集数/播放)
-# @Desc    : 片吧影院 TVBox Python 爬虫 (pbpb.tv, 苹果CMS V10)
-# @dependencies: requests, beautifulsoup4
 
 import re
 import time
@@ -27,6 +23,8 @@ class Spider(Spider):
         self.session.headers.update({
             "User-Agent": self.ua,
             "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+            "Accept-Encoding": "gzip, deflate",
+            "Referer": self.base_url + "/",
         })
 
         self._list_cache = {}
@@ -56,23 +54,26 @@ class Spider(Spider):
         ]
         self.page_size = 24
 
-    # ---------------- 基础请求与工具 ----------------
 
-    def _get(self, url, timeout=15, headers=None, is_json=False):
+    def _get(self, url, timeout=10, headers=None, is_json=False):
         if not url.startswith("http"):
             url = self.base_url + url
         h = dict(self.session.headers)
         if headers:
             h.update(headers)
-        try:
-            r = self.session.get(url, headers=h, timeout=timeout, verify=False)
-            r.raise_for_status()
-            if is_json:
-                return r.json()
-            r.encoding = r.apparent_encoding or "utf-8"
-            return r.text
-        except Exception:
-            return None
+        for _ in range(2):
+            try:
+                r = self.session.get(url, headers=h, timeout=timeout, verify=False)
+                r.raise_for_status()
+                if is_json:
+                    return r.json()
+                r.encoding = "utf-8"
+                if "系统安全验证" in r.text[:2000]:
+                    continue
+                return r.text
+            except Exception:
+                continue
+        return None
 
     def _get_cache(self, cache_dict, key, ttl, producer):
         now = time.time()
@@ -104,7 +105,6 @@ class Spider(Spider):
             return url
         return urljoin("https://www.pbpb.tv", url)
 
-    # ---------------- 列表页解析 ----------------
 
     def _parse_vod_list(self, html):
         if not html:
@@ -139,7 +139,6 @@ class Spider(Spider):
             })
         return result
 
-    # ---------------- 首页 ----------------
 
     def homeContent(self, filter):
         classes = [{"type_id": c["id"], "type_name": c["name"]} for c in self.categories]
@@ -152,19 +151,30 @@ class Spider(Spider):
         return {"class": classes, "filters": {}, "list": videos or []}
 
     def homeVideoContent(self):
-        return {"list": []}
+        def produce():
+            html = self._get(self._class_url("1", 1))
+            return self._parse_vod_list(html)[:20]
+        videos = self._get_cache(self._list_cache, "home:1", self._list_cache_ttl, produce)
+        return {"list": videos or []}
 
-    # ---------------- 分类 ----------------
 
     def categoryContent(self, tid, pg, filter, extend):
         tid = str(tid or "1")
         pg = max(1, int(pg or 1))
 
         def produce():
-            html = self._get(self._class_url(tid, pg))
-            return self._parse_vod_list(html)
+            for _ in range(2):
+                html = self._get(self._class_url(tid, pg))
+                videos = self._parse_vod_list(html)
+                if videos:
+                    return videos
+            return []
 
         videos = self._get_cache(self._list_cache, f"list:{tid}:{pg}", self._list_cache_ttl, produce) or []
+        if not videos and tid == "1" and pg == 1:
+            cached = self._list_cache.get("home:1")
+            if cached:
+                videos = cached[0]
         has_more = len(videos) >= self.page_size
         return {
             "page": pg,
@@ -174,10 +184,8 @@ class Spider(Spider):
             "list": videos,
         }
 
-    # ---------------- 详情 ----------------
 
     def _build_vod_from_api(self, item, vod_id):
-        """把苹果CMS接口返回的条目转成 TVBox 详情对象"""
         vod = {
             "vod_id": str(vod_id),
             "vod_name": (item.get("vod_name") or "").strip(),
@@ -221,7 +229,6 @@ class Spider(Spider):
         return vod
 
     def _fetch_detail_api(self, vod_id):
-        """尝试多种苹果CMS接口获取详情"""
         candidates = [
             f"/index.php/ajax/data?mid=1&id={vod_id}",
             f"/api.php/provide/vod/?ac=detail&ids={vod_id}",
@@ -234,12 +241,10 @@ class Spider(Spider):
             }, is_json=True)
             if not isinstance(data, dict):
                 continue
-            # 情况1：直接是视频对象
             if data.get("vod_name") or data.get("vod_play_url"):
                 vod = self._build_vod_from_api(data, vod_id)
                 if vod.get("vod_play_from"):
                     return vod
-            # 情况2：苹果CMS api 规范 {code, list:[...]}
             lst = data.get("list")
             if isinstance(lst, list) and lst:
                 vod = self._build_vod_from_api(lst[0], vod_id)
@@ -248,7 +253,6 @@ class Spider(Spider):
         return None
 
     def _parse_detail_html(self, html, vod_id):
-        """HTML 兜底解析：兼容多种苹果CMS模板"""
         if not html:
             return None
         soup = BeautifulSoup(html, "html.parser")
@@ -264,14 +268,12 @@ class Spider(Spider):
             "vod_area": "",
         }
 
-        # 标题
         for sel in ["h1.title", "h1", ".stui-content__detail h1", ".vod-title"]:
             el = soup.select_one(sel)
             if el and el.get_text(strip=True):
                 vod["vod_name"] = el.get_text(strip=True)
                 break
 
-        # 封面
         cover = soup.select_one(
             ".stui-content__detail img, .stui-content__thumb img, .vod-img img, .detail-pic img"
         )
@@ -280,7 +282,6 @@ class Spider(Spider):
                 cover.get("data-original") or cover.get("src") or ""
             )
 
-        # 信息段落
         for p in soup.select(".stui-content__detail p, .content p, .detail-info p, .vod-info p"):
             text = p.get_text(" ", strip=True)
             if "：" not in text:
@@ -304,7 +305,6 @@ class Spider(Spider):
             elif re.search(r"剧情|简介|描述", key):
                 vod["vod_content"] = val
 
-        # 播放线路（多种选择器兼容）
         froms, urls = [], []
         playlists = soup.select(
             ".stui-content__playlist, .playlist, .content_playlist, "
@@ -318,14 +318,12 @@ class Spider(Spider):
                 name = a.get_text(strip=True)
                 if not href or not name:
                     continue
-                # 相对 href 转成绝对，作为 playId
                 full = href if href.startswith("http") else urljoin(self.base_url, href)
                 if full in seen_groups:
                     continue
                 eps.append(f"{name}${full}")
             if not eps:
                 continue
-            # 去重
             uniq = []
             seen = set()
             for e in eps:
@@ -346,7 +344,6 @@ class Spider(Spider):
 
     @staticmethod
     def _guess_source_name(pl, idx):
-        """尝试从播放列表前面的标题猜测线路名"""
         prev = pl.find_previous_sibling()
         loop = 0
         while prev and loop < 5:
@@ -382,7 +379,6 @@ class Spider(Spider):
         vod = self._get_cache(self._detail_cache, f"detail:{vod_id}", self._detail_cache_ttl, produce)
         return {"list": [vod] if vod and vod.get("vod_name") else []}
 
-    # ---------------- 搜索 ----------------
 
     def searchContent(self, key, quick, pg="1"):
         keyword = (key or "").strip()
@@ -429,14 +425,12 @@ class Spider(Spider):
             "list": videos,
         }
 
-    # ---------------- 播放 ----------------
 
     def playerContent(self, flag, id, vipFlags):
         play_id = str(id or "").strip()
         if not play_id:
             return {"parse": 0, "url": "", "header": {}}
 
-        # 情况1：已经是直链，直接播放
         if re.search(r"\.(m3u8|mp4)(\?|$|#)", play_id, re.I):
             return {
                 "parse": 0,
@@ -448,26 +442,22 @@ class Spider(Spider):
                 "jx": 0,
             }
 
-        # 情况2：是播放页地址，需要从页面里提取真实视频
         try:
             path = urlparse(play_id).path if play_id.startswith("http") else play_id
-            html = self._get(path, timeout=20)
+            html = self._get(path, timeout=12)
             if not html:
                 return {"parse": 0, "url": "", "header": {}}
 
             real_url = ""
-            # 直接匹配 m3u8/mp4 的 url
             m = re.search(r'"url"\s*:\s*"([^"]+?\.(?:m3u8|mp4)[^"]*)"', html, re.I)
             if m:
                 real_url = m.group(1).replace("\\/", "/")
-            # 从 player_aaaa 块提取
             if not real_url:
                 block = re.search(r'\{[^{}]*"flag"\s*:\s*"play"[^{}]*\}', html)
                 if block:
                     bm = re.search(r'"url"\s*:\s*"([^"]+)"', block.group(0))
                     if bm:
                         real_url = bm.group(1).replace("\\/", "/")
-            # 通用：从 m3u8 关键字抓
             if not real_url:
                 m = re.search(r'(https?://[^\s"\'<>]+\.(?:m3u8|mp4)[^\s"\'<>]*)', html)
                 if m:

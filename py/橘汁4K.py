@@ -1,44 +1,3 @@
-#!/usr/bin/env python3
-# QQ群:807916734 @ID圥忈
-# -*- coding: utf-8 -*-
-# ============================================================
-# TVBox Python 爬虫 · 咕噜咕噜 (glgl.tv)  v3
-# ------------------------------------------------------------
-# 接口协议（已逆向还原）:
-#   传输: ECDH secp256r1 握手 + HKDF("v2-session") + AES-256-GCM
-#         protobuf 裸编解码 + raw-deflate 压缩
-#   1. 握手     POST /app/bn/v2  (AES-128-CBC 预握手, X-Handshake-Key)
-#   2. Boot    svc=1 m=0   三层嵌套设备信息(含版本号, 解锁播放必需)
-#   3. 榜单翻页 svc=3 m=65  {f1:rank_id, f2:page}
-#   4. 搜索     svc=3 m=61  {f1:关键词, f2:页码, f5:{排序}}
-#   5. 详情     svc=3 m=62  {f1:vod_id, f4:"APP_PLATFORM_ANDROID_TV", f5:0}
-#   6. 代理解析 svc=3 m=69  {f1:解析接口id, f2:密文} (boot f7 接口表)
-#   播放: 详情 f75 线路中 dyttm3u8/bfzym3u8/lzm3u8/ffm3u8 为明文 m3u8 直链
-#
-# v3.2 (2026-09-01): 翻页修复 · 总页数修正
-#   + 根因: 响应 f65 元数据里 f3 是「总页数」而非总条数 (f4 才是总条数),
-#     v3.1 误将 f3 除以每页数, 页数被缩小 5~12 倍 → TVBox 提前停止翻页
-#     (豆瓣Top250 只显示 7 页/实际 40 页)
-#   + 已二分实测全部 16 个 feed 的真实末页, 与 f3 全部吻合 (电影 flat
-#     f3=13218 即末页 p13218; 末页有内容 hasmore=0, 越界页返回空)
-#
-# v3.1 (2026-09-01): 分类页对齐 APP + 翻页修复
-#   + 分类重做: 6 频道 (推荐/电影/剧集/短剧/动漫/综艺) + 榜单筛选,
-#     对齐 APP 2.1.3 分类页布局 (m=60 频道体系, 板块=APP 榜单)
-#   + 翻页修复: m=66 f2 页码改 plain varint (旧 wrapped 编码服务器不识别,
-#     导致 2/3 页起内容与第 1 页相同)
-#   + 旧 type_id 自动映射新频道 (movie→电影 等)
-#
-# v3 (2026-09-01): 适配 APP 2.1.3 服务端更新
-#   + 新增 JD4K「鲸宝4K」线路: JD- 密文 → 鲸澜解析 (boot 新增接口, MP4 直链)
-#   + boot f7 接口表动态化 (解析接口服务器热更新, id/URL 全动态获取)
-#   + 未知密文通用兜底: m=69 服务器代理解析 + 可播校验, 死线路(如 iyf4k
-#     爱壹帆, 服务器无解析通道)自动跳过, 服务器侧修复后 2h 内自动恢复
-#   + 新增 mgtv 芒果TV 线路显示名
-#
-# 用法: TVBox 配置 "spider": "glgl_spider.py"
-# 依赖: 无 (优先 pycryptodome/cryptography, 缺失时纯 Python 实现)
-# ============================================================
 import sys
 import json, os, re, time, zlib, base64, hashlib, hmac, secrets
 import urllib.request, urllib.parse
@@ -52,7 +11,6 @@ except ImportError:
 BASE = "http://103.45.132.22:19987/app/bn"
 UA = "Dalvik/2.1.0 (Linux; U; Android 11; Pixel 4)"
 
-# ============ 加密后端 (三级降级) ============
 _BACKEND = None
 try:
     from Crypto.Cipher import AES as _PAES
@@ -64,7 +22,6 @@ except ImportError:
     except ImportError:
         _BACKEND = "pure"
 
-# ---------- 纯 Python AES + GCM (仅当无库时) ----------
 if _BACKEND == "pure":
     _SBOX = None
     def _init_sbox():
@@ -176,12 +133,10 @@ if _BACKEND == "pure":
 
     def _cbc_decrypt(key, iv, data):
         _init_sbox()
-        # ECB decrypt 需要逆向… 为性能考虑, 纯Python 握手解密仅此一处, 用逐块实现
         w = _aes128_key_expand(key) if len(key) == 16 else _aes256_key_expand(key)
         nr = len(w)//4 - 1
         inv_sbox = _INV_SBOX
         def dec_block(blk):
-            # state 列主序
             s = [[blk[r + 4*c] for c in range(4)] for r in range(4)]
             def inv_shift():
                 for r in range(4):
@@ -215,17 +170,13 @@ if _BACKEND == "pure":
             prev = blk
         return bytes(out)
 
-    # ---- GCM ----
     def _ghash(h, data):
-        # h: 16B hash 子密钥; 纯Python 位运算 GF(2^128)
         def gmul(a, b):
-            # GCM 位串约定: MSB=x^0, 倍乘=右移, 溢出(bit0)约减 R=0xE1<<120
             r = 0; v = b
             for i in range(127, -1, -1):
                 if (a >> i) & 1: r ^= v
                 v = (v >> 1) ^ (0xE1 << 120 if v & 1 else 0)
             return r
-        # 将字节串转 int (大端)
         def b2i(b): return int.from_bytes(b, "big")
         def i2b(i): return i.to_bytes(16, "big")
         y = 0
@@ -238,8 +189,7 @@ if _BACKEND == "pure":
     def _gcm_encrypt(key, nonce, plain):
         w = _aes256_key_expand(key)
         h = _aes_ecb_encrypt(w, b"\x00"*16)
-        j0 = nonce + b"\x00\x00\x00\x01"  # 96-bit nonce
-        # 计数器加密 (CTR)
+        j0 = nonce + b"\x00\x00\x00\x01"
         ct = bytearray(); counter = 2
         for i in range(0, len(plain), 16):
             ctr_blk = nonce + counter.to_bytes(4, "big")
@@ -247,7 +197,6 @@ if _BACKEND == "pure":
             blk = plain[i:i+16]
             ct += bytes(a ^ b for a, b in zip(blk, ks[:len(blk)]))
             counter += 1
-        # GHASH: AAD(empty) || ct || len block
         pad_ct = ct + b"\x00" * ((16 - len(ct) % 16) % 16)
         lenblk = (0).to_bytes(8, "big") + (len(plain) * 8).to_bytes(8, "big")
         s = _ghash(h, pad_ct + lenblk)
@@ -256,7 +205,6 @@ if _BACKEND == "pure":
         return bytes(ct), tag
 
     def _gcm_decrypt(key, nonce, ct_tag):
-        # ct_tag = ciphertext + tag(16B) — 无校验解密 (tag 忽略)
         nonce = ct_tag[:12] if nonce is None else nonce
         w = _aes256_key_expand(key)
         ct = ct_tag[:-16] if len(ct_tag) > 16 else ct_tag
@@ -269,7 +217,6 @@ if _BACKEND == "pure":
             counter += 1
         return bytes(pt)
 
-# ---------- 统一加密接口 ----------
 def aes_cbc_encrypt(key, iv, data):
     if _BACKEND == "pycryptodome":
         return _PAES.new(key, _PAES.MODE_CBC, iv).encrypt(
@@ -313,7 +260,6 @@ def aes_gcm_decrypt(key, nonce, ct):
         return AESGCM(key).decrypt(nonce, ct, None)
     return _gcm_decrypt(key, nonce, ct)
 
-# ---------- 纯 Python secp256r1 ECDH ----------
 _P = 0xFFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF
 _A = P_A = _P - 3
 _B = 0x5AC635D8AA3A93E7B3EBBD55769886BC651D06B0CC53B0F63BCE3C3E27D2604B
@@ -354,7 +300,6 @@ def ecdh_shared(priv, server_pub65):
     shared = _pt_mul(priv, (sx, sy))
     return shared[0].to_bytes(32, "big")
 
-# ============ protobuf 裸编解码 ============
 def pb_varint(n):
     out = b""
     while True:
@@ -409,26 +354,26 @@ def deflate_raw(data, level=6):
 def inflate_raw(data):
     return zlib.decompressobj(-15).decompress(data)
 
-# ============ 协议客户端 ============
 class GuluClient:
     def __init__(self):
         self.session_id = None
         self.key = None
-        self.android_id = secrets.token_hex(8).encode()   # 16 hex 字符
+        self.android_id = secrets.token_hex(8).encode()
         self._booted = False
         self._last_search = 0
-        self._last_m61 = 0        # m=61 (搜索/分类浏览) 全局节流时间戳
-        self.parse_apis = {}       # boot f7 解析接口配置 {名称: URL模板}
-        self.parse_api_ids = {}    # boot f7 接口id {名称: id} (m=69 服务器代理解析用)
+        self._last_m61 = 0
+        self.parse_apis = {}
+        self.parse_api_ids = {}
 
     def _post(self, body, session_id="", handshake_key=""):
         req = urllib.request.Request(BASE + "/v2", data=body, method="POST")
         req.add_header("Content-Type", "application/x-protobuf")
         req.add_header("User-Agent", UA)
+        req.add_header("Accept-Encoding", "gzip, deflate")
         req.add_header("X-Player-Page-Protection", "1")
         if session_id: req.add_header("X-Session-Id", session_id)
         if handshake_key: req.add_header("X-Handshake-Key", handshake_key)
-        with urllib.request.urlopen(req, timeout=25) as r:
+        with urllib.request.urlopen(req, timeout=15) as r:
             return r.read()
 
     def ensure(self):
@@ -443,7 +388,7 @@ class GuluClient:
         priv, pub65 = ecdh_keypair()
         inner = pb_var(1, 1) + pb_var(2, 1) + pb_var(3, 1)
         outer = pb_bytes(1, pub65) + pb_str(2, "1.0.0") + pb_bytes(3, inner)
-        hex_key = secrets.token_hex(16)          # 32 字符 AES-128 key
+        hex_key = secrets.token_hex(16)
         iv = os.urandom(16)
         ct = aes_cbc_encrypt(hex_key.encode(), iv, zlib.compress(outer, 5))
         body = base64.b64encode(iv + ct)
@@ -461,7 +406,6 @@ class GuluClient:
         self.session_id = fields[1].decode()
         spub = fields[2]
         shared = ecdh_shared(priv, spub)
-        # HKDF: PRK = HMAC(sessionId, shared); OKM = Expand(prk, "v2-session", 32)
         prk = hmac.new(self.session_id.encode(), shared, hashlib.sha256).digest()
         okm = b""; t = b""; i = 1
         while len(okm) < 32:
@@ -473,8 +417,8 @@ class GuluClient:
     def boot(self):
         """AppBoot — 三层嵌套设备信息; 不带版本号服务器返回 500 getAppVersion() on null"""
         aid = self.android_id.decode()
-        device_info = pb_str(1, "咕噜咕噜") + pb_str(2, "2.1.2") \
-                    + pb_str(3, "com.jymqfh.xee") + pb_str(4, aid) + pb_str(5, "212")
+        device_info = pb_str(1, "咕噜咕噜") + pb_str(2, "2.3.0") \
+                    + pb_str(3, "com.jymqfh.xee") + pb_str(4, aid) + pb_str(5, "230")
         device_state = pb_str(1, aid) + pb_var(2, 0) + pb_str(3, "11") \
                      + pb_str(4, "Pixel 4") + pb_str(5, "google/redfin/redfin:11/RQ3A.211001.001") \
                      + pb_str(6, "google") + pb_str(7, "redfin") + pb_var(8, 0) \
@@ -484,7 +428,6 @@ class GuluClient:
                   + pb_bytes(4, device_info) + pb_bytes(5, device_state)
         r = self.api(1, 0, boot_body)
         self._booted = r is not None
-        # 提取解析接口配置 (f7: {f1:接口id, f2:名称, f3:URL模板})
         if r and r.get("payload"):
             try:
                 self.parse_apis = {}
@@ -506,8 +449,6 @@ class GuluClient:
 
     def api(self, service, method, body=b""):
         if self.key is None: return None
-        # m=61 (VodSearch) 搜索与分类浏览共享服务器令牌桶:
-        # 全局节流 2.8s, 防分类翻页吃空桶导致后续搜索被拒
         if method == 61:
             wait = 2.8 - (time.time() - self._last_m61)
             if wait > 0 and self._last_m61 > 0:
@@ -535,18 +476,10 @@ class GuluClient:
             return None
         out = pb_decode(data)
         code = next((v for f, w, v in out if f == 2 and w == 0), None)
-        # payload: f3 = 消息/错误, f4 = 数据体
         msg = next((v for f, w, v in out if f == 3 and w == 2), None)
         payload = next((v for f, w, v in out if f == 4 and w == 2), None)
         return {"code": code, "msg": msg, "payload": payload}
 
-# ============ 业务解析 ============
-# 分类体系 (对齐 APP 2.1.3 分类页, 2026-09-01 实测)
-# APP 分类页 = 7 频道: 1推荐/2电影/3剧集/5短剧/6动漫/7综艺 (+20直播为跳转页)
-# 每频道内是「榜单板块」堆叠 (m=60 频道详情返回 f6 板块表, m=66 按板块id分页)
-# 请求体: f1=varint频道或板块ID; f2=varint页码(plain! 旧版wrapped编码服务器不识别)
-# 响应: f66=视频列表, f65=分页元数据{f1:页码,f2:每页,f3:总数}
-# 分类走 m=66 不占 m=61 搜索令牌桶 —— 搜索稳定性的关键
 CATEGORIES = [
     {"type_id": "1", "type_name": "推荐"},
     {"type_id": "2", "type_name": "电影"},
@@ -555,10 +488,6 @@ CATEGORIES = [
     {"type_id": "6", "type_name": "动漫"},
     {"type_id": "7", "type_name": "综艺"},
 ]
-# 频道 → (默认feed板块id, [(板块id, 榜单名), ...])
-# 板块名取自 m=66 响应 f7 显示名 (2026-09-01 拉取)
-# 注意: m=66 f1=5/6/7 (短剧/动漫/综艺频道号) 的 flat feed 实测返回混杂内容
-# (综艺 feed 里混着剧集/电影), 不可用; 这三个频道默认走「今日热门」板块
 CHANNEL_CONF = {
     "1": ("48", [("48", "今日最受欢迎")]),
     "2": ("2",  [("2", "全部"), ("50", "今日热门"),
@@ -569,7 +498,6 @@ CHANNEL_CONF = {
     "6": ("59", [("59", "今日热门"), ("72", "日漫人气榜"), ("73", "少儿必看榜")]),
     "7": ("57", [("57", "今日热门"), ("75", "海外综艺榜")]),
 }
-# 旧版 type_id → 新频道 (TVBox 可能缓存旧分类入口)
 _LEGACY_MAP = {
     "movie": "2", "tv": "3", "variety": "7", "anime": "6", "short": "5",
     "doc": "6", "cn": "3", "hk": "3", "tw": "3", "us": "3", "kr": "3",
@@ -584,7 +512,6 @@ def _m66_body(cat_id, page, year="", sort=""):
     body = pb_var(1, cat_id) + pb_var(2, page if page > 0 else 1)
     return body
 
-# 线路显示名 (详情响应 f75 线路名 → TVBox 线路名)
 LINE_NAMES = {"dyttm3u8": "电影天堂", "bfzym3u8": "暴风资源",
               "lzm3u8": "量子资源", "ffm3u8": "非凡资源",
               "qq": "腾讯视频", "qiyi": "爱奇艺", "youku": "优酷",
@@ -595,9 +522,6 @@ LINE_NAMES = {"dyttm3u8": "电影天堂", "bfzym3u8": "暴风资源",
               "qsvip": "旋风VIP", "qingshan": "青山资源",
               "JD4K": "鲸宝4K", "iyf4k": "爱壹帆4K"}
 
-# 密文前缀 → 解析接口名 (boot f7 配置里的 f2 名称)
-# 验证日期 2026-08-25: 7 种前缀全部真解析+可播
-# 2026-09-01 新增 JD- (鲸宝4K, boot 新增「鲸澜解析」接口, MP4直链可播)
 CIPHER_API = {
     "CO4K_":     "咖啡4K",
     "rose_":     "咖啡4K",
@@ -608,9 +532,6 @@ CIPHER_API = {
     "xfy-":      "新咕噜4K",
     "JD-":       "鲸澜解析",
 }
-# 线路名 → 解析接口 (优先于前缀: xfyun/newxfyun 密文同为 xfy- 但接口不同)
-# xfyun二线 → 咕噜4K总接口(p.php, 域名慢~9s); newxfyun → 新咕噜4K(dsxt)
-# 2026-08-25 实测: dsxt 不认 xfyun 的密文, p.php 都认
 FLAG_API = {
     "咕噜4K":     "新咕噜4K",
     "咕噜4K二线": "咕噜4K总接口",
@@ -622,7 +543,6 @@ FLAG_API = {
     "青山资源":   "熊出没",
     "鲸宝4K":     "鲸澜解析",
 }
-# 解析接口兜底 URL 模板 (boot 配置缺失时用; 2026-09-01 抓取)
 API_FALLBACK = {
     "咖啡4K":   "https://co4k.1ljx.com:32010/api/?key=6db7285d-c228-4cee-918e-67a01ef7c3f8&url=",
     "蚂蚁":     "https://api.nbyjson.top:7788/api/?key=8LJohkjTZHC2F9ct48&url=",
@@ -642,14 +562,7 @@ def _cipher_prefix(url):
             return p
     return None
 
-# ---------- 未知密文线路的通用兜底 (2026-09-01) ----------
-# 背景: 服务器 8 月底新增 JD4K(鲸宝4K)/iyf4k(爱壹帆) 等新密文线路。
-# JD- 已确认走「鲸澜解析」; iyf4k- 服务器与客户端均无专属解析通道
-# (m=69 全部接口 id 1-130 实测无效, 咖啡4K 只返回死链兜底), 且
-# 实测含 iyf4k 的影片平均伴随 12 条其他线路 —— 死线路整体跳过最稳。
-# 为应对未来再新增前缀, 未知密文统一走「m=69 服务器代理解析(咖啡4K
-# 万能受理口) + 可播性校验」, 线路级探测结果缓存 2 小时自愈。
-_UNK_LINE_STATE = {}   # {线路名: (时间戳, 是否存活)}
+_UNK_LINE_STATE = {}
 
 def _ssl_ctx():
     """忽略证书校验的 SSL 上下文 (播放探测用)"""
@@ -718,7 +631,7 @@ def _get(client):
     return _CLIENT
 
 _CLIENT = None
-_search_cache = {}   # {关键词: (时间戳, 结果)} 10 分钟搜索缓存
+_search_cache = {}
 
 def _safe_str(b):
     try:
@@ -782,7 +695,6 @@ def _vod_list_from_payload(payload):
             sub = pb_decode(v)
         except Exception:
             continue
-        # 1) 模块结构: 有 f66 视频列表
         f66s = [vv for ff, ww, vv in sub if ff == 66 and ww == 2]
         if f66s:
             for vv in f66s:
@@ -790,7 +702,6 @@ def _vod_list_from_payload(payload):
                 if d.get("id") and d.get("name"):
                     items.append(d)
             continue
-        # 2/3) f2 是 varint → 视频条目; 否则 → 包装器提取 f3
         f2_is_int = any(ff == 2 and ww == 0 for ff, ww, _ in sub)
         if f2_is_int:
             d = _parse_vod_item(v)
@@ -819,7 +730,6 @@ class Spider(_BaseSpider):
     def manualVideoCheck(self):
         return False
 
-    # ---------- 首页 ----------
     def _build_filters(self):
         """分类筛选器: 榜单板块选择 (对齐 APP 分类页的榜单堆叠布局)"""
         filters = {}
@@ -829,7 +739,6 @@ class Spider(_BaseSpider):
             if not conf:
                 continue
             mods = conf[1]
-            # 单榜单频道不展示筛选器
             if len(mods) <= 1:
                 continue
             filters[tid] = [
@@ -841,13 +750,11 @@ class Spider(_BaseSpider):
     def homeContent(self, filter=1):
         c = _get(None)
         result = {"class": [], "list": []}
-        # 分类体系: 对齐 APP 分类页 6 频道
         for cat in CATEGORIES:
             result["class"].append({"type_id": cat["type_id"],
                                     "type_name": cat["type_name"]})
         if filter:
             result["filters"] = self._build_filters()
-        # 首页推荐: 「今日最受欢迎影剧」榜单第一页 (m=66, 不占搜索配额)
         try:
             r = c.api(3, 66, _m66_body(48, 1))
             if r and r.get("payload"):
@@ -876,7 +783,6 @@ class Spider(_BaseSpider):
             "vod_remark": d.get("remark") or d.get("remark_alt") or "",
         }
 
-    # ---------- 分类 ----------
     def categoryContent(self, tid, pg=1, filter=1, extend=None):
         """分类页 (对齐 APP): 频道默认feed 或 筛选选中的榜单板块
         tid: 频道id("1".."7") / 板块id(如"50") / 旧版type_id(自动映射)
@@ -887,7 +793,6 @@ class Spider(_BaseSpider):
             page = int(pg) if pg else 1
         except (ValueError, TypeError):
             page = 1
-        # extend 兼容 string JSON / dict 两种传法
         ext = extend or {}
         if isinstance(ext, str):
             try:
@@ -896,26 +801,24 @@ class Spider(_BaseSpider):
                 ext = {}
         if not isinstance(ext, dict):
             ext = {}
-        # 解析 feed id: 筛选板块 > 频道默认 > 旧id映射 > 数字透传
         tid = str(tid)
         conf = CHANNEL_CONF.get(tid)
         if conf:
             feed = ext.get("by") or ext.get("sort") or ""
             if feed and any(v == str(feed) for v, _ in conf[1]):
-                feed_id = int(feed)          # 筛选选中的榜单
+                feed_id = int(feed)
             else:
-                feed_id = int(conf[0])       # 频道默认 feed
+                feed_id = int(conf[0])
         else:
             mapped = _LEGACY_MAP.get(tid)
             if mapped:
-                feed_id = int(CHANNEL_CONF[mapped][0])   # 旧id → 新频道默认
+                feed_id = int(CHANNEL_CONF[mapped][0])
             else:
                 try:
-                    feed_id = int(tid)       # 板块id直传 / 旧数字id
+                    feed_id = int(tid)
                 except (ValueError, TypeError):
                     return {"list": []}
         body = _m66_body(feed_id, page)
-        # m=66 偶发空响应, 退避重试一次
         items = []
         payload = b""
         for attempt in range(2):
@@ -927,25 +830,20 @@ class Spider(_BaseSpider):
                 break
             if attempt == 0:
                 time.sleep(1.5)
-        # 分页元数据 f65: {f1:当前页, f2:每页条数, f3:总页数, f4:总条数}
-        # (2026-09-01 二分实测全部16个feed: f3 直接就是真实末页页码 — 电影flat
-        #  f3=13218 且 p13218 有内容/p13219 空; 豆瓣Top250 f3=40 实测吻合;
-        #  f4=总条数, 验证 13218页×5条=66090 与 f4 分毫不差)
         per = pagecount = total = 0
         try:
             for f, w, v in pb_decode(payload):
                 if f == 65 and w == 2:
                     meta = {sf: sv for sf, sw, sv in pb_decode(v) if sw == 0}
                     per = int(meta.get(2) or 0)
-                    pagecount = int(meta.get(3) or 0)   # f3 = 总页数!
-                    total = int(meta.get(4) or 0)       # f4 = 总条数
+                    pagecount = int(meta.get(3) or 0)
+                    total = int(meta.get(4) or 0)
                     break
         except Exception:
             pass
         if pagecount > 0:
             hasmore = 1 if page < pagecount else 0
         else:
-            # 兜底: 无 meta 时按条数猜
             pagecount = page + 1 if len(items) >= 2 else page
             hasmore = 1 if len(items) >= 2 else 0
         return {"list": items, "page": page,
@@ -953,7 +851,6 @@ class Spider(_BaseSpider):
                 "limit": per or max(len(items), 1), "total": total or len(items),
                 "hasmore": hasmore}
 
-    # ---------- 详情 ----------
     def detailContent(self, ids=None):
         c = _get(None)
         if not ids:
@@ -974,7 +871,7 @@ class Spider(_BaseSpider):
             "vod_content": "", "vod_remarks": "", "type_name": "",
         }
         genres, actors, directors = [], [], []
-        sources = []          # [(线路名, [(集名, 链接), ...]), ...]
+        sources = []
         for f, w, v in detail:
             if w == 0: continue
             if f == 5: vod["vod_name"] = _safe_str(v)
@@ -1007,10 +904,6 @@ class Spider(_BaseSpider):
         vod["vod_actor"] = "、".join(actors[:12])
         vod["vod_director"] = "、".join(directors)
         vod["type_name"] = "/".join([g for g in genres if g][:4])
-        # 剧集线路选择:
-        #   明文 http 直链 (m3u8/官网) → 直接可播
-        #   密文 (xfy-/CO4K_/NBY-/qsvip-/qingshan-/JP-/rose_/JD-) → playerContent 调解析接口换直链
-        #   未知密文 (iyf4k- 等新前缀) → 线路级存活探测, 死线路整体跳过
         flags = []
         seen = set()
         for src_name, eps in sources:
@@ -1018,13 +911,12 @@ class Spider(_BaseSpider):
             unknown_cipher = None
             for nm, url in eps:
                 if url.startswith("http"):
-                    keep.append((nm, url))          # 直链/网页
+                    keep.append((nm, url))
                 elif _cipher_prefix(url):
-                    keep.append((nm, url))          # 密文, 播放时解析
+                    keep.append((nm, url))
                 else:
-                    unknown_cipher = url            # 记样本, 线路级判定
+                    unknown_cipher = url
             if not keep and unknown_cipher:
-                # 全部为未知密文的线路: 服务器代理解析+可播校验 (缓存2h)
                 if _unknown_line_alive(src_name, unknown_cipher):
                     keep = eps
             if not keep:
@@ -1040,7 +932,6 @@ class Spider(_BaseSpider):
         vod["vod_play_url"] = "$$$".join(u for _, u in flags)
         return {"list": [vod]}
 
-    # ---------- 搜索 ----------
     def searchContent(self, key, quick=None, pg=None):
         """TVBox 兼容签名: 1参/2参/3参调用全支持 (部分内核传 pg 翻页参数)"""
         c = _get(None)
@@ -1051,13 +942,10 @@ class Spider(_BaseSpider):
             page = int(pg) if pg else 1
         except (ValueError, TypeError):
             page = 1
-        # 结果缓存 10 分钟 (逐字连搜/重复搜索直接命中)
         ckey = f"{key}|{page}"
         cached = _search_cache.get(ckey)
         if cached and time.time() - cached[0] < 600:
             return cached[1]
-        # 服务器令牌桶限流由 GuluClient.api 内 m=61 全局节流兜底 (2.8s/次);
-        # 撞桶 (如APP端同IP也搜过) 时单次长退避 5.5s 补足令牌, 不再多试以免前端超时
         sort = pb_var(1, 1) + pb_var(2, 0) + pb_str(3, "vod_hits_week")
         body = pb_str(1, key) + pb_var(2, page) + pb_bytes(5, sort)
         r = c.api(3, 61, body)
@@ -1082,7 +970,6 @@ class Spider(_BaseSpider):
         """部分 TVBox 内核用 searchContentPage 做分页搜索"""
         return self.searchContent(key, quick, pg)
 
-    # ---------- 播放 ----------
     def playerContent(self, flag, id, vipFlags=None):
         """id 三种形态:
         1. http://...m3u8 / m.php — 明文直链, 直接播
@@ -1096,19 +983,15 @@ class Spider(_BaseSpider):
             is_stream = (".m3u8" in id) or ("m.php" in id)
             return {"parse": 0 if is_stream else 1,
                     "url": id, "header": {"User-Agent": UA}}
-        # ---- 密文解析 ----
         cid = id
-        # TVBox 可能对 %2B 解码成 + : CO4K/rose 密文服务器原始形态含 %2B, 需还原
         if cid.startswith(("CO4K_", "rose_")) and "+" in cid and "%2B" not in cid:
             cid = cid.replace(" ", "+")
             cid = urllib.parse.quote(cid, safe=":,_-")
-        # 线路名优先路由 (xfyun/newxfyun 密文同为 xfy- 前缀但接口不同)
         api_name = (FLAG_API.get(flag)
                     or CIPHER_API.get(_cipher_prefix(cid)))
         c = _get(None)
         tmpl = (c.parse_apis.get(api_name) if c else None) or API_FALLBACK.get(api_name)
         if not tmpl:
-            # 未知密文: 服务器代理解析 + 可播校验 (咖啡4K 万能受理口)
             try:
                 u = _server_parse(cid)
                 if u and _quick_playable(u):
@@ -1121,7 +1004,7 @@ class Spider(_BaseSpider):
                 api_url = tmpl + urllib.parse.quote(cid, safe="")
                 req = urllib.request.Request(api_url)
                 req.add_header("User-Agent", UA)
-                with urllib.request.urlopen(req, timeout=20) as r:
+                with urllib.request.urlopen(req, timeout=12) as r:
                     txt = r.read(4096).decode("utf-8", errors="replace")
                 got = ""
                 try:
@@ -1132,7 +1015,6 @@ class Spider(_BaseSpider):
                     got = m.group(1) if m else ""
                 if got:
                     got = got.replace("\\/", "/")
-                    # 新咕噜4K 返回的 m.php 本身就是 m3u8 播放列表
                     return {"parse": 0, "url": got,
                             "header": {"User-Agent": UA}}
             except Exception:
@@ -1147,143 +1029,3 @@ class Spider(_BaseSpider):
         return {"list": []}
 
 
-# ============ 自测 ============
-if __name__ == "__main__":
-    print("加密后端:", _BACKEND)
-    sp = Spider()
-    print("[1] homeContent:")
-    home = sp.homeContent(True)
-    print("    分类:", [c["type_name"] for c in home["class"]])
-    print("    推荐数:", len(home["list"]))
-    flt = home.get("filters", {})
-    print(f"    筛选器: {len(flt)} 类, 电影榜单:",
-          [d["n"] for d in flt.get("2", [{}])[0].get("value", [])])
-
-    print("[2] 分类浏览 (对齐 APP 频道):")
-    for tid, nm in (("2", "电影"), ("3", "剧集"), ("5", "短剧"), ("6", "动漫")):
-        cat = sp.categoryContent(tid, "1", False, {})
-        first = cat["list"][0]["vod_name"] if cat["list"] else "-"
-        print(f"    {nm}: {len(cat['list'])} 条/页, 共{cat['total']}条 {cat['pagecount']}页, 首条 {first}")
-        time.sleep(1.5)
-
-    print("[3] 榜单筛选 (对齐 APP 板块):")
-    for tid, ext, lbl in (("2", {"by": "65"}, "电影+豆瓣Top250"),
-                          ("3", {"by": "68"}, "剧集+韩剧榜")):
-        cat = sp.categoryContent(tid, "1", False, ext)
-        first = cat["list"][0]["vod_name"] if cat["list"] else "-"
-        print(f"    {lbl}: {len(cat['list'])} 条/页, 共{cat['total']}条, 首条 {first}")
-        time.sleep(1.5)
-
-    print("[4] 翻页 (真实分页验证):")
-    cat1 = sp.categoryContent("2", "1", False, {})
-    cat2 = sp.categoryContent("2", "2", False, {})
-    cat3 = sp.categoryContent("2", "3", False, {})
-    ids1 = [x["vod_id"] for x in cat1["list"]]
-    ids2 = [x["vod_id"] for x in cat2["list"]]
-    ids3 = [x["vod_id"] for x in cat3["list"]]
-    uniq = len(set(ids1 + ids2 + ids3))
-    print(f"    p1={len(ids1)} p2={len(ids2)} p3={len(ids3)} 去重={uniq} "
-          f"({'翻页正常✅' if uniq == len(ids1)+len(ids2)+len(ids3) and uniq > 0 else '翻页重复❌'})")
-    # 末页边界: 豆瓣Top250 共40页, p40 有内容 p41 空
-    lastp = sp.categoryContent("2", "40", False, {"by": "65"})
-    overp = sp.categoryContent("2", "41", False, {"by": "65"})
-    print(f"    豆瓣Top250 末页p40: {len(lastp['list'])}条 hasmore={lastp['hasmore']}; "
-          f"越界p41: {len(overp['list'])}条 (应 40条/0条)")
-    # 旧 type_id 兼容
-    cat = sp.categoryContent("movie", "1", False, {})
-    print(f"    旧id兼容 movie→电影: {len(cat['list'])} 条")
-
-    _ctx = ssl.create_default_context()
-    _ctx.check_hostname = False
-    _ctx.verify_mode = ssl.CERT_NONE
-
-    def _playable(url):
-        try:
-            req = urllib.request.Request(url, method="GET")
-            req.add_header("User-Agent", UA)
-            with urllib.request.urlopen(req, timeout=12, context=_ctx) as rr:
-                head = rr.read(16)
-                return head.startswith(b"#EXTM3U") or head[4:8] == b"ftyp"
-        except Exception:
-            return False
-
-    if cat2["list"]:
-        vid = cat2["list"][0]["vod_id"]
-        print(f"[5] detailContent({vid}):")
-        det = sp.detailContent([vid])
-        v = det["list"][0]
-        print("    片名:", v["vod_name"])
-        routes = v.get("vod_play_from", "").split("$$$")
-        print(f"    线路({len(routes)}):", " ".join(routes))
-
-        print("[6] playerContent 全线路解析:")
-        eps_groups = v.get("vod_play_url", "").split("$$$")
-        n_ok = n_total = 0
-        for ri, (rname, grp) in enumerate(zip(routes, eps_groups)):
-            first = grp.split("#")[0]
-            ep_name, _, ep_url = first.partition("$")
-            if not ep_url:
-                continue
-            pc = sp.playerContent(rname, ep_url, [])
-            got = pc.get("url", "")
-            n_total += 1
-            tag = ""
-            if got:
-                if _playable(got):
-                    tag = "✅可播"; n_ok += 1
-                elif pc.get("parse") == 1:
-                    tag = "🌐网页"; n_ok += 1
-                else:
-                    tag = "⚠️直链未验证"; n_ok += 1
-            else:
-                tag = "❌解析失败"
-            print(f"    {rname:<12} [{ep_name}] {got[:58]} {tag}")
-            time.sleep(0.4)
-        print(f"    => {n_ok}/{n_total} 线路可用")
-
-    print("[6.5] 新增线路专项 (鲸宝4K/JD4K, m=69 未知密文兜底):")
-    try:
-        c = _get(None)
-        # 找一部含 JD4K 线路的影片 (电视剧分类前几条里挑)
-        cat2 = sp.categoryContent("tv", "1", False, {})
-        jd_vid = None
-        for item in cat2.get("list", []):
-            det2 = sp.detailContent([item["vod_id"]])
-            if not det2.get("list"):
-                continue
-            v2 = det2["list"][0]
-            if "鲸宝4K" in v2.get("vod_play_from", ""):
-                jd_vid = item["vod_id"]
-                break
-            time.sleep(0.3)
-        if jd_vid:
-            det2 = sp.detailContent([str(jd_vid)])
-            v2 = det2["list"][0]
-            routes2 = v2["vod_play_from"].split("$$$")
-            eps2 = v2["vod_play_url"].split("$$$")
-            print(f"    影片 {v2['vod_name']} 线路: {' '.join(routes2)}")
-            for rname, grp in zip(routes2, eps2):
-                if rname != "鲸宝4K":
-                    continue
-                ep_name, _, ep_url = grp.split("#")[0].partition("$")
-                pc = sp.playerContent(rname, ep_url, [])
-                got = pc.get("url", "")
-                tag = "✅可播" if (got and _playable(got)) else "❌失败"
-                print(f"    鲸宝4K [{ep_name}] {got[:60]} {tag}")
-        else:
-            print("    (本页未找到含 JD4K 线路的影片, 跳过)")
-    except Exception as e:
-        print("    JD4K 专项测试异常:", e)
-
-    print("[7] 搜索三态调用 (TVBox 兼容核心):")
-    se1 = sp.searchContent("凡人修仙传")                       # 1 参
-    print(f"    1参: {len(se1.get('list', []))} 条")
-    time.sleep(3)
-    se2 = sp.searchContent("庆余年", False)                    # 2 参
-    print(f"    2参: {len(se2.get('list', []))} 条")
-    time.sleep(3)
-    se3 = sp.searchContent("流浪地球", False, "1")             # 3 参 (电视实际形态)
-    print(f"    3参: {len(se3.get('list', []))} 条")
-    se4 = sp.searchContentPage("三体", False, "1")             # searchContentPage
-    print(f"    Page别名: {len(se4.get('list', []))} 条")
-    print("\n自测完成")

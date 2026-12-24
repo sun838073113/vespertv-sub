@@ -1,10 +1,3 @@
-# -*- coding: utf-8 -*-
-# 橙果短剧 chengguodj.com 凡人修仙 Python Spider v1.0.1
-# 数据走原站 SSR 页面内嵌数据（Nuxt payload），分类按原站：5 频道 + 15 题材标签。
-# v1.0.1 修海报：封面为 AES-128-CBC 加密图（前端 media_key/media_iv），
-# vod_pic 走 localProxy 拉取解密后回图片字节；无原生 AES 库时留空走列表模式，
-# 不用纯 Python 解密（1.2MB 封面纯 Python 约 55 秒，会堵死串行锁）。
-# 铁律：init 不联网；取播限时；无后台线程；链接写死，不留 ext。
 import re
 import json
 import base64
@@ -42,10 +35,11 @@ class Spider(Spider):
         self.headers = {
             "User-Agent": "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36",
             "Referer": self.host + "/",
+            "Accept-Encoding": "gzip, deflate",
         }
         self.session = requests.Session()
         self._pic_cache = {}
-        # 原站频道（navigation/channels）+ 分类页题材标签（filter_options.tags），不缺不改名不合并
+        self._home_cache = None
         self.classes = [
             {"type_id": "yuanchuang", "type_name": "橙果原创"},
             {"type_id": "aiduanju", "type_name": "AI短剧"},
@@ -90,6 +84,8 @@ class Spider(Spider):
             return ""
 
     def _proxy_base(self):
+        if not hasattr(self, "getProxyUrl"):
+            return ""
         try:
             url = self.getProxyUrl() or ""
         except Exception:
@@ -97,8 +93,7 @@ class Spider(Spider):
         return url if str(url).startswith("http") else ""
 
     def _pic(self, cover, encrypted=None):
-        """cover 三种形态：dict{url,fallback_url,encrypted} / 字符串+cover_encrypted / 空。
-        明文直链直接回；加密图回 localProxy 地址；无原生 AES 或无代理基址时留空。"""
+        
         url, enc = "", encrypted
         if isinstance(cover, dict):
             url = str(cover.get("url") or cover.get("fallback_url") or "").strip()
@@ -120,7 +115,7 @@ class Spider(Spider):
             base64.urlsafe_b64encode(url.encode()).decode(), safe="")
 
     def _payload(self, html):
-        """解析 Nuxt SSR 内嵌数据（devalue 索引引用），返回 data 字典列表。"""
+        
         m = re.search(r'id="__NUXT_DATA__">(.*?)</script>', html or "", re.S)
         if not m:
             return []
@@ -189,12 +184,21 @@ class Spider(Spider):
                 return {"list": self._items(d["items"]), "page": page, "pagecount": int(pagecount)}
         return {"list": [], "page": page, "pagecount": page}
 
-    def homeContent(self, filter):
+    def _home_list(self):
+        if self._home_cache:
+            return list(self._home_cache)
         result = self._list_page(self.host + "/browse", 1)
-        return {"class": list(self.classes), "list": result["list"]}
+        if not result["list"]:
+            result = self._list_page(self.host + "/browse", 1)
+        if result["list"]:
+            self._home_cache = result["list"]
+        return list(result["list"])
+
+    def homeContent(self, filter):
+        return {"class": list(self.classes), "list": self._home_list()}
 
     def homeVideoContent(self):
-        return {"list": self._list_page(self.host + "/browse", 1)["list"]}
+        return {"list": self._home_list()}
 
     def categoryContent(self, tid, pg, filter, extend):
         page = int(pg) if str(pg).isdigit() and int(pg) > 0 else 1
@@ -246,7 +250,7 @@ class Spider(Spider):
                 }]}
         return {"list": []}
 
-    def searchContent(self, key, quick, pg):
+    def searchContent(self, key, quick, pg="1"):
         page = int(pg) if str(pg).isdigit() and int(pg) > 0 else 1
         kw = str(key or "").strip()
         if not kw:
@@ -273,7 +277,6 @@ class Spider(Spider):
         return {"parse": 1, "url": play_page, "header": dict(self.headers)}
 
     def _norm_param(self, param):
-        # 宿主形状不一：Rocket 传 JSON 字符串 {k:[v]}，其他宿主传 dict 或 query 串
         p = param or {}
         if isinstance(p, str):
             t = p.strip()
@@ -290,7 +293,6 @@ class Spider(Spider):
         return {}
 
     def localProxy(self, param):
-        # 只做封面解密：限时拉取 + 原生 AES 解密 + 内存缓存，不堵串行锁
         p = self._norm_param(param)
         if str(p.get("type") or "") != "pic":
             return [404, "text/plain", "", {}]
