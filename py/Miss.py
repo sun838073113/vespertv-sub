@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-# by @嗷呜
 import copy
 import gzip
 import json
@@ -18,16 +16,19 @@ from base.spider import Spider
 class Spider(Spider):
 
     def init(self, extend="{}"):
-        config = json.loads(extend)
-        self.host = f"{config['site']}"
-        self.cfproxy = config.get('cfproxy', '')
-        self.plp=config.get('plp', '')
-        self.proxy=config.get('proxy', {})
+        try:
+            config = json.loads(extend) if isinstance(extend, str) and extend.strip().startswith('{') else {}
+        except Exception:
+            config = {}
+        self.host = str(config.get('site') or 'https://missav.ws').rstrip('/')
+        self.cfproxy = ''
+        self.plp = ''
+        self.proxy = {}
         self.headers = {
-            'referer': f'{self.host}',
+            'referer': f'{self.host}/',
+            'accept-encoding': 'gzip, deflate',
             'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36'
         }
-        pass
 
     def getName(self):
         pass
@@ -52,7 +53,10 @@ class Spider(Spider):
     actfts = 'H4sIAAAAAAAAA5WVS2sUQRRG/0rT6xTcqq5Xiwjm/X6sQxZjbBLRBBeOIEGIIEgWrtwI4lJEQsjGhU6Iv2bGcf6FVUUydW/d1SxT55sDfbpmsn9WP+/e1A+q+rh7dnT8qp6rT3snXTz4N7icXH4OB697L/rxZP+sPo1g+Ot8PPg+vvoyOb+IOJ7Vb+fuqGxkJSrZmMOTexiORDjAGxs3GvDGinCANjp5NPbo4NHYo5PHYI8OHoM9JnkM9pjgMdhjksdijwkeiz02eSz22OCx2GOTx2GPDR6HPS55HPa44HHY45LHY48LHo89Pnk89vjg8djjk6fFHh88bfAcxNXduz/sv0Qvfnz74+/X65lf/OMqfzD9ndF8geYzWijQQkaLBVrMaKlASxktF2g5o5UCrWS0WqDVjNYKtJbReoHWM9oo0EZGmwXazGirQFsZbRdoO6OdAu1ktFug3Yz2CrRH70TvqEN3YvT75+TP+5nvxMNKwf0pCIWur4JwM5spVCAaRJtI9ZQ2IPBPg47UTKkGgb/wJlI7pQYE/ho/QsiCaFv61E+7J338Izj6MJi8+xSefnhzO/PTK1CmGt58G118zM+pDBloPtBk0PBBQwaKDxQZSD6QZAB8QN6UbNlAtmTg+cCTgeMDRwaWDywZ8JKSlJS8pCQlJS8pSUnJS0pSUvKSkpSUvKQkJYGXBFISeEkgJYGXBFISeEkgJYGXBFISeEkgJYGXBFISeEkgJYGXBFISeElI/7QO/gOZ7bAksggAAA=='
 
     def homeContent(self, filter):
-        html = pq(requests.get(f"{self.cfproxy}{self.host}{self.countr}",headers=self.headers,proxies=self.proxy).content)
+        try:
+            html = pq(requests.get(f"{self.host}{self.countr}",headers=self.headers,timeout=15).content)
+        except Exception:
+            html = pq('')
         result = {}
         filters = {}
         classes=self.ungzip(self.ccccc)
@@ -66,7 +70,10 @@ class Spider(Spider):
         return result
 
     def homeVideoContent(self):
-        pass
+        try:
+            return {'list': self.homeContent(False).get('list', [])}
+        except Exception:
+            return {'list': []}
 
     def categoryContent(self, tid, pg, filter, extend):
         params={
@@ -92,7 +99,7 @@ class Spider(Spider):
             url=f"{self.host}/{tid}",
             params=params,
         ).prepare()
-        data=pq(requests.get(f"{self.cfproxy}{req.url}",headers=self.headers,proxies=self.proxy).content)
+        data=pq(requests.get(req.url,headers=self.headers,timeout=15).content)
         result = {}
         if tid in ['cn/genres', 'cn/makers']:
             videos = self.gmsca(data)
@@ -108,8 +115,8 @@ class Spider(Spider):
         return result
 
     def detailContent(self, ids):
-        urlllll=f"{self.cfproxy}{self.host}/{ids[0]}"
-        v=pq(requests.get(urlllll,headers=self.headers,proxies=self.proxy).content)
+        urlllll=f"{self.host}/{ids[0]}"
+        v=pq(requests.get(urlllll,headers=self.headers,timeout=15).content)
         sctx=v('body script').text()
         urls=self.execute_js(sctx)
         if not urls:urls=f"嗅探${urlllll}"
@@ -148,15 +155,15 @@ class Spider(Spider):
             url=f"{self.host}/search/{key}",
             params={'page': pg},
         ).prepare()
-        data = pq(requests.get(f"{self.cfproxy}{req.url}", headers=self.headers, proxies=self.proxy).content)
+        data = pq(requests.get(req.url, headers=self.headers, timeout=15).content)
         return {'list': self.getlist(data('.grid-cols-2.md\\:grid-cols-3 .thumbnail.group')),'page':pg}
 
     def playerContent(self, flag, id, vipFlags):
         p=0 if '.m3u8' in id else 1
         if flag == 'Recommend':
-            urlllll = f"{self.cfproxy}{self.host}/{id}"
+            urlllll = f"{self.host}/{id}"
             try:
-                v = pq(requests.get(urlllll, headers=self.headers, proxies=self.proxy).content)
+                v = pq(requests.get(urlllll, headers=self.headers, timeout=15).content)
                 sctx = v('body script').text()
                 url = self.execute_js(sctx)
                 if not url: raise Exception("没有找到地址")
@@ -271,7 +278,7 @@ class Spider(Spider):
                 ],
                 'distinctRecomms': True,
             }
-            data = requests.post(f'{self.xhost}/missav-default/batch/', params=params,headers=h, json=json_data,proxies=self.proxy).json()
+            data = requests.post(f'{self.xhost}/missav-default/batch/', params=params,headers=h, json=json_data,timeout=15).json()
             vdata=[]
             for i in data:
                 for j in i['json']['recomms']:

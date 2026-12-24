@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-# by @嗷呜
 import time
 import uuid
 from base64 import b64decode, b64encode
@@ -37,15 +35,24 @@ class Spider(Spider):
     headers = {
         'origin': host,
         'referer': f'{host}/',
+        'accept-encoding':'gzip, deflate',
         'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.8 Mobile/15E148 Safari/604.1',
     }
 
     def homeContent(self, filter):
         data='9XSPkyFMrOOG34JSg//ZosMof45cyBo9hwZMZ5rvI6Yz/ZZlXWIf8/644OzwW+FNIOdJ61R/Lxjy1tqN+ZzokxtiVzb8LjYAkh6GFudwAUXFt9yS1ZjAxC3tDKrQsJQLk3nym0s00DBBzLBntRBDFz7nbba+OOBuQOZpL3CESGL42l4opdoViQLhO/dIizY1kIOk2NxxpDC9Z751gPl1ctHWuLWhuLG/QWgNWi/iHScjKrMHJKcC9GQHst/4Q3dgZ03eQIIVB6jvoV1XXoBCz6fjM/jM3BXpzSttT4Stglwy93gWuNWuZiKypHK2Q0lO10oM0ceRW2a0fPGId+rNYMRO3cR/C0ZueD4cmTAVOuxVr9ZZSP8/nhD0bHyAPONXtchIDJb0O/kdFHk2KTJfQ5q4fHOyzezczc4iQDV/R0S8cGZKM14MF+wytA/iljfj43H0UYqq5pM+MCUGRTdYEtuxCp0+A+DiOhNZwY/Km/TgBoGZQWGbpljJ2LAVnWhxX+ickLH7zuR/FeIwP/R8zOuR+8C8UlT9eHTqtvfNzaGdFxt316atHy8TNjRO7J5a177mqsHs3ziG0toDDzLDCbhRUjFgVA3ktahhXiWaaCo/ZGSJAA8TDO5DYqnJ0JDaX0ILPj8QB5zxrHYmRE8PboIr3RBAjz1sREbaHfjrUjoh29ePhlolLV00EvgoxP5knaqt5Ws/sq5IG57qKCAPgqXzblPLHToJGBtukKhLp8jbGJrkb6PVn4/jysks0NGE'
-        return {'class':self.aes(data,False)}
+        classes=self.aes(data,False)
+        try:
+            videos=self.categoryContent(classes[0]['type_id'],1,False,{})['list']
+        except Exception:
+            videos=[]
+        return {'class':classes,'list':videos}
 
     def homeVideoContent(self):
-        pass
+        try:
+            return {'list': self.categoryContent(61, 1, False, {})['list']}
+        except Exception:
+            return {'list': []}
 
     def categoryContent(self, tid, pg, filter, extend):
         data = {"q": "", "filter": [f"type_id = {tid}"], "offset": (int(pg)-1) * 24, "limit": 24, "sort": ["video_time:desc"],"lang": "zh-cn", "route": "/videos/search"}
@@ -60,7 +67,10 @@ class Spider(Spider):
 
     def detailContent(self, ids):
         data={"limit":1,"filter":[f"video_id = {ids[0]}"],"lang":"zh-cn","route":"/videos/search"}
-        res = self.getdata(data)[0]
+        rows=self.getdata(data)
+        if not rows:
+            return {'list': []}
+        res = rows[0]
         purl=urlunparse(urlparse(self.phost)._replace(path=urlparse(res.get('video_url')).path))
         vod = {
             'vod_play_from': 'dsysav',
@@ -80,7 +90,9 @@ class Spider(Spider):
 
     def playerContent(self, flag, id, vipFlags):
         if id.endswith('.mpd'):
-            id=f"{self.getProxyUrl()}&url={self.e64(id)}&type=mpd"
+            proxy=self.getProxyUrl() if hasattr(self,'getProxyUrl') else ''
+            if proxy:
+                id=f"{proxy}&url={self.e64(id)}&type=mpd"
         return  {'parse': 0, 'url': id, 'header':self.headers}
 
     def localProxy(self, param):
@@ -88,15 +100,17 @@ class Spider(Spider):
             url = self.d64(param.get('url'))
             ids=url.split('/')
             id=f"{ids[-3]}/{ids[-2]}/"
-            xpu = f"{self.getProxyUrl()}&path=".replace('&', '&amp;')
+            proxy=self.getProxyUrl() if hasattr(self,'getProxyUrl') else ''
+            xpu = f"{proxy}&path=".replace('&', '&amp;')
             data = self.fetch(url, headers=self.headers).text
             data = data.replace('initialization="', f'initialization="{xpu}{id}').replace('media="',f'media="{xpu}{id}')
             return [200,'application/octet-stream',data]
         else:
-            hsign=self.md5(f"AjPuom638LmWfWyeM5YueKuJ9PuWLdRn/mpd/{param.get('path')}1767196800")
+            expire=int(time.time())+86400
+            hsign=self.md5(f"AjPuom638LmWfWyeM5YueKuJ9PuWLdRn/mpd/{param.get('path')}{expire}")
             bytes_data = bytes.fromhex(hsign)
             sign = b64encode(bytes_data).decode('utf-8').replace('=','').replace('+','-').replace('/','_')
-            url=f"{self.phost}/mpd/{param.get('path')}?sign={sign}&expire=1767196800"
+            url=f"{self.phost}/mpd/{param.get('path')}?sign={sign}&expire={expire}"
             return [302,'text/plain',None,{'Location':url}]
 
     def liveContent(self, url):
@@ -120,7 +134,6 @@ class Spider(Spider):
             encoded_bytes = b64encode(text_bytes)
             return encoded_bytes.decode('utf-8')
         except Exception as e:
-            print(f"Base64编码错误: {str(e)}")
             return ""
 
     def d64(self,encoded_text):
@@ -129,7 +142,6 @@ class Spider(Spider):
             decoded_bytes = b64decode(encoded_bytes)
             return decoded_bytes.decode('utf-8')
         except Exception as e:
-            print(f"Base64解码错误: {str(e)}")
             return ""
 
     def md5(self, text):
@@ -160,6 +172,9 @@ class Spider(Spider):
             'timestamp': t,
             'data': self.aes(data),
         }
-        res = self.post(f"{self.host}/v1", json=json_data, headers=self.headers).json()
-        res = self.aes(res['data'], False)
-        return res
+        try:
+            res = self.post(f"{self.host}/v1", json=json_data, headers=self.headers).json()
+            res = self.aes(res['data'], False)
+            return res if isinstance(res, list) else []
+        except Exception:
+            return []

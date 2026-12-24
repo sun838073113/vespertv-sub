@@ -1,6 +1,5 @@
-# -*- coding: utf-8 -*-
-# 本资源来源于互联网公开渠道，仅可用于个人学习爬虫技术。
-# 严禁将其用于任何商业用途，下载后请于 24 小时内删除，搜索结果均来自源站，本人不承担任何责任。
+
+
 
 from Crypto.Cipher import AES
 from base.spider import Spider
@@ -13,7 +12,7 @@ class Spider(Spider):
     headers = {
         'User-Agent': "Mozilla/5.0 (Linux; Android 12; SM-S9080 Build/V417IR; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/101.0.4951.61 Safari/537.36 uni-app Html5Plus/1.0 (Immersed/0.6666667)",
         'Connection': "Keep-Alive",
-        'Accept-Encoding': "gzip",
+        'Accept-Encoding': "gzip, deflate",
         'Version': "1.3.26",
         'Token': ""
     }
@@ -33,7 +32,12 @@ class Spider(Spider):
             'UserId': "0",
             'device_id': self.host
         }
-        response = self.post(f'{self.host}/addons/appto/app.php/tindex/home_config2', data=payload, headers=self.headers).json()
+        try:
+            response = self.post(f'{self.host}/addons/appto/app.php/tindex/home_config2', data=payload, headers=self.headers).json()
+        except Exception:
+            self.home_class = []
+            self.block_id = []
+            return
         data = self.decrypt(response['data'])
         data2 = json.loads(data)
         block_id = []
@@ -43,7 +47,7 @@ class Spider(Spider):
         self.home_class = data2['home']
 
     def homeContent(self, filter):
-        home_class = self.home_class
+        home_class = self.home_class or []
         classes = []
         for i in home_class:
             if i['id'] == 0:

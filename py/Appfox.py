@@ -1,6 +1,3 @@
-# -*- coding: utf-8 -*-
-# 本资源来源于互联网公开渠道，仅可用于个人学习爬虫技术。
-# 严禁将其用于任何商业用途，下载后请于 24 小时内删除，搜索结果均来自源站，本人不承担任何责任。
 
 import re,sys,json,urllib3
 from base.spider import Spider
@@ -11,13 +8,15 @@ class Spider(Spider):
     headers,host,froms,detail,custom_first,parses,custom_parses = {
         'User-Agent': "Mozilla/5.0 (Linux; Android 12; SM-S9080 Build/V417IR; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/101.0.4951.61 Safari/537.36",
         'Connection': "Keep-Alive",
-        'Accept-Encoding': "gzip",
+        'Accept-Encoding': "gzip, deflate",
         'Accept-Language': "zh-CN,zh;q=0.8",
         'Cache-Control': "no-cache"
     },'','','','',{},{}
 
     def init(self, extend=''):
-        ext = extend.strip()
+        ext = (extend or '').strip() if isinstance(extend, str) else ''
+        if not ext:
+            return None
         if ext.startswith('http'):
             host = ext
         else:
@@ -31,7 +30,7 @@ class Spider(Spider):
         self.host = host.rstrip('/')
 
     def homeContent(self, filter):
-        if not self.host: return None
+        if not self.host: return {'class': [], 'filters': {}, 'list': []}
         response = self.fetch(f'{self.host}/api.php/Appfox/init', headers=self.headers, verify=False).json()
         classes = []
         for i in response['data']['type_list']:
@@ -39,7 +38,7 @@ class Spider(Spider):
         return {'class': classes}
 
     def homeVideoContent(self):
-        if not self.host: return None
+        if not self.host: return {'list': []}
         response = self.fetch(f'{self.host}/api.php/Appfox/index', headers=self.headers, verify=False).json()
         data = response['data']
         videos = []
@@ -52,7 +51,7 @@ class Spider(Spider):
         return {'list': videos}
 
     def categoryContent(self, tid, pg, filter, extend):
-        if not self.host: return None
+        if not self.host: return {'list': [], 'page': pg, 'pagecount': pg}
         response = self.fetch(f"{self.host}/api.php/Appfox/vodList?type_id={tid}&class=全部&area=全部&lang=全部&year=全部&sort=最新&page={pg}", headers=self.headers, verify=False).json()
         videos = []
         for i in response['data']['recommend_list']:
@@ -60,7 +59,7 @@ class Spider(Spider):
         return {'list': videos}
 
     def searchContent(self, key, quick, pg='1'):
-        if not self.host: return None
+        if not self.host: return {'list': []}
         path = f"{self.host}/api.php/Appfox/vod?ac=detail&wd={key}"
         if self.froms: path += '&from=' + self.froms
         response = self.fetch(path, headers=self.headers, verify=False, timeout=7).json()

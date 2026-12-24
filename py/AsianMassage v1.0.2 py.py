@@ -1,21 +1,3 @@
-# AsianMassage按摩SPA（Asian Massage）TVBox Python 源
-# 站：asianmassage.xyz（FapFlamingo 网络，WordPress，2026-12-18 沙箱实测可达）
-# 分类：站方筛选 Latest/Most viewed/Popular/Longest/Random videos（/?filter=）
-#       + 站方真分类 Big Boobs/Japanese/Small Tits/Twitter/Uncategorized（/category/，WP REST 实测共5个）
-#       标签共1001个不做分类。整站即亚洲按摩内容，无搜索类凑数。
-# 列表主区 .videos-list 第一段 article.loop-video（侧栏推荐已排除）；搜索 /?s=
-# 播放：详情页 iframe 为 xhamster embed；改走 xhamster 视频页 /videos/x-<embedId> 提直链 parse 0：
-#       原生 h264 HLS 优先；只有 av1 HLS 时改用页内 noscript 的 h264 mp4（480p，ffprobe 验 h264/整片时长）；
-#       av1 模板换 h264 是假的（master 偶 200、variant 断连）已废弃，不再换。提不到回 embed 播放页 parse 1。
-# v1.0.1（2026-12-18）：init 零联网零重 import（顶层只 import re，urllib/gzip 懒加载，分类写死）；
-#       联网全在 home/category/search/detail/player 且短超时（列表10s/详情8s/xhamster页15s）+ gzip；
-#       detail 把 embedId 带进集 id，player 免二次抓详情页。
-# v1.0.2（2026-12-18）：慢在网络不在解析（解析<10ms；站 TTFB 4-15s、xhamster 页 3-15s，沙箱实测）。
-#       内存缓存：列表180s（home/homeVideo/分类/搜索共用，random 不缓存）、详情/embedId 600s、
-#       直链900s（签名约3h过期），重复打开/重播零联网；detail 后台线程预取直链进缓存，点播免等；
-#       xhamster 用 slug-eid 直达省 301 跳；超时列表/搜索12s、详情10s、xhamster 12s，
-#       快失败（未耗满超时）才重试一次，超时即 parse1 兜底；直链扫描先 m3u8 后 mp4、免整页拷贝；
-#       缓存上限80条、响应体上限3MB防内存涨；各入口异常兜底不抛错。
 import re
 try:
     from base.spider import Spider as _BaseSpider
@@ -83,13 +65,20 @@ class Spider(_BaseSpider):
         import time
         for _ in range(2):
             t0 = time.time()
+            h = dict(self.headers)
+            h["Accept-Encoding"] = "gzip, deflate"
+            if referer:
+                h["Referer"] = referer
+            try:
+                import requests
+                r = requests.get(url, headers=h, timeout=timeout)
+                if r.status_code == 200 and r.text:
+                    return r.text[:3145728]
+            except Exception:
+                pass
             try:
                 import gzip
                 import urllib.request
-                h = dict(self.headers)
-                h["Accept-Encoding"] = "gzip"
-                if referer:
-                    h["Referer"] = referer
                 req = urllib.request.Request(url, headers=h)
                 with urllib.request.urlopen(req, timeout=timeout) as r:
                     if r.status == 200:

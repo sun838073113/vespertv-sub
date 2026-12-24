@@ -1,5 +1,3 @@
-# 本资源来源于互联网公开渠道，仅可用于个人学习爬虫技术。
-# 严禁将其用于任何商业用途，下载后请于 24 小时内删除，搜索结果均来自源站，本人不承担任何责任。
 
 """
 示例
@@ -27,7 +25,7 @@ class Spider(Spider):
     host,name,version,data_key,data_iv,cms_host,jx_api,playerinfo,= '', '', '', '', '', '', '',[]
     headers = {
         'User-Agent': "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/92.0.4515.105 MUOUAPP/10.8.4506.400",
-        'Accept-Encoding': "gzip",
+        'Accept-Encoding': "gzip, deflate",
         'brand-model': "xiaomi",
         'app-device': "nodata",
         'app-time': "",
@@ -44,7 +42,9 @@ class Spider(Spider):
             config = {}
         name = config.get("name", "muou")
         self.headers['app-version'] = config.get("version", "4.2.0")
-        self.host = config['host']
+        self.host = config.get('host', '')
+        if not self.host:
+            return None
         if not re.match(r'^https?:\/\/[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*(:\d+)?(\/)?$', self.host):
             self.host = self.fetch(self.host, headers=self.headers, timeout=10, verify=False).text.rstrip('/')
         timestamp = int(time.time())

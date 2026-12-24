@@ -1,9 +1,5 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-66dpw.vip - 苹果CMS mxpro 模板 Spider
-站点: https://www.66dpw.vip
-"""
+
+
 import sys, re, json, base64, html as html_mod
 from urllib.parse import quote, unquote, urljoin
 
@@ -34,7 +30,7 @@ except ImportError:
 
 
 def decrypt_enc2(encrypted_url):
-    """66dpw播放加密：URL编码 → Base64 → URL编码"""
+    pass
     if not encrypted_url or not isinstance(encrypted_url, str):
         return encrypted_url
     try:
@@ -78,6 +74,7 @@ class Spider(BaseSpider):
         self.headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
             "Referer": self.host + "/",
+            "Accept-Encoding": "gzip, deflate",
         }
         if self.s:
             self.s.headers.update(self.headers)
@@ -146,22 +143,20 @@ class Spider(BaseSpider):
         return [404, "text/plain", b""]
 
     def _fetch(self, url, ref=None):
-        """获取页面HTML，与最初版本一致"""
+        pass
         if not self.s:
             return ""
         merged = dict(self.headers)
         if ref:
             merged["Referer"] = ref
-        try:
-            r = self.s.get(url, headers=merged, timeout=self.timeout)
-            if r.status_code == 200:
-                try:
-                    r.encoding = r.apparent_encoding or "utf-8"
-                except Exception:
+        for _ in range(3):
+            try:
+                r = self.s.get(url, headers=merged, timeout=self.timeout)
+                if r.status_code == 200 and r.text:
                     r.encoding = "utf-8"
-                return r.text
-        except Exception:
-            pass
+                    return r.text
+            except Exception:
+                pass
         return ""
 
     def homeContent(self, filter):
@@ -173,7 +168,8 @@ class Spider(BaseSpider):
                 {"type_id": "4", "type_name": "短剧"},
                 {"type_id": "5", "type_name": "综艺"},
             ]
-            return {"class": classes, "filters": {}}
+            lst = self.categoryContent("1", "1", False, {}).get("list", [])
+            return {"class": classes, "filters": {}, "list": lst}
         except Exception:
             return {"class": [], "filters": {}}
 
@@ -305,7 +301,7 @@ class Spider(BaseSpider):
         if not pid:
             return result
 
-        # 媒体直链直接返回
+
         if self.isVideoFormat(pid):
             result["url"] = pid
             result["header"] = {
@@ -314,8 +310,28 @@ class Spider(BaseSpider):
             }
             return result
 
-        # 让 TVBox 自己从播放页提取视频地址（parse=1），不走Python中转解密
-        # 苹果CMS标准格式，TVBox/CatVod内置支持解析 player_aaaa 中的加密地址
+
+        html = self._fetch(f"{self.host}/vodplay/{pid}.html")
+        m = re.search(r'player_aaaa\s*=\s*(\{.*?\})\s*</script>', html, re.S)
+        if m:
+            try:
+                data = json.loads(m.group(1))
+                u = str(data.get("url") or "")
+                if data.get("encrypt") == 2:
+                    u = decrypt_enc2(u)
+                elif data.get("encrypt") == 1:
+                    u = unquote(u)
+                if u.startswith(("http://", "https://")):
+                    result["url"] = u
+                    result["header"] = {"User-Agent": self.headers.get("User-Agent", ""), "Referer": self.host + "/"}
+                    return result
+            except Exception:
+                pass
+        m = re.search(r'(https?://[^\s"\'<>]+\.m3u8[^\s"\'<>]*)', html)
+        if m:
+            result["url"] = m.group(1)
+            result["header"] = {"User-Agent": self.headers.get("User-Agent", ""), "Referer": self.host + "/"}
+            return result
         result["parse"] = 1
         result["url"] = f"{self.host}/vodplay/{pid}.html"
         return result
@@ -324,7 +340,18 @@ class Spider(BaseSpider):
         page = _page(pg)
         result = {"list": [], "page": page, "pagecount": 1, "limit": 24, "total": 0}
 
-        # XML API
+
+        sug = self._fetch(f"{self.host}/index.php/ajax/suggest?mid=1&wd={quote(key)}")
+        if sug:
+            try:
+                items = json.loads(sug).get("list", [])
+                for v in items:
+                    if v.get("id") and v.get("name"):
+                        result["list"].append({"vod_id": str(v["id"]), "vod_name": v["name"], "vod_pic": fix_url(str(v.get("pic") or ""), self.host)})
+                if result["list"]:
+                    return result
+            except Exception:
+                pass
         api_html = self._fetch(f"{self.host}/api.php/provide/vod/at/xml/?wd={quote(key)}")
         if api_html and ("<?xml" in api_html or "<list>" in api_html):
             items = re.findall(
@@ -340,7 +367,7 @@ class Spider(BaseSpider):
                     })
                 return result
 
-        # JSON API
+
         for api_url in [
             f"{self.host}/api.php/provide/vod/at/json/?wd={quote(key)}",
             f"{self.host}/api.php/provide/vod/?wd={quote(key)}",
@@ -365,7 +392,7 @@ class Spider(BaseSpider):
                 except Exception:
                     continue
 
-        # HTML搜索
+
         html = self._fetch(f"{self.host}/vodsearch/-------------.html?wd={quote(key)}")
         if not html or "验证码" in html or "verify" in html.lower():
             return result

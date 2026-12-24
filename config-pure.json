@@ -441,17 +441,6 @@
    "playerType": 2
   },
   {
-   "key": "8.0-自动加载(1)",
-   "name": "影视｜8.0-自动加载(1)",
-   "type": 3,
-   "api": "./py/8.0-%E8%87%AA%E5%8A%A8%E5%8A%A0%E8%BD%BD%281%29.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
    "key": "808影院",
    "name": "影视｜808影院",
    "type": 3,
@@ -808,17 +797,6 @@
    "name": "影视｜Miss",
    "type": 3,
    "api": "./py/Miss.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
-   "key": "Miss3",
-   "name": "影视｜Miss3",
-   "type": 3,
-   "api": "./py/Miss3.py",
    "searchable": 1,
    "quickSearch": 1,
    "filterable": 1,

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 ==================================================
 @Spider Name : ASMR吧 (asmrba.com)
@@ -49,11 +48,8 @@ class Spider(BaseSpider):
         self.host = "https://www.asmrba.com"
         self.api_base = f"{self.host}/wp-json/wp/v2"
         self.session = None
-        # 分类缓存: {id: name}
         self._cat_cache = None
-        # 标签缓存: {id: name}
         self._tag_cache = {}
-        # 文章详情缓存
         self._post_cache = {}
 
     def getName(self):
@@ -98,9 +94,8 @@ class Spider(BaseSpider):
     def manualVideoCheck(self):
         return False
 
-    # ==================== 网络请求 ====================
 
-    def _fetch_json(self, path, params=None):
+    def _fetch_json(self, path, params=None, timeout=15):
         """调用 WP REST API"""
         url = self.api_base + path
         if params:
@@ -109,7 +104,7 @@ class Spider(BaseSpider):
 
         try:
             if self.session:
-                r = self.session.get(url, timeout=15)
+                r = self.session.get(url, timeout=timeout)
                 if r.status_code == 200:
                     total = r.headers.get("X-WP-Total")
                     total_pages = r.headers.get("X-WP-TotalPages")
@@ -127,7 +122,7 @@ class Spider(BaseSpider):
                     "Referer": self.host + "/",
                     "Accept": "application/json",
                 })
-                resp = urllib.request.urlopen(req, context=ctx, timeout=15)
+                resp = urllib.request.urlopen(req, context=ctx, timeout=timeout)
                 headers = dict(resp.headers)
                 data = json.loads(resp.read().decode("utf-8"))
                 return data, {
@@ -138,7 +133,6 @@ class Spider(BaseSpider):
             pass
         return None, {}
 
-    # ==================== 分类 ====================
 
     def _load_categories(self):
         """加载分类列表（带缓存）"""
@@ -150,7 +144,6 @@ class Spider(BaseSpider):
             data, _ = self._fetch_json("/categories", {"per_page": 100, "orderby": "count", "order": "desc"})
             if isinstance(data, list):
                 for cat in data:
-                    # 跳过空分类（0篇）和资讯分类（不是视频）
                     if cat.get("count", 0) == 0:
                         continue
                     self._cat_cache.append({
@@ -175,17 +168,24 @@ class Spider(BaseSpider):
                 "type_name": cat["type_name"],
             })
 
-        # 最新更新放第一个
         classes.insert(0, {"type_id": "latest", "type_name": "最新更新"})
-
-        return {"class": classes, "filters": filters}
+        lst = []
+        try:
+            data, _ = self._fetch_json("/posts", {"per_page": 24, "orderby": "date", "order": "desc", "_embed": "1"}, timeout=6)
+            if isinstance(data, list):
+                for post in data:
+                    vod = self._post_to_vod_list_item(post)
+                    if vod:
+                        lst.append(vod)
+        except Exception:
+            lst = []
+        return {"class": classes, "filters": filters, "list": lst}
 
     def homeVideoContent(self):
         """首页推荐 = 最新文章"""
         result = self._get_post_list({"per_page": 24, "orderby": "date", "order": "desc"})
         return {"list": result.get("list", [])}
 
-    # ==================== 分类列表 ====================
 
     def categoryContent(self, tid, pg, filter=False, extend=None):
         page = max(1, self._page(pg))
@@ -246,7 +246,6 @@ class Spider(BaseSpider):
             if not title:
                 return None
 
-            # 封面
             cover = ""
             embeds = post.get("_embedded", {})
             featured = embeds.get("wp:featuredmedia", [])
@@ -262,7 +261,6 @@ class Spider(BaseSpider):
                                 cover = sizes[size_name].get("source_url", "")
                                 break
 
-            # 备注：日期 + 分类名
             date_str = post.get("date", "")[:10] if post.get("date") else ""
             cat_names = []
             cats = post.get("categories", [])
@@ -290,14 +288,12 @@ class Spider(BaseSpider):
         except Exception:
             return None
 
-    # ==================== 详情 ====================
 
     def detailContent(self, ids):
         if not ids:
             return {"list": []}
         post_id = ids[0] if isinstance(ids, (list, tuple)) else str(ids)
 
-        # 缓存查找
         if post_id in self._post_cache:
             return {"list": [self._post_cache[post_id]]}
 
@@ -323,14 +319,12 @@ class Spider(BaseSpider):
             excerpt = post.get("excerpt", {}).get("rendered", "")
             excerpt = re.sub(r"<[^>]+>", "", excerpt).strip()
 
-            # 封面
             cover = ""
             embeds = post.get("_embedded", {})
             featured = embeds.get("wp:featuredmedia", [])
             if featured and isinstance(featured[0], dict):
                 cover = featured[0].get("source_url", "")
 
-            # 分类名
             cat_names = []
             cats = post.get("categories", [])
             cat_cache = self._load_categories()
@@ -338,7 +332,6 @@ class Spider(BaseSpider):
                 if int(c["type_id"]) in cats:
                     cat_names.append(c["type_name"])
 
-            # 标签
             tag_names = []
             tags = post.get("tags", [])
             if tags:
@@ -346,10 +339,8 @@ class Spider(BaseSpider):
                 if isinstance(tag_data, list):
                     tag_names = [t.get("name", "") for t in tag_data if t.get("name")]
 
-            # 发布时间
             date_str = post.get("date", "")[:10] if post.get("date") else ""
 
-            # 视频提取
             play_from_list = []
             play_url_list = []
             videos = self._extract_videos(content)
@@ -359,15 +350,12 @@ class Spider(BaseSpider):
                 play_from_list.append(source_name)
                 play_url_list.append(f"{ep_title}${video_url}")
 
-            # 如果没有视频，也返回详情（图文）
             if not play_from_list:
                 play_from_list.append("图文")
                 play_url_list.append(f"{title}$")
 
-            # 描述
             description = excerpt or title
             if len(description) < 50:
-                # 从内容中提取纯文本
                 text = re.sub(r"<[^>]+>", " ", content)
                 text = re.sub(r"\s+", " ", text).strip()
                 if len(text) > 200:
@@ -422,7 +410,6 @@ class Spider(BaseSpider):
             seen_urls.add(url)
             videos.append((line_name, url, title))
 
-        # 1. B站 iframe
         bilibili_pattern = re.compile(
             r'<iframe[^>]+src=["\']([^"\']*bilibili[^"\']*)["\'][^>]*>',
             re.I
@@ -431,7 +418,6 @@ class Spider(BaseSpider):
         for match in bilibili_pattern.finditer(content):
             src = match.group(1)
             src = _norm_url(src)
-            # 提取 BVID 作为去重标识
             bvid_m = re.search(r"bvid=([A-Za-z0-9]+)", src)
             p_m = re.search(r"[?&]p=(\d+)", src)
             bvid = bvid_m.group(1) if bvid_m else src
@@ -445,7 +431,6 @@ class Spider(BaseSpider):
             ep_title = f"第{p_num}P" if p_num != "1" else "B站"
             _add(line_name, src, ep_title)
 
-        # 2. YouTube iframe
         yt_pattern = re.compile(
             r'<iframe[^>]+src=["\']([^"\']*(?:youtube|youtu\.be)[^"\']*)["\'][^>]*>',
             re.I
@@ -454,7 +439,6 @@ class Spider(BaseSpider):
             src = match.group(1)
             _add("YouTube", src, "YouTube")
 
-        # 3. 直接 video 标签
         video_pattern = re.compile(
             r'<video[^>]*>([\s\S]*?)</video>',
             re.S | re.I
@@ -465,7 +449,6 @@ class Spider(BaseSpider):
             if src_m:
                 _add("直链", src_m.group(1), "直链播放")
 
-        # 4. source 标签（video内部）
         source_pattern = re.compile(
             r'<source[^>]+src=["\']([^"\']+\.(?:mp4|m3u8|webm|ogg)[^"\']*)["\']',
             re.I
@@ -473,7 +456,6 @@ class Spider(BaseSpider):
         for match in source_pattern.finditer(content):
             _add("直链", match.group(1), "直链播放")
 
-        # 5. 其他 iframe（含 player 的）
         iframe_pattern = re.compile(
             r'<iframe[^>]+src=["\']([^"\']*player[^"\']*)["\'][^>]*>',
             re.I
@@ -483,14 +465,12 @@ class Spider(BaseSpider):
             src_norm = _norm_url(src)
             if src_norm in seen_urls:
                 continue
-            # 跳过已经匹配过的 B站/YouTube
             if "bilibili" in src_norm.lower() or "youtube" in src_norm.lower():
                 continue
             _add("播放器", src, "在线播放")
 
         return videos
 
-    # ==================== 搜索 ====================
 
     def searchContent(self, key, quick=False, pg="1"):
         page = max(1, self._page(pg))
@@ -498,7 +478,6 @@ class Spider(BaseSpider):
         if not key or not key.strip():
             return {"list": [], "page": page, "pagecount": 1, "limit": 20, "total": 0}
 
-        # 使用 WP 搜索 API
         data, meta = self._fetch_json("/search", {
             "search": key,
             "per_page": 20,
@@ -513,7 +492,6 @@ class Spider(BaseSpider):
 
         items = []
         for item in data:
-            # search API 返回的是搜索结果，需要转换
             post_id = item.get("id")
             title = item.get("title", "")
             title = re.sub(r"<[^>]+>", "", title).strip()
@@ -521,14 +499,11 @@ class Spider(BaseSpider):
             if not post_id or not title:
                 continue
 
-            # 搜索结果没有 _embed，需要单独获取封面
             cover = ""
-            # 先查详情缓存
             if str(post_id) in self._post_cache:
                 cached = self._post_cache[str(post_id)]
                 cover = cached.get("vod_pic", "")
                 if not cover:
-                    # 用详情页数据
                     detail = self.detailContent([str(post_id)])
                     if detail.get("list"):
                         cover = detail["list"][0].get("vod_pic", "")
@@ -551,9 +526,7 @@ class Spider(BaseSpider):
             "total": total,
         }
 
-    # ==================== 播放 ====================
 
-    # ==================== B站视频解析 ====================
 
     def _parse_bilibili_video(self, iframe_url):
         """
@@ -563,7 +536,6 @@ class Spider(BaseSpider):
         try:
             import hashlib
 
-            # 从 URL 中提取 bvid / aid / cid
             bvid = ""
             aid = ""
             cid = ""
@@ -580,14 +552,12 @@ class Spider(BaseSpider):
             if cid_m:
                 cid = cid_m.group(1)
 
-            # 如果没有 cid，先获取 cid
             if not cid and (bvid or aid):
                 cid = self._get_bilibili_cid(bvid, aid)
 
             if not cid:
                 return "", "", ""
 
-            # 调用 B站播放地址 API
             api_url = "https://api.bilibili.com/x/player/playurl"
             params = {
                 "bvid": bvid,
@@ -626,22 +596,18 @@ class Spider(BaseSpider):
             if not data:
                 return "", "", ""
 
-            # 解析返回数据
             if data.get("code") != 0:
                 return "", "", ""
 
             play_data = data.get("data", {})
 
-            # DASH 格式（音视频分离）
             dash = play_data.get("dash")
             if dash:
                 video_url = ""
                 audio_url = ""
 
-                # 取视频流（优先 720P / 480P / 360P）
                 videos = dash.get("video", [])
                 if videos:
-                    # 按清晰度排序，取最合适的
                     videos_sorted = sorted(videos, key=lambda x: x.get("id", 0), reverse=True)
                     for v in videos_sorted:
                         if v.get("baseUrl"):
@@ -651,7 +617,6 @@ class Spider(BaseSpider):
                             video_url = v["base_url"]
                             break
 
-                # 取音频流
                 audios = dash.get("audio", [])
                 if audios:
                     audios_sorted = sorted(audios, key=lambda x: x.get("id", 0), reverse=True)
@@ -665,7 +630,6 @@ class Spider(BaseSpider):
 
                 return video_url, audio_url, "dash"
 
-            # 普通格式（durl） - 直接返回视频地址
             durl = play_data.get("durl", [])
             if durl and isinstance(durl, list):
                 url = durl[0].get("url", "") or durl[0].get("durl_url", "")
@@ -725,7 +689,6 @@ class Spider(BaseSpider):
             if not play_url:
                 return safe
 
-            # 已经是直链视频/音频
             if play_url.startswith("http") and self.isVideoFormat(play_url):
                 return {
                     "parse": 0, "playUrl": "", "url": play_url,
@@ -735,7 +698,6 @@ class Spider(BaseSpider):
                     }, ensure_ascii=False),
                 }
 
-            # B站嵌入页面 - 解析真实视频地址
             if "bilibili" in play_url.lower():
                 video_url, audio_url, fmt = self._parse_bilibili_video(play_url)
 
@@ -746,7 +708,6 @@ class Spider(BaseSpider):
                 }, ensure_ascii=False)
 
                 if video_url and fmt == "normal":
-                    # 普通格式：音视频合一
                     return {
                         "parse": 0,
                         "playUrl": "",
@@ -755,10 +716,6 @@ class Spider(BaseSpider):
                     }
 
                 if video_url and fmt == "dash":
-                    # DASH 格式：返回视频流
-                    # 注意：大多数播放器不支持音视频分离的 DASH
-                    # 所以尝试使用 B站的 .mp4 直链格式（通过不同 qn 参数）
-                    # 先尝试返回视频流
                     return {
                         "parse": 0,
                         "playUrl": "",
@@ -766,7 +723,6 @@ class Spider(BaseSpider):
                         "header": bilibili_header,
                     }
 
-                # 解析失败，返回 iframe 让播放器嗅探
                 return {
                     "parse": 1,
                     "playUrl": "",
@@ -777,7 +733,6 @@ class Spider(BaseSpider):
                     }, ensure_ascii=False),
                 }
 
-            # 其他嵌入页
             if "iframe" in flag.lower() or "player" in flag.lower() or "youtube" in play_url.lower():
                 return {
                     "parse": 1,
@@ -789,7 +744,6 @@ class Spider(BaseSpider):
                     }, ensure_ascii=False),
                 }
 
-            # 默认返回 URL
             return {
                 "parse": 1,
                 "playUrl": "",
@@ -804,7 +758,6 @@ class Spider(BaseSpider):
 
         return safe
 
-    # ==================== 本地代理 ====================
 
     def localProxy(self, param):
         url = param.get("url") or param.get("pic") or ""
@@ -831,7 +784,6 @@ class Spider(BaseSpider):
             pass
         return [404, "text/plain", b""]
 
-    # ==================== 辅助方法 ====================
 
     @staticmethod
     def _page(pg):

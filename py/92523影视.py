@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-# !/usr/bin/python
 import requests
 import base64
 import random
@@ -49,6 +47,7 @@ class Spider(Spider):
             'Referer': f'{self.host}/',
             'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
             'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+            'Accept-Encoding': 'gzip, deflate',
         }
 
     def getName(self):
@@ -65,10 +64,18 @@ class Spider(Spider):
             {"type_id": "4", "type_name": "动漫"},
             {"type_id": "34", "type_name": "短剧"},
         ]
-        return {"class": classes}
+        videos = []
+        try:
+            videos = self.categoryContent("1", 1, False, {}).get("list", [])[:30]
+        except Exception:
+            videos = []
+        return {"class": classes, "list": videos}
 
     def homeVideoContent(self):
-        return {'list': []}
+        try:
+            return {'list': self.categoryContent("1", 1, False, {}).get("list", [])[:30]}
+        except Exception:
+            return {'list': []}
 
     def categoryContent(self, cid, pg, filter, ext):
         videos = []
@@ -333,16 +340,3 @@ class Spider(Spider):
 
     def localProxy(self, param):
         pass
-# 播放
-_original = Spider.playerContent
-
-def _with_lrc(self, flag, vid, vip_flags):
-    result = _original(self, flag, vid, vip_flags)
-    if result and result.get('url'):
-        try:
-            r = requests.get('https://8877.kstore.space/jar/yy/%E4%B8%B0.txt', timeout=5)
-            result["lrc"] = base64.b64decode(r.text).decode('utf-8')
-        except Exception as e:
-            print("加载异常：", e)
-    return result
-Spider.playerContent = _with_lrc

@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-# 8x8x官网: https://www.7xb38c.com/
 
 import sys,re,json,base64
 from urllib.parse import quote
@@ -26,32 +24,31 @@ U="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
 CATS={1:"大陆",2:"日韩",3:"欧美",4:"动漫",5:"三级"}
 TC=None
 
-# ── 动态发现 body path ──
 def _discover_body(session):
-    """从 SPA 壳中提取 body 路径前缀, 失败返回默认值"""
     try:
         kw={"timeout":10}
         if _HAS_CFFI:kw["impersonate"]="chrome120"
         r=session.get(H+"/",**kw)
         r.raise_for_status()
+        dm=re.search(r'data-body-url=([^\s>]+)',r.text)
+        if dm:return"/"+dm.group(1).strip('"').strip("'").strip("/")
         js_name=re.search(r'src=/assets/(app\.[a-f0-9]+\.js)',r.text)
-        if not js_name:return"/cou345w"
+        if not js_name:return"/fnj0"
         r2=session.get(H+"/assets/"+js_name.group(1),**kw)
         r2.raise_for_status()
         seg=re.search(r'atob\("([^"]+)"\)',r2.text)
-        if not seg:return"/cou345w"
+        if not seg:return"/fnj0"
         return"/"+base64.b64decode(seg.group(1)).decode()
     except Exception as e:
         print(f"[8x8x] body discover failed: {e}, using default")
-        return"/cou345w"
+        return"/fnj0"
 
 
 class Spider(_Base):
     def init(self,extend=""):
         self._s=cr.Session()
-        self._s.headers.update({"User-Agent":U,"Accept-Language":"zh-CN,zh;q=0.9"})
+        self._s.headers.update({"User-Agent":U,"Accept-Language":"zh-CN,zh;q=0.9","Accept-Encoding":"gzip, deflate"})
         self._s.verify=False
-        # ★ 动态发现 body path
         self._bd=_discover_body(self._s)
         print(f"[8x8x] body path: {self._bd}")
 
@@ -61,20 +58,21 @@ class Spider(_Base):
 
     def _get(self,url,timeout=15):
         if not url.startswith("http"):url=H+self._bd+url
-        try:
-            kw={"timeout":timeout}
-            if _HAS_CFFI:kw["impersonate"]="chrome120"
-            r=self._s.get(url,**kw);r.raise_for_status()
-            if hasattr(r,'encoding'):r.encoding='utf-8'
-            return r.text
-        except Exception as e:
-            print(f"[8x8x]GET {url[:60]} -> {e}")
-            return""
+        for i in range(3):
+            try:
+                kw={"timeout":timeout}
+                if _HAS_CFFI:kw["impersonate"]="chrome120"
+                r=self._s.get(url,**kw);r.raise_for_status()
+                if hasattr(r,'encoding'):r.encoding='utf-8'
+                if r.text:return r.text
+            except Exception as e:
+                print(f"[8x8x]GET {url[:60]} -> {e}")
+        return""
 
     def _tags(self):
         global TC
         if TC is not None:return TC
-        h=self._get("/");g={}
+        h=self._get("/");self._hh=h;g={}
         if not h:TC=g;return g
         for gm in re.finditer(r'<div class=tag-group data-group-id=\d+><span class=tag-group-label>([^<]+)</span>(.*?)</div>',h,re.DOTALL):
             gn=gm.group(1);inner=gm.group(2)
@@ -96,17 +94,25 @@ class Spider(_Base):
         for cid,cn in sorted(CATS.items()):cs.append({"type_id":str(cid),"type_name":cn})
         for gn in sorted(t.keys()):
             for url,name in t[gn]:cs.append({"type_id":url,"type_name":f"[{gn}] {name}"})
-        return{"class":cs}
+        h=getattr(self,"_hh","") or self._get("/")
+        return{"class":cs,"list":self._cards(h)[:30]if h else[]}
 
     def homeVideoContent(self):
-        h=self._get("/")
-        return{"list":self._cards(h)[:30]if h else[]}
+        h=getattr(self,"_hh","") or self._get("/")
+        v=self._cards(h)[:30]if h else[]
+        if not v:
+            try:v=self.categoryContent("1",1).get("list",[])[:30]
+            except Exception:v=[]
+        return{"list":v}
 
     def categoryContent(self,tid,pg=1,filter=False,extend=None):
         try:
             pn=max(int(str(pg)),1)
             base=tid.rstrip("/")if tid.startswith("/tags/")else f"/category/{int(tid)}"
-            h=self._get(f"{base}/page/{pn}/")
+            h=""
+            for i in range(3):
+                h=self._get(f"{base}/page/{pn}/")
+                if h and self._cards(h):break
             if not h:return{"list":[],"page":pg,"pagecount":1}
             mp=re.search(r'data-max=(\d+)',h);pc=int(mp.group(1))if mp else pn
             v=self._cards(h)
@@ -116,12 +122,18 @@ class Spider(_Base):
     def detailContent(self,ids):
         vid=ids[0]
         if not vid.startswith("/vd/"):vid=f"/vd/{vid.strip('/')}/"
-        h=self._get(vid)
+        h=""
+        for i in range(3):
+            h=self._get(vid)
+            if h and ("data-m3u8" in h or ".m3u8" in h):break
         if not h:return{"list":[]}
         tm=re.search(r'<title>(.*?)</title>',h);title=tm.group(1).replace(" - 8x8x","")if tm else""
         pm=re.search(r'data-poster=([^\s>]+)',h);pic=pm.group(1).strip('"').strip("'")if pm else""
         mm=re.search(r'data-m3u8=([^\s>]+)',h)
-        if not mm:return{"list":[{"vod_id":ids[0],"vod_name":title,"vod_pic":pic}]}
+        if not mm:
+            dm=re.search(r'(https?://[^\s"\'<>]+\.m3u8[^\s"\'<>]*)',h)
+            if dm:return{"list":[{"vod_id":ids[0],"vod_name":title,"vod_pic":pic,"type_name":"","vod_year":"","vod_area":"","vod_remarks":"","vod_actor":"","vod_director":"","vod_content":"","vod_play_from":"线路1","vod_play_url":"线路1$"+dm.group(1)}]}
+            return{"list":[{"vod_id":ids[0],"vod_name":title,"vod_pic":pic}]}
         m3u8_path=mm.group(1).strip('"').strip("'")
         pf=[];pu=[]
         for i,rn in enumerate(["data-route1","data-route2","data-route3"],1):
@@ -150,8 +162,13 @@ class Spider(_Base):
             url=f"{H}/api/search/video?keyword={quote(key)}&page={pn}"
             kw={"timeout":15}
             if _HAS_CFFI:kw["impersonate"]="chrome120"
-            r=self._s.get(url,**kw);r.raise_for_status()
-            data=r.json()
+            data=None
+            for i in range(3):
+                try:
+                    r=self._s.get(url,**kw);r.raise_for_status();data=r.json();break
+                except Exception:
+                    if i==2:raise
+            if data is None:return{"list":[]}
             if data.get("code")!=0:return{"list":[]}
             dl=data.get("data",{})
             videos=[]

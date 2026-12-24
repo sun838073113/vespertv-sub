@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 import json
 import re
 import ssl
@@ -42,8 +41,17 @@ class Spider(BaseSpider):
             headers = {
                 "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
                 "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
-                "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"
+                "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+                "Accept-Encoding": "gzip, deflate"
             }
+        try:
+            import requests
+            r = requests.get(url, headers=headers, timeout=timeout, verify=False)
+            if r.status_code == 200 and r.text:
+                return {"ok": True, "status_code": 200, "real_url": r.url, "body": r.text}
+            return {"ok": False, "error": "HTTP %s" % r.status_code}
+        except Exception:
+            pass
         ctx = ssl.create_default_context()
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
@@ -84,13 +92,22 @@ class Spider(BaseSpider):
             {"type_id": "dm_tongren", "type_name": "同人原创"},
             {"type_id": "dm_cosplay", "type_name": "角色扮演"}
         ]
+        lst = []
+        try:
+            lst = self.categoryContent("porn_hot", 1, False, {}).get("list", [])
+        except Exception:
+            lst = []
         return {
             "class": classes,
-            "filters": {}
+            "filters": {},
+            "list": lst
         }
 
     def homeVideoContent(self):
-        return {"list": []}
+        try:
+            return {"list": self.categoryContent("porn_hot", 1, False, {}).get("list", [])}
+        except Exception:
+            return {"list": []}
 
     def categoryContent(self, tid, pg, filter, extend):
         page = int(pg) if str(pg).isdigit() else 1
