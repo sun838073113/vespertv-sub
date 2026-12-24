@@ -1,9 +1,3 @@
-# -*- coding: utf-8 -*-
-"""
-2048核基地 爬虫 - 修复版 + 去广告
-修复：发布页Cookie验证、域名自动获取、多域名备用、art列表/详情、分隔符编码
-新增：m3u8 广告清洗（无AES），屏蔽图片/小说分类
-"""
 import sys
 import re
 import json
@@ -17,22 +11,22 @@ urllib3.disable_warnings()
 sys.path.append('..')
 from base.spider import Spider as BaseSpider
 
-
 class Spider(BaseSpider):
-    # ========== 多域名配置 ==========
-    # hosts[0] 是主域名，失效时自动从发布页获取更新
-    hosts = ['https://s7t8u9v0.luanlunba15.cc']
+                                 
+                                 
+    hosts = ['https://8dse2t.luanlunba.com', 'https://s7t8u9v0.luanlunba15.cc']
     host = hosts[0]
     
-    # 发布页配置（用于自动获取最新域名）
+                       
     PUBLISH_PAGES = [
         'https://www.luanlunba.cc',
         'https://s7t8u9v0.luanlunba13.cc',
         'https://s7t8u9v0.luanlunba14.cc',
+        'https://s7t8u9v0.luanlunba15.cc',
     ]
     
     session = requests.Session()
-    _debug = True
+    _debug = False
     _categories = []
 
     def _log(self, msg):
@@ -56,34 +50,35 @@ class Spider(BaseSpider):
                 pass
             self.session = None
 
-    # ---------- 本地代理：支持图片代理和 m3u8 清洗 ----------
+                                                
     def localProxy(self, param):
         EMPTY_GIF = b'\x47\x49\x46\x38\x39\x61\x01\x00\x01\x00\x80\x00\x00\xff\xff\xff\x00\x00\x00!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;'
-        # 如果请求包含 do=m3u8 则进行 m3u8 广告清洗
+                                      
         if 'do=m3u8' in param:
             try:
-                # 解析参数
+                      
                 params = dict(p.split('=', 1) for p in param.split('&') if '=' in p)
                 url = unquote(params.get('url', ''))
                 referer = unquote(params.get('referer', self.host))
                 if not url:
                     return [404, "text/plain", "missing url"]
-                # 下载原始 m3u8
+                           
                 raw = self._get_m3u8_content(url, referer)
                 if not raw:
                     return [404, "text/plain", "m3u8 download failed"]
-                # 清洗广告
+                      
                 cleaned = self._clean_m3u8(raw, url, referer)
                 return [200, "application/vnd.apple.mpegurl", cleaned]
             except Exception as e:
                 self._log(f'm3u8 清洗异常: {e}')
                 return [404, "text/plain", "proxy error"]
-        # 否则走原有的图片代理逻辑
+                      
         if not param or not param.startswith('http'):
             return [200, 'image/gif', EMPTY_GIF]
         try:
             r = self.session.get(param, headers={
-                'User-Agent': 'Mozilla/5.0',
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36',
+                'Accept-Encoding': 'gzip, deflate',
                 'Referer': self.host + '/'
             }, timeout=(10, 15))
             r.raise_for_status()
@@ -94,99 +89,85 @@ class Spider(BaseSpider):
 
     def _get_headers(self, referer=None):
         return {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
             'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
             'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+            'Accept-Encoding': 'gzip, deflate',
             'Referer': referer or self.host + '/'
         }
 
-    def _fetch(self, url, referer=None, retries=3):
+    def _get(self, url, headers=None, timeout=(8, 15)):
+        r = None
+        for _ in range(2):
+            r = self.session.get(url, headers=headers or self._get_headers(), timeout=timeout, verify=False)
+            if not r.encoding or r.encoding.lower() in ('iso-8859-1', 'latin-1'):
+                r.encoding = 'utf-8'
+            m = re.search(r'document\.cookie\s*=\s*"([^"]+)"', r.text or '')
+            if not m or 'ge_js_validator' not in m.group(1):
+                return r
+            kv = m.group(1).split(';')[0]
+            if '=' in kv:
+                k, v = kv.split('=', 1)
+                self.session.cookies.set(k.strip(), v.strip(), domain=urlparse(url).hostname, path='/')
+        return r
+
+    def _fetch(self, url, referer=None, retries=2):
         for attempt in range(retries):
             try:
                 if attempt > 0:
-                    time.sleep(random.uniform(0.5, 1.5))
-                r = self.session.get(url, headers=self._get_headers(referer), timeout=(10, 20), verify=False)
-                r.encoding = 'utf-8'
-                if r.status_code == 200:
+                    time.sleep(random.uniform(0.5, 1.2))
+                r = self._get(url, headers=self._get_headers(referer), timeout=(8, 15))
+                if r is not None and r.status_code == 200 and 'ge_js_validator' not in (r.text or '') and '未备案提示' not in (r.text or ''):
                     return r.text
-                else:
-                    self._log(f'请求失败 [{r.status_code}] {url}')
-                    return ''
+                self._log(f'请求失败 [{getattr(r, "status_code", "?")}] {url}')
             except Exception as e:
                 self._log(f'请求异常 {e}，重试 {attempt+1}')
-                continue
         return ''
 
-    # ========== 【核心】域名自动更新（支持Cookie验证+AJAX接口） ==========
     def _update_host(self):
-        """从发布页获取最新可用域名，支持多发布页、Cookie验证、AJAX接口"""
+        remembered = ''
         for pub in self.PUBLISH_PAGES:
             try:
-                # Step 1: 获取Cookie验证页
-                r1 = self.session.get(pub + '/', headers=self._get_headers(), timeout=10, verify=False)
-                cookie_match = re.search(r'document\.cookie\s*=\s*"([^"]+)"', r1.text)
-                
-                if cookie_match:
-                    # 解析并设置Cookie
-                    cookie_str = cookie_match.group(1)
-                    parts = cookie_str.split(';')
-                    for part in parts:
-                        part = part.strip()
-                        if '=' in part and 'path' not in part and 'max-age' not in part:
-                            key, val = part.split('=', 1)
-                            self.session.cookies.set(key.strip(), val.strip())
-                    self._log(f'发布页 {pub} Cookie已设置')
-                
-                # Step 2: 请求AJAX接口获取域名列表
-                ajax_url = pub + '/xuexi/data.php'
                 ajax_headers = self._get_headers(pub + '/')
                 ajax_headers['X-Requested-With'] = 'XMLHttpRequest'
-                
-                r2 = self.session.get(ajax_url, headers=ajax_headers, timeout=10, verify=False)
-                r2.encoding = 'utf-8'
-                
+                r2 = self._get(pub + '/xuexi/data.php', headers=ajax_headers, timeout=(8, 12))
+                urls = []
                 try:
-                    data = r2.json()
-                    urls = data.get('urls', [])
-                    self._log(f'发布页 {pub} 返回 {len(urls)} 个域名')
-                except:
-                    # 如果JSON解析失败，尝试从HTML提取
-                    urls = re.findall(r'(https?://[a-z0-9]+\.luanlunba\d*\.\w+)', r2.text)
-                    self._log(f'发布页 {pub} JSON失败，从HTML提取到 {len(urls)} 个域名')
-                
-                # Step 3: 验证每个域名可用性
+                    urls = r2.json().get('urls', [])
+                except Exception:
+                    urls = re.findall(r'(https?://[a-z0-9]+\.luanlunba\d*\.[a-z]+)', r2.text or '')
                 for url in urls:
-                    url = url.strip('/')
-                    if not url.startswith('http'):
+                    u = urlparse(url.strip())
+                    if not u.netloc:
                         continue
+                    cand = f'{u.scheme or "https"}://{u.netloc}'
+                    if not remembered:
+                        remembered = cand
                     try:
-                        test = self.session.get(url + '/', headers=self._get_headers(), timeout=8, verify=False)
-                        if test.status_code == 200 and len(test.text) > 1000:
-                            # 进一步验证：检查是否有分类结构
-                            if 'vodtype' in test.text or 'arttype' in test.text or 'voddetail' in test.text:
-                                self._log(f'验证可用域名: {url}')
-                                self.host = url
-                                self.hosts = [url] + [h for h in self.hosts if h != url]
-                                return True
-                    except:
+                        test = self._get(cand + '/', timeout=(8, 12))
+                        if test.status_code == 200 and len(test.text or '') > 1000 and ('vodtype' in test.text or 'voddetail' in test.text):
+                            self.host = cand
+                            self.hosts = [cand] + [h for h in self.hosts if h != cand]
+                            return True
+                    except Exception:
                         continue
-                        
+                if remembered:
+                    break
             except Exception as e:
                 self._log(f'发布页 {pub} 获取失败: {e}')
                 continue
-        
-        # 所有发布页失败，尝试备用hosts列表
+        if remembered:
+            self.host = remembered
+            self.hosts = [remembered] + [h for h in self.hosts if h != remembered]
+            return True
         for h in self.hosts:
             try:
-                test = self.session.get(h + '/', headers=self._get_headers(), timeout=8, verify=False)
-                if test.status_code == 200 and len(test.text) > 1000:
+                test = self._get(h + '/', timeout=(8, 12))
+                if test.status_code == 200 and len(test.text or '') > 1000 and 'ge_js_validator' not in test.text:
                     self.host = h
-                    self._log(f'使用备用域名: {h}')
                     return True
-            except:
+            except Exception:
                 continue
-        
-        self._log('所有域名获取方式均失败')
         return False
 
     def _parse_categories(self, html):
@@ -204,8 +185,10 @@ class Spider(BaseSpider):
                 continue
             if name in ('首页', '搜索', '全部', '更多', '排行', '留言', '帮助', '返回首页', '发布页', '传送门'):
                 continue
-            # 【新增】屏蔽图片/小说分类（arttype）
+                                    
             if type_prefix == 'arttype':
+                continue
+            if any(k in name for k in ('幼', '萝莉', '少女', '学生', '校园', '未成年', '童颜', '嫩模')):
                 continue
             cats.append({
                 'type_id': tid,
@@ -233,11 +216,11 @@ class Spider(BaseSpider):
                 pass
         self.session = requests.Session()
         
-        # 尝试更新域名
+                
         if not self._update_host():
             self._log('域名更新失败，使用默认域名')
         
-        # 获取分类
+              
         html = self._fetch(self.host + '/')
         if html:
             cats = self._parse_categories(html)
@@ -246,7 +229,7 @@ class Spider(BaseSpider):
                 self._log(f'分类获取成功: {len(cats)} 个')
                 return
         
-        # 备用
+            
         html = self._fetch(self.host + '/vodtype/1.html')
         if html:
             cats = self._parse_categories(html)
@@ -255,7 +238,7 @@ class Spider(BaseSpider):
                 self._log(f'备用页分类获取成功: {len(cats)} 个')
                 return
         
-        # 硬编码兜底（仅保留视频分类）
+                        
         self._categories = [
             {'type_id': '1', 'type_name': '国产传媒', 'type': 'vod'},
             {'type_id': '2', 'type_name': '国产剧情', 'type': 'vod'},
@@ -263,11 +246,11 @@ class Spider(BaseSpider):
             {'type_id': '3', 'type_name': '特色仓库', 'type': 'vod'},
             {'type_id': '69', 'type_name': '精品资源', 'type': 'vod'},
             {'type_id': '78', 'type_name': '热播片库', 'type': 'vod'},
-            # 已删除 '5': '激情图区' 和 '38': '情色小说'
+                                            
         ]
         self._log('使用硬编码分类（仅视频）')
 
-    # ========== 视频列表解析 ==========
+                                  
     def _parse_video_list(self, html):
         items = []
         dl_pattern = r'<dl>\s*<dt[^>]*>.*?<a[^>]*href="/voddetail/(\d+)\.html"[^>]*>.*?<img[^>]*data-original="([^"]*)"[^>]*>.*?</a>.*?</dt>\s*<dd>\s*<a[^>]*href="/voddetail/\d+\.html"[^>]*>(.*?)</a>\s*</dd>\s*</dl>'
@@ -284,14 +267,13 @@ class Spider(BaseSpider):
             })
         return items
 
-    # ========== 【修复】图片/小说列表解析（保留方法，不会被调用） ==========
+                                                     
     def _parse_art_list(self, html):
-        """解析图片/小说(arttype)列表页，兼容多种 HTML 结构"""
         items = []
         if not html:
             return items
 
-        # 模式1: <dl> 传统结构
+                        
         pattern1 = r'<dl>\s*<dt[^>]*>.*?<a[^>]*href="/artdetail/(\d+)\.html"[^>]*>.*?<img[^>]*(?:data-original|src|data-src)="([^"]*)"[^>]*>.*?</a>.*?</dt>\s*<dd>\s*<a[^>]*href="/artdetail/\d+\.html"[^>]*>(.*?)</a>\s*</dd>\s*</dl>'
         for m in re.finditer(pattern1, html, re.S):
             vid, img, title_block = m.groups()
@@ -305,7 +287,7 @@ class Spider(BaseSpider):
                 'vod_remarks': '',
             })
 
-        # 模式2: <a href="/artdetail/123.html"> 内部有 <img> 和文字标题
+                                                             
         if not items:
             pattern2 = r'<a[^>]*href="/artdetail/(\d+)\.html"[^>]*>(.*?)</a>'
             for m in re.finditer(pattern2, html, re.S):
@@ -327,7 +309,7 @@ class Spider(BaseSpider):
                     'vod_remarks': '',
                 })
 
-        # 模式3: 更宽松的 div/li 结构
+                             
         if not items:
             pattern3 = r'<(?:div|li)[^>]*>\s*<a[^>]*href="/artdetail/(\d+)\.html"[^>]*>.*?<img[^>]*(?:data-original|src|data-src|original)="([^"]*)"[^>]*>.*?</a>\s*<(?:h3|h4|p|div|span)[^>]*>(.*?)</(?:h3|h4|p|div|span)>\s*</(?:div|li)>'
             for m in re.finditer(pattern3, html, re.S):
@@ -349,7 +331,7 @@ class Spider(BaseSpider):
         try:
             if not self._categories:
                 self.init()
-            # 仅保留视频分类（type == 'vod'）
+                                    
             video_cats = [c for c in self._categories if c.get('type') == 'vod']
             html = self._fetch(self.host + '/')
             items = self._parse_video_list(html) if html else []
@@ -366,14 +348,14 @@ class Spider(BaseSpider):
     def categoryContent(self, tid, pg, filter=False, extend=''):
         try:
             page = int(pg) if pg else 1
-            # 检查是否为图片/小说分类（通过 _categories 判断）
+                                             
             for c in self._categories:
                 if str(c['type_id']) == str(tid):
                     if c.get('type') != 'vod':
-                        # 图片/小说分类不再提供内容，返回空
+                                           
                         return {'list': [], 'page': page, 'pagecount': 1}
                     break
-            # 视频分类正常加载
+                      
             url = f'{self.host}/vodtype/{tid}-{page}.html' if page > 1 else f'{self.host}/vodtype/{tid}.html'
             html = self._fetch(url)
             items = self._parse_video_list(html) if html else []
@@ -389,7 +371,7 @@ class Spider(BaseSpider):
             self._log(f'categoryContent 异常: {e}')
             return {'list': [], 'page': int(pg) if pg else 1, 'pagecount': 1}
 
-    # ========== 播放地址提取 ==========
+                                  
     def _extract_m3u8(self, html):
         urls = []
         if not html:
@@ -426,13 +408,13 @@ class Spider(BaseSpider):
             html = self._fetch(f'{self.host}/voddetail/{vid}.html')
             if html:
                 return self._video_detail(vid, html)
-            # 如果视频详情页无内容，不再尝试图片/小说详情（因分类已屏蔽）
+                                            
             return {'list': [{'vod_id': vid, 'vod_name': '未知影片', 'vod_play_from': '错误', 'vod_play_url': ''}]}
         except Exception as e:
             self._log(f'detailContent 异常: {e}')
             return {'list': [{'vod_id': vid, 'vod_name': '错误', 'vod_play_from': '错误', 'vod_play_url': ''}]}
 
-    # ========== 【修复】视频详情 - 分隔符不编码 ==========
+                                             
     def _video_detail(self, vid, html):
         title = ''
         cover = ''
@@ -453,7 +435,7 @@ class Spider(BaseSpider):
         if cover and not cover.startswith('http'):
             cover = urljoin(self.host, cover)
 
-        # 更灵活的播放按钮匹配
+                    
         buttons = re.findall(
             r'<div[^>]+class="item"[^>]*>\s*<a[^>]+href="(/vodplay/' + vid + r'[-_]\d+[-_]\d+\.html)"[^>]*>(.*?)</a>',
             html, re.S
@@ -487,7 +469,7 @@ class Spider(BaseSpider):
                     name = btn_name if i == 0 else f'{btn_name}_{i+1}'
                     if btn_name not in line_map:
                         line_map[btn_name] = []
-                    # 使用代理清洗链接（后续 playerContent 会处理）
+                                                    
                     line_map[btn_name].append((name, m3u8))
             else:
                 if btn_name not in line_map:
@@ -499,7 +481,7 @@ class Spider(BaseSpider):
             return {'list': [{'vod_id': vid, 'vod_name': title, 'vod_pic': cover,
                               'vod_play_from': '错误', 'vod_play_url': '未找到播放地址'}]}
 
-        # TVBox 格式：$ # $$$ 绝对不能编码
+                                 
         from_lines = []
         url_lines = []
         for line_name, episodes in line_map.items():
@@ -516,30 +498,29 @@ class Spider(BaseSpider):
         return {'list': [{'vod_id': vid, 'vod_name': title, 'vod_pic': cover,
                           'vod_play_from': vod_play_from, 'vod_play_url': vod_play_url}]}
 
-    # ========== 播放器：集成 m3u8 广告清洗代理 ==========
+                                              
     def playerContent(self, flag, id, vipFlags=None):
         if id.startswith('http') and ('.m3u8' in id or '.mp4' in id or '.ts' in id):
-            # 如果是 m3u8，替换为本地代理清洗链接
+                                  
             if '.m3u8' in id:
                 proxy_url = self._proxy_m3u8_url(id, self.host)
                 return {'parse': 0, 'url': proxy_url, 'header': {'Referer': self.host, 'User-Agent': 'Mozilla/5.0'}}
             else:
                 return {'parse': 0, 'url': id, 'header': {'Referer': self.host, 'User-Agent': 'Mozilla/5.0'}}
-        # 非直链，交由解析接口处理
+                      
         return {'parse': 1, 'url': id, 'header': {'Referer': self.host, 'User-Agent': 'Mozilla/5.0'}}
 
-    # ===================== m3u8 广告清洗相关方法（移植自 qinav） =====================
+                                                                          
     def _proxy_m3u8_url(self, url, referer=''):
-        """生成走本地代理的清洗链接"""
         try:
-            # 尝试使用基类提供的代理基础路径
+                             
             base = self.getProxyUrl()
             if '?' not in base:
                 base += '?do=py'
             return base + '&do=m3u8&url=' + quote(url, safe='') + '&referer=' + quote(referer or self.host, safe='')
         except:
             pass
-        # 降级：直接返回原始 URL（不做清洗）
+                             
         return url
 
     def _get_m3u8_content(self, url, referer):
@@ -555,10 +536,9 @@ class Spider(BaseSpider):
         return None
 
     def _clean_m3u8(self, m3u8_text, m3u8_url='', referer='', skip_seconds=25):
-        """清洗 m3u8：去除广告分片，保留 KEY/MAP/DISCONTINUITY，URI 绝对化"""
         text = (m3u8_text or '').replace('\r', '')
         if '#EXT-X-STREAM-INF' in text:
-            # master m3u8，将子 m3u8 的 URL 也替换为代理链接
+                                                
             out = []
             for raw in text.splitlines():
                 line = raw.strip()
@@ -608,7 +588,7 @@ class Spider(BaseSpider):
             seg['_idx'] = idx
             cleaned.append(seg)
 
-        # 若未检测到广告，尝试按累积秒数跳过前置广告段
+                                
         if removed == 0 and len(segments) > 4:
             acc = 0.0
             cut = 0
@@ -768,7 +748,7 @@ class Spider(BaseSpider):
             pass
         return ''
 
-    # ========== 图片/小说详情（保留，但不再主动调用） ==========
+                                               
     def _art_detail(self, vid, html):
         title = ''
         m = re.search(r'<h1[^>]*>(.*?)</h1>', html, re.S)
@@ -779,7 +759,7 @@ class Spider(BaseSpider):
             if m:
                 title = m.group(1).strip()
 
-        # 图片提取（增强）
+                  
         imgs = []
         for attr in ['data-original', 'src', 'data-src', 'original', 'data-url']:
             found = re.findall(rf'<img[^>]*{attr}="([^"]+)"', html)
@@ -805,7 +785,7 @@ class Spider(BaseSpider):
             return {'list': [{'vod_id': vid, 'vod_name': title, 'vod_pic': real_imgs[0] if real_imgs else '',
                               'vod_play_from': vod_play_from, 'vod_play_url': play_url}]}
 
-        # 小说提取（增强）
+                  
         content = ''
         content_patterns = [
             r'<div[^>]+class="[^"]*content[^"]*"[^>]*>(.*?)</div>',

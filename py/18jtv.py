@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 import re
 import requests
 from urllib.parse import quote
@@ -10,7 +9,7 @@ class Spider(BaseSpider):
 
     def init(self, extend=""):
         self.host="https://18j.tv"
-        self.headers={"User-Agent":"Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 Chrome/124.0.0.0 Mobile Safari/537.36","Referer":self.host+"/"}
+        self.headers={"User-Agent":"Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 Chrome/124.0.0.0 Mobile Safari/537.36","Referer":self.host+"/","Accept-Encoding":"gzip, deflate"}
         self.session=requests.Session()
         self.session.headers.update(self.headers)
 
@@ -34,7 +33,7 @@ class Spider(BaseSpider):
         seen=set()
         blocks=re.findall(r'<div class="box">(.*?)</li>',html,re.S|re.I)
         for block in blocks:
-            m=re.search(r'<a[^>]+href=["\'](/v/(\d+)/?)["\'][^>]*title=["\']([^"\']+)["\']',block,re.S|re.I)
+            m=re.search(r'<a[^>]+href=["\'](/v/([\d-]+)/?)["\'][^>]*title=["\']([^"\']+)["\']',block,re.S|re.I)
             if not m or m.group(2) in seen:
                 continue
             seen.add(m.group(2))

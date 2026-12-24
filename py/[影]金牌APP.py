@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 
 import sys
 import hashlib
@@ -6,6 +5,7 @@ import time
 import requests
 import re
 import json
+from urllib.parse import quote
 sys.path.append('..')
 from base.spider import Spider
 
@@ -29,7 +29,7 @@ class Spider(Spider):
         pass
 
     def homeContent(self, filter):
-        return {
+        result = {
             'class': [{'type_id': '1', 'type_name': '电影'},
           {'type_id': '2', 'type_name': '电视剧'},
           {'type_id': '3', 'type_name': '综艺'},
@@ -284,24 +284,28 @@ class Spider(Spider):
     ]
 }
         }
+        try:
+            result['list'] = self.homeVideoContent().get('list', [])
+        except Exception:
+            result['list'] = []
+        return result
 
     def homeVideoContent(self):
         video_list = []
         t = str(int(time.time() * 1000))
-        # t = '1723292093234'
         data = f'key=cb808529bae6b6be45ecfab29a4889bc&t={t}'
         data_md5 = hashlib.md5(data.encode()).hexdigest()
         data_sha1 = hashlib.sha1(data_md5.encode()).hexdigest()
         h = {
-            "User-Agent": self.ua,
+            "User-Agent": self.ua, "Accept-Encoding": "gzip, deflate",
             'referer': self.home_url, 't': t, 'sign': data_sha1}
         try:
-            res = requests.get(f'{self.home_url}/api/mw-movie/anonymous/home/hotSearch', headers=h)
+            res = requests.get(f'{self.home_url}/api/mw-movie/anonymous/home/hotSearch', headers=h, timeout=12)
             data_list = res.json()['data']
             for i in data_list:
                 video_list.append(
                     {
-                        'vod_id': i['vodId'],
+                        'vod_id': str(i['vodId']),
                         'vod_name': i['vodName'],
                         'vod_pic': i['vodPic'],
                         'vod_remarks': i['vodVersion'] if i['typeId1'] == 1 else i['vodRemarks']
@@ -321,6 +325,13 @@ class Spider(Spider):
         }
 
     def categoryContent(self, cid, page, filter, ext):
+        if isinstance(ext, str):
+            try:
+                ext = json.loads(ext) if ext.strip() else {}
+            except Exception:
+                ext = {}
+        if not isinstance(ext, dict):
+            ext = {}
         t = cid
         _type = ext.get('type') if ext.get('type') else ''
         __class = ext.get('class') if ext.get('class') else ''
@@ -330,46 +341,52 @@ class Spider(Spider):
         _by = ext.get('by') if ext.get('by') else ''
         video_list = []
         h = {
-            "User-Agent": self.ua,
+            "User-Agent": self.ua, "Accept-Encoding": "gzip, deflate",
             'referer': self.home_url,
         }
         try:
             res = requests.get(
                 f'{self.home_url}/vod/show/id/{t}{_type}{__class}{_area}{_year}{_lang}{_by}/page/{page}',
-                headers=h)
-            aa = re.findall(r'\\"list\\":(.*?)}}}]', res.text)
-            if not aa:
-                return {'list': [], 'parse': 0, 'jx': 0}
-            bb = aa[0].replace('\\"', '"')
-            data_list = json.loads(bb)
-            for i in data_list:
-                video_list.append(
-                    {
-                        'vod_id': i['vodId'],
-                        'vod_name': i['vodName'],
-                        'vod_pic': i['vodPic'],
-                        'vod_remarks': i['vodVersion'] if i['typeId1'] == 1 else i['vodRemarks']
-                    }
-                )
-        except requests.RequestException as e:
-            return {'list': [], 'msg': e}
-        return {'list': video_list, 'parse': 0, 'jx': 0}
+                headers=h, timeout=12)
+            chunks = re.split(r'\\"vodId\\":', res.text)[1:]
+            for chunk in chunks:
+                mid = re.match(r'(\d+)', chunk)
+                if not mid:
+                    continue
+                def field(name, chunk=chunk):
+                    m = re.search(r'\\"' + name + r'\\":\\"((?:[^"\\]|\\.)*)\\"', chunk)
+                    if not m:
+                        return ""
+                    try:
+                        return json.loads('"' + m.group(1) + '"')
+                    except Exception:
+                        return m.group(1)
+                mt = re.search(r'\\"typeId1\\":(\d+)', chunk)
+                video_list.append({
+                    'vod_id': mid.group(1),
+                    'vod_name': field('vodName'),
+                    'vod_pic': field('vodPic'),
+                    'vod_remarks': field('vodVersion') if mt and mt.group(1) == '1' else field('vodRemarks'),
+                })
+        except Exception as e:
+            return {'list': [], 'msg': str(e)}
+        pg = int(page or 1)
+        return {'list': video_list, 'page': pg, 'pagecount': pg + 1 if video_list else pg, 'limit': len(video_list), 'total': 999999 if video_list else 0, 'parse': 0, 'jx': 0}
 
     def detailContent(self, did):
         ids = did[0]
         video_list = []
         t = str(int(time.time() * 1000))
-        # t = '1723292093234'
         data = f'id={ids}&key=cb808529bae6b6be45ecfab29a4889bc&t={t}'
         data_md5 = hashlib.md5(data.encode()).hexdigest()
         data_sha1 = hashlib.sha1(data_md5.encode()).hexdigest()
         h = {
-            "User-Agent": self.ua,
+            "User-Agent": self.ua, "Accept-Encoding": "gzip, deflate",
             'referer': self.home_url,
             't': t, 'sign': data_sha1
         }
         try:
-            res = requests.get(f'{self.home_url}/api/mw-movie/anonymous/video/detail?id={ids}', headers=h)
+            res = requests.get(f'{self.home_url}/api/mw-movie/anonymous/video/detail?id={ids}', headers=h, timeout=12)
             data = res.json()['data']
             play_list = data['episodeList']
             vod_play_url = []
@@ -381,7 +398,7 @@ class Spider(Spider):
             video_list.append(
                 {
                     'type_name': data['typeName'],
-                    'vod_id': ids,
+                    'vod_id': str(ids),
                     'vod_name': data['vodName'],
                     'vod_remarks': data['vodRemarks'],
                     'vod_year': data['vodYear'],
@@ -395,7 +412,7 @@ class Spider(Spider):
                 }
             )
         except requests.RequestException as e:
-            return {'list': [], 'msg': e}
+            return {'list': [], 'msg': str(e)}
         return {"list": video_list, 'parse': 0, 'jx': 0}
 
     def searchContent(self, key, quick, page='1'):
@@ -406,27 +423,26 @@ class Spider(Spider):
         data_md5 = hashlib.md5(data.encode()).hexdigest()
         data_sha1 = hashlib.sha1(data_md5.encode()).hexdigest()
         h = {
-            "User-Agent": self.ua,
+            "User-Agent": self.ua, "Accept-Encoding": "gzip, deflate",
             'referer': self.home_url,
             't': t, 'sign': data_sha1
         }
         try:
             response = requests.get(
-                f'{self.home_url}/api/mw-movie/anonymous/video/searchByWord?keyword={wd}&pageNum={page}&pageSize=12',
-                headers=h,
-            )
+                f'{self.home_url}/api/mw-movie/anonymous/video/searchByWord?keyword={quote(str(wd))}&pageNum={page}&pageSize=12',
+                headers=h, timeout=12)
             data_list = response.json()['data']['result']['list']
             for i in data_list:
                 video_list.append(
                     {
-                        'vod_id': i['vodId'],
+                        'vod_id': str(i['vodId']),
                         'vod_name': i['vodName'],
                         'vod_pic': i['vodPic'],
                         'vod_remarks': i['vodVersion'] if i['typeId1'] == 1 else i['vodRemarks']
                     }
                 )
         except requests.RequestException as e:
-            return {'list': [], 'msg': e}
+            return {'list': [], 'msg': str(e)}
         return {'list': video_list, 'parse': 0, 'jx': 0}
 
     def playerContent(self, flag, pid, vipFlags):
@@ -436,22 +452,21 @@ class Spider(Spider):
         _id = data[0]
         _nid = data[1]
         t = str(int(time.time() * 1000))
-        # t = '1723292093234'
         data = f'id={_id}&nid={_nid}&key=cb808529bae6b6be45ecfab29a4889bc&t={t}'
         data_md5 = hashlib.md5(data.encode()).hexdigest()
         data_sha1 = hashlib.sha1(data_md5.encode()).hexdigest()
         h = {
-            "User-Agent": self.ua,
+            "User-Agent": self.ua, "Accept-Encoding": "gzip, deflate",
             'referer': self.home_url,
             't': t, 'sign': data_sha1
         }
         h2 = {
-            "User-Agent": self.ua,
+            "User-Agent": self.ua, "Accept-Encoding": "gzip, deflate", "Referer": self.home_url + "/",
         }
         try:
             res = requests.get(
                 f'{self.home_url}/api/mw-movie/anonymous/v2/video/episode/url?id={_id}&nid={_nid}',
-                headers=h)
+                headers=h, timeout=12)
             play_url = res.json()['data']['list'][0]['url']
         except requests.RequestException as e:
             return {"url": play_url, "header": h2, "parse": 0, "jx": 0}

@@ -1,7 +1,3 @@
-# coding=utf-8
-# 作者: tg-2333
-# 香蕉AI短剧 xiangjiaoai.ai
-# 免费集(通常第1集)游客会话直连 m3u8; 付费集需会员/金币, 源内标价
 import base64
 import os
 import re
@@ -22,7 +18,7 @@ class Spider(BaseSpider):
         self._token = None
 
     def _get(self, url):
-        r = requests.get(url, headers={"User-Agent": UA, "Referer": HOST + "/"}, timeout=20)
+        r = requests.get(url, headers={"User-Agent": UA, "Referer": HOST + "/", "Accept-Encoding": "gzip, deflate"}, timeout=12)
         r.encoding = "utf-8"
         return r.text
 
@@ -101,11 +97,8 @@ class Spider(BaseSpider):
         for m in re.finditer(r'\{"id":"([a-f0-9-]{36})","number":(\d+),.*?"access":"(\w+)"', plain):
             eps.append((int(m.group(2)), m.group(1), m.group(3)))
         eps = sorted({n: (i, a) for n, i, a in eps}.items())
-        # 选集直接填路由代理地址: 壳不发 playerContent 时也能播, 点播时现解析
-        b64 = base64.urlsafe_b64encode(os.path.abspath(__file__).encode()).decode().rstrip("=")
         play = "#".join(
-            "第%d集%s$http://127.0.0.1:9981/spider-file/%s?do=proxy&type=play&eid=%s"
-            % (n, "" if a == "free" else "(付费)", b64, i) for n, (i, a) in eps)
+            "第%d集%s$%s" % (n, "" if a == "free" else "(付费)", i) for n, (i, a) in eps)
         return {"list": [{
             "vod_id": vid,
             "vod_name": title.group(1) if title else vid,
@@ -118,33 +111,42 @@ class Spider(BaseSpider):
         if self._token:
             return self._token
         r = requests.post(HOST + "/api/guest-sessions",
-                          headers={"User-Agent": UA, "Content-Type": "application/json",
+                          headers={"User-Agent": UA, "Accept-Encoding": "gzip, deflate", "Content-Type": "application/json",
                                    "Idempotency-Key": str(uuid.uuid4())},
-                          json={"device_id": str(uuid.uuid4())}, timeout=20)
+                          json={"device_id": str(uuid.uuid4())}, timeout=12)
         self._token = r.json()["data"]["access_token"]
         return self._token
 
     def playerContent(self, flag, id, vipFlags):
+        m = re.search(r"[?&]eid=([a-f0-9-]{36})", str(id))
+        if m:
+            id = m.group(1)
         r = requests.post(HOST + "/api/playback/sessions",
-                          headers={"User-Agent": UA, "Content-Type": "application/json",
+                          headers={"User-Agent": UA, "Accept-Encoding": "gzip, deflate", "Content-Type": "application/json",
                                    "Authorization": "Bearer " + self._guest_token(),
                                    "Idempotency-Key": str(uuid.uuid4())},
-                          json={"episode_id": str(id)}, timeout=20)
+                          json={"episode_id": str(id)}, timeout=12)
         data = r.json()
         media = (data.get("data") or {}).get("media") or {}
         url = media.get("manifest_url") or media.get("url") or ""
         if url:
-            # m3u8 的 AES key 是 data: URI, 壳播放器不认, 走路由 localProxy 改写
-            b64 = base64.urlsafe_b64encode(os.path.abspath(__file__).encode()).decode().rstrip("=")
-            proxy = "http://127.0.0.1:9981/spider-file/%s?do=proxy&type=m3u8&url=%s" % (b64, quote(url, safe=""))
-            return {"parse": 0, "url": proxy, "header": {"User-Agent": UA}}
+            fn = self.getProxyUrl if hasattr(self, "getProxyUrl") else None
+            try:
+                proxy_base = fn() if fn else ""
+            except Exception:
+                proxy_base = ""
+            if proxy_base:
+                sep = "&" if "?" in proxy_base else "?"
+                proxy = proxy_base + sep + "do=py&type=m3u8&url=" + quote(url, safe="")
+                return {"parse": 0, "url": proxy, "header": {"User-Agent": UA}}
+            return {"parse": 0, "url": url, "header": {"User-Agent": UA, "Referer": HOST + "/"}}
         msg = (data.get("error") or {}).get("message", "播放失败")
         return {"parse": 0, "url": "", "msg": msg}
 
     def searchContent(self, key, quick, pg="1"):
         r = requests.get(HOST + "/api/search",
                          params={"q": key, "limit": 30},
-                         headers={"User-Agent": UA, "Accept": "application/json"}, timeout=20)
+                         headers={"User-Agent": UA, "Accept": "application/json", "Accept-Encoding": "gzip, deflate"}, timeout=12)
         items = (r.json().get("data") or {}).get("items") or []
         out = []
         for it in items:
@@ -171,7 +173,6 @@ class Spider(BaseSpider):
         param = param or {}
         typ = param.get("type", "")
         if typ == "play":
-            # 现解析播放会话, 返回改写过密钥的 m3u8
             res = self.playerContent("xj", param.get("eid", ""), [])
             url = res.get("url", "")
             if not url:
@@ -185,10 +186,15 @@ class Spider(BaseSpider):
                     base64.b64decode(unquote(param.get("k", "")))]
         if typ == "m3u8":
             url = unquote(param.get("url", ""))
-            r = requests.get(url, headers={"User-Agent": UA}, timeout=20)
+            r = requests.get(url, headers={"User-Agent": UA, "Accept-Encoding": "gzip, deflate"}, timeout=12)
             text = r.text
-            b64 = base64.urlsafe_b64encode(os.path.abspath(__file__).encode()).decode().rstrip("=")
-            pre = "http://127.0.0.1:9981/spider-file/%s?do=proxy&type=key&k=" % b64
+            fn = self.getProxyUrl if hasattr(self, "getProxyUrl") else None
+            try:
+                proxy_base = fn() if fn else ""
+            except Exception:
+                proxy_base = ""
+            sep = "&" if "?" in proxy_base else "?"
+            pre = proxy_base + sep + "do=py&type=key&k="
             text = re.sub(r'URI="data:application/octet-stream;base64,([^"]+)"',
                           lambda m: 'URI="' + pre + quote(m.group(1), safe="") + '"', text)
             return [200, "application/vnd.apple.mpegurl", text.encode("utf-8")]

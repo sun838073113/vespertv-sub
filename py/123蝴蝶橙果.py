@@ -1,5 +1,6 @@
-# 橙果短剧 FongMi 爬虫 v1.1.0（Rocky，2026-12-02）
+                                         
 import base64
+import requests
 import gzip
 import json
 import re
@@ -16,14 +17,12 @@ TIMEOUT_MS = 8000
 PAGE_SIZE = 30
 COUNT_COPY_RE = re.compile(r"共\s*\d+\s*(?:集|首|部|个|条|话|片段)")
 
-
 def format_remarks(brand, meta):
     clean_meta = str(meta or "").strip()
     clean_meta = re.sub(r"[\r\n\t]+", " ", clean_meta).strip()
     if clean_meta:
         return "%s | %s" % (brand, clean_meta)
     return brand
-
 
 class Spider(BaseSpider):
     def __init__(self):
@@ -106,8 +105,16 @@ class Spider(BaseSpider):
             "User-Agent": self.ua,
             "Referer": self.siteUrl + "/",
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
-            "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"
+            "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+            "Accept-Encoding": "gzip, deflate"
         }
+        try:
+            resp = requests.get(url, headers=headers, timeout=8)
+            if resp.status_code == 200 and resp.text.strip():
+                resp.encoding = "utf-8"
+                return resp.text
+        except Exception:
+            pass
         for target in urls:
             for _ in range(2):
                 try:
@@ -363,7 +370,7 @@ class Spider(BaseSpider):
         }
 
     def homeContent(self, filter):
-        return {"class": [dict(item) for item in self.classes]}
+        return {"class": [dict(item) for item in self.classes], "list": self.homeVideoContent().get("list", [])}
 
     def homeVideoContent(self):
         if self.home_cache is not None:

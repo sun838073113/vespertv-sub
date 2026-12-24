@@ -342,32 +342,10 @@
    "playerType": 2
   },
   {
-   "key": "4K秒播",
-   "name": "影视｜4K秒播",
-   "type": 3,
-   "api": "./py/4K%E7%A7%92%E6%92%AD.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
    "key": "4kav",
    "name": "成人｜4kav",
    "type": 3,
    "api": "./py/4kav.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
-   "key": "4k秒播修复",
-   "name": "影视｜4k秒播修复",
-   "type": 3,
-   "api": "./py/4k%E7%A7%92%E6%92%AD%E4%BF%AE%E5%A4%8D.py",
    "searchable": 1,
    "quickSearch": 1,
    "filterable": 1,

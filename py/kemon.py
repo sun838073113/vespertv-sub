@@ -18,22 +18,28 @@ class Spider(Spider):
         retries = Retry(total=3, backoff_factor=0.1, status_forcelist=[500, 502, 503, 504])
         adapter = HTTPAdapter(pool_connections=20, pool_maxsize=20, max_retries=retries)
         self.session.mount('https://', adapter); self.session.mount('http://', adapter)
-        self.headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36', 'Referer': f"{self.base_url}/", 'Accept': 'text/css,*/*;q=0.1', 'Accept-Language': 'en-US,en;q=0.9', 'Connection': 'keep-alive'}
+        self.headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36', 'Referer': f"{self.base_url}/", 'Accept': 'text/css,*/*;q=0.1', 'Accept-Language': 'en-US,en;q=0.9', 'Connection': 'keep-alive', 'Accept-Encoding': 'gzip, deflate'}
         self.session.headers.update(self.headers)
 
     def destroy(self):
         if hasattr(self, 'session'): self.session.close()
 
     def fetch(self, url, headers=None, is_api=False):
-        req_headers = headers or self.headers
+        req_headers = dict(headers or self.headers)
         if is_api or '/api/' in url: req_headers['Accept'] = 'text/css'
-        return self.session.get(url, headers=req_headers, timeout=30, verify=False)
+        return self.session.get(url, headers=req_headers, timeout=12, verify=False)
 
     def homeContent(self, filter):
         services = [("Patreon", "patreon"), ("Pixiv Fanbox", "fanbox"), ("Fantia", "fantia"), ("Discord", "discord"), ("Gumroad", "gumroad"), ("SubscribeStar", "subscribestar"), ("Boosty", "boosty"), ("DLsite", "dlsite")]
-        result = [{"type_name": "Popular Recent", "type_id": "popular"}] + [{"type_name": n, "type_id": i} for n, i in services]
+        result = [{"type_name": "Popular Day", "type_id": "popular"}] + [{"type_name": n, "type_id": i} for n, i in services]
         if not self.creators_cache: threading.Thread(target=self._load_creators_task).start()
-        return {'class': result}
+        try: vlist = self._get_popular_posts(1).get('list', [])[:20]
+        except Exception: vlist = []
+        return {'class': result, 'list': vlist}
+
+    def homeVideoContent(self):
+        try: return {'list': self._get_popular_posts(1).get('list', [])[:20]}
+        except Exception: return {'list': []}
 
     def _load_creators_task(self):
         resp = self.fetch(f"{self.api_url}/creators", is_api=True)
@@ -75,16 +81,17 @@ class Spider(Spider):
         vlist = []
         if resp and resp.status_code == 200:
             for post in resp.json():
-                files = [post.get('file', {})] + post.get('attachments', [])
+                files = [post.get('file', {})] + (data.get('attachments') or post.get('attachments', [])) + post.get('attachments', [])
                 cover_path = next((f.get('path') for f in files if f.get('path') and f['path'].split('.')[-1].lower() in self.img_exts), None)
                 cover = f"https://img.kemono.cr/thumbnail/data{cover_path}" if cover_path else "https://kemono.cr/static/kemono-logo.svg"
                 has_video = bool(post.get('videos')) or any(f.get('path', '').split('.')[-1].lower() in self.vid_exts for f in files)
                 style = {"type": "list", "ratio": "1.1"}
                 vlist.append({'vod_id': f"{'video' if has_video else 'post'}###{service}###{user_id}###{post.get('id')}", 'vod_name': post.get('title', 'Untitled'), 'vod_pic': cover, 'vod_remarks': '▶ Video' if has_video else post.get('published', '')[:10], 'vod_tag': 'folder' if not has_video else '', 'style': style})
+        vlist.sort(key=lambda x: 0 if x['vod_id'].startswith('video###') else 1)
         return {'list': vlist, 'page': pg, 'pagecount': pg + 1 if len(vlist) >= 50 else pg, 'limit': 50, 'total': 99999}
 
     def _get_popular_posts(self, pg):
-        resp = self.fetch(f"{self.api_url}/posts/popular?period=recent&o={(pg - 1) * 50}", is_api=True)
+        resp = self.fetch(f"{self.api_url}/posts/popular?period=day&o={(pg - 1) * 50}", is_api=True)
         vlist = []; total_count = 99999
         if resp and resp.status_code == 200:
             data = resp.json(); total_count = data.get('props', {}).get('count', 99999)
@@ -95,22 +102,23 @@ class Spider(Spider):
                 has_video = bool(post.get('videos')) or any(f.get('path', '').split('.')[-1].lower() in self.vid_exts for f in files)
                 style = {"type": "rect", "ratio": 1.33}
                 vlist.append({'vod_id': f"{'video' if has_video else 'post'}###{post.get('service')}###{post.get('user')}###{post.get('id')}", 'vod_name': post.get('title', 'Untitled'), 'vod_pic': cover, 'vod_remarks': '▶ Video' if has_video else post.get('published', '')[:10], 'vod_tag': 'folder' if not has_video else '', 'style': style})
+        vlist.sort(key=lambda x: 0 if x['vod_id'].startswith('video###') else 1)
         return {'list': vlist, 'page': pg, 'pagecount': (total_count + 49) // 50, 'limit': 50, 'total': total_count}
 
     def detailContent(self, ids):
         tid = ids[0]
-        if not tid.startswith('video###'): return {'list': []}
+        if not (tid.startswith('video###') or tid.startswith('post###')): return {'list': []}
         _, service, user_id, post_id = tid.split('###')
         resp = self.fetch(f"{self.api_url}/{service}/user/{user_id}/post/{post_id}", is_api=True)
         if not resp or resp.status_code != 200: return {'list': []}
         data = resp.json(); post = data.get('post', data); play_list = []
-        for v in post.get('videos', []):
+        for v in (data.get('videos') or post.get('videos') or []):
             if v.get('path'):
                 base = v.get('server', '') or ''; path = v.get('path', '')
                 if not path.startswith('/data'): path = '/data' + path
                 play_list.append(f"{v.get('name', 'Video')}${base}{path}")
         if not play_list:
-            for idx, f in enumerate([post.get('file')] + post.get('attachments', [])):
+            for idx, f in enumerate([post.get('file')] + (data.get('attachments') or post.get('attachments', []))):
                 if f and f.get('path') and f['path'].split('.')[-1].lower() in self.vid_exts:
                     full_url = self.img_base + f['path'] if not f['path'].startswith('http') else f['path']
                     play_list.append(f"{f.get('name', f'Part {idx+1}')}${full_url}")

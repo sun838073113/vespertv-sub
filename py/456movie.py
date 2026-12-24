@@ -1,4 +1,3 @@
-#@Kyle
 import json
 import re
 import requests
@@ -18,6 +17,7 @@ class Spider(Spider):
         'sec-ch-ua': '"Not/A)Brand";v="8", "Chromium";v="141", "Google Chrome";v="141"',
         'origin': 'https://456movie.net',
         'referer': 'https://456movie.net/',
+        'Accept-Encoding': 'gzip, deflate',
     }
 
     def init(self, extend=""):
@@ -60,10 +60,15 @@ class Spider(Spider):
 
     def homeContent(self, filter):
         cate = {"电影": "movie", "剧集": "tv"}
-        return {'class': [{'type_name': k, 'type_id': v} for k, v in cate.items()], 'filters': {}}
+        lst = []
+        try:
+            lst = self.homeVideoContent().get('list', [])[:20]
+        except Exception:
+            lst = []
+        return {'class': [{'type_name': k, 'type_id': v} for k, v in cate.items()], 'filters': {}, 'list': lst}
 
     def homeVideoContent(self):
-        data = self.fetch(
+        data = requests.get(
             f"{self.chost}/trending/all/week",
             params={'api_key': self.token, 'language': 'zh-CN', 'page': 1},
             headers=self.headers
@@ -72,7 +77,7 @@ class Spider(Spider):
 
     def categoryContent(self, tid, pg, filter, extend):
         params = {'page': pg, 'api_key': self.token, 'language': 'zh-CN'}
-        data = self.fetch(f'{self.chost}/discover/{tid}', params=params, headers=self.headers).json()
+        data = requests.get(f'{self.chost}/discover/{tid}', params=params, headers=self.headers).json()
         result = {}
         result['list'] = self.getlist(data['results'], tid)
         result['page'] = pg
@@ -83,7 +88,7 @@ class Spider(Spider):
 
     def detailContent(self, ids):
         path = ids[0]
-        v = self.fetch(f'{self.chost}{path}', params={'api_key': self.token, 'language': 'zh-CN'}, headers=self.headers).json()
+        v = requests.get(f'{self.chost}{path}', params={'api_key': self.token, 'language': 'zh-CN'}, headers=self.headers).json()
         is_movie = '/movie/' in path
         if is_movie:
             play_str = f"{v.get('title') or v.get('name')}${path}"
@@ -93,7 +98,7 @@ class Spider(Spider):
                 season_number = season.get('season_number')
                 if not season_number or season_number < 1: continue
                 tv_id = re.findall(r'/tv/(\d+)', path)[0]
-                season_data = self.fetch(f"{self.chost}/tv/{tv_id}/season/{season_number}", params={'api_key': self.token, 'language': 'zh-CN'}, headers=self.headers).json()
+                season_data = requests.get(f"{self.chost}/tv/{tv_id}/season/{season_number}", params={'api_key': self.token, 'language': 'zh-CN'}, headers=self.headers).json()
                 for episode in season_data.get('episodes', []):
                     episode_number = episode.get('episode_number')
                     if episode_number:
@@ -128,7 +133,7 @@ class Spider(Spider):
             'language': 'zh-CN',
             'include_adult': 'false'
         }
-        data = self.fetch(f'{self.chost}/search/multi', params=params, headers=self.headers).json()
+        data = requests.get(f'{self.chost}/search/multi', params=params, headers=self.headers).json()
         return {'list': self.getlist(data.get('results', [])), 'page': pg}
 
     def getlist(self, data, tid=''):
@@ -228,7 +233,10 @@ class Spider(Spider):
             "Origin": default_domain,
             "User-Agent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Mobile Safari/537.36",
         }
-        response = requests.get(f'{default_domain}/api/{media_type}/{encoded}', headers=headers).json()
+        try:
+            response = requests.get(f'{default_domain}/api/{media_type}/{encoded}', headers=headers, timeout=10).json()
+        except Exception:
+            return None
         sources = [src['url'] for src in response.values() if src.get('url') and ('.m3u8' in src['url'] or '.mp4' in src['url'])]
         if sources:
             sources = sorted(sources, key=lambda x: '.m3u8' not in x)
@@ -253,7 +261,7 @@ class Spider(Spider):
         return final_result
 
     def _get_111movies_url(self, encrypted_txt):
-        rsp = self.post(f"{self.jx}/rijevra/{encrypted_txt}/sr", headers=self.jxh(), timeout=10)
+        rsp = requests.post(f"{self.jx}/rijevra/{encrypted_txt}/sr", headers=self.jxh(), timeout=10)
         data = rsp.json()
         urls = []
         for i in data:
@@ -315,17 +323,20 @@ class Spider(Spider):
         sub_api = f"https://s.vdrk.site/subfetch.php?id={tmdb_id}"
         if media_type == 'tv': 
             sub_api += f'&s={s}&e={e}'
-        resp = self.fetch(sub_api, headers=hdr, timeout=7)
-        if resp and resp.status_code == 200:
-            items = resp.json() if hasattr(resp, 'json') else json.loads(resp.text or '[]')
-            if not items and media_type == 'tv':
-                resp2 = self.fetch(f"https://s.vdrk.site/subfetch.php?id={tmdb_id}", headers=hdr, timeout=7)
-                if resp2 and resp2.status_code == 200:
-                    items = resp2.json() if hasattr(resp2, 'json') else json.loads(resp2.text or '[]')
-            for it in items or []:
-                if u := it.get('file') or it.get('url') or it.get('src'):
-                    fmt = 'application/x-subrip' if 'srt' in u.lower() else 'text/vtt'
-                    subs.append({'url': u, 'name': it.get('label') or it.get('name') or 'Subtitle (vdrk)', 'lang': _map_lang(it.get('label')), 'format': fmt})
+        try:
+            resp = requests.get(sub_api, headers=hdr, timeout=4)
+            if resp and resp.status_code == 200:
+                items = resp.json() if hasattr(resp, 'json') else json.loads(resp.text or '[]')
+                if not items and media_type == 'tv':
+                    resp2 = requests.get(f"https://s.vdrk.site/subfetch.php?id={tmdb_id}", headers=hdr, timeout=7)
+                    if resp2 and resp2.status_code == 200:
+                        items = resp2.json() if hasattr(resp2, 'json') else json.loads(resp2.text or '[]')
+                for it in items or []:
+                    if u := it.get('file') or it.get('url') or it.get('src'):
+                        fmt = 'application/x-subrip' if 'srt' in u.lower() else 'text/vtt'
+                        subs.append({'url': u, 'name': it.get('label') or it.get('name') or 'Subtitle (vdrk)', 'lang': _map_lang(it.get('label')), 'format': fmt})
+        except Exception:
+            pass
 
         def fetch_opensubtitles():
             if jwt_token := self._get_jwt_token():
@@ -351,11 +362,16 @@ class Spider(Spider):
         def fetch_assrt():
             subs.extend(self._search_assrt_subtitles(tmdb_id, media_type, s, e))
 
-        threads = [threading.Thread(target=fetch_opensubtitles), threading.Thread(target=fetch_assrt)]
+        def _safe(fn):
+            try:
+                fn()
+            except Exception:
+                pass
+        threads = [threading.Thread(target=_safe, args=(fetch_opensubtitles,)), threading.Thread(target=_safe, args=(fetch_assrt,))]
         for t in threads: 
             t.start()
         for t in threads: 
-            t.join(timeout=8)
+            t.join(timeout=4)
         if server_id == 'vidrock':
             video_url = self._get_vidrock_url(tmdb_id, media_type, s, e)
             if video_url:
@@ -367,7 +383,7 @@ class Spider(Spider):
             return {'parse': 1, 'url': embed, 'header': self.get_server_headers(server_id), 'subs': subs}
         elif server_id == '111movies':
             try:
-                html = self.fetch(f'{self.jx}{id}', headers=self.get_server_headers(server_id)).text
+                html = requests.get(f'{self.jx}{id}', headers=self.get_server_headers(server_id)).text
                 next_data = pq(html)('#__NEXT_DATA__').text()
                 jstr = json.loads(next_data)
                 data_token = (jstr.get('props', {}).get('pageProps', {}) or {}).get('data')
@@ -410,7 +426,7 @@ class Spider(Spider):
         dddd = param.get('dddd', '')
         if dddd:
             headers = self.jxh()
-            data = self.post(f"{self.jx}/rijevra/{dddd}", headers=headers).json()
+            data = requests.post(f"{self.jx}/rijevra/{dddd}", headers=headers).json()
             return [302, 'application/vnd.apple.mpegurl', None, {'Location': data['url']}]
         return ''
 
@@ -419,16 +435,19 @@ class Spider(Spider):
         key_pattern = re.compile(r'TMDB_API_KEY\s*[:=]\s*[\"\']([A-Za-z0-9]+)[\"\']')
         for host in hosts:
             for path in paths:
-                hdr = self.headers.copy()
-                hdr.update({'origin': host, 'referer': f'{host}/'})
-                html = self.fetch(f'{host}{path}', headers=hdr, timeout=10).text
-                if mod := pq(html)('script[type="module"]').attr('src'):
-                    murl = mod if mod.startswith('http') else f'{host}{mod}'
-                    mjs = self.fetch(murl, headers=hdr, timeout=10).text
-                    if m := key_pattern.search(mjs):
-                        return 'https://api.themoviedb.org/3', m.group(1)
-                    if mw := re.search(r'player-watch-([\w-]+)\.js', mjs):
-                        pjs = self.fetch(f"{host}/assets/player-watch-{mw.group(1)}.js", headers=hdr, timeout=10).text
-                        if m2 := key_pattern.search(pjs):
-                            return 'https://api.themoviedb.org/3', m2.group(1)
+                try:
+                    hdr = self.headers.copy()
+                    hdr.update({'origin': host, 'referer': f'{host}/'})
+                    html = requests.get(f'{host}{path}', headers=hdr, timeout=8).text
+                    if mod := pq(html)('script[type="module"]').attr('src'):
+                        murl = mod if mod.startswith('http') else f'{host}{mod}'
+                        mjs = requests.get(murl, headers=hdr, timeout=8).text
+                        if m := key_pattern.search(mjs):
+                            return 'https://api.themoviedb.org/3', m.group(1)
+                        if mw := re.search(r'player-watch-([\w-]+)\.js', mjs):
+                            pjs = requests.get(f"{host}/assets/player-watch-{mw.group(1)}.js", headers=hdr, timeout=8).text
+                            if m2 := key_pattern.search(pjs):
+                                return 'https://api.themoviedb.org/3', m2.group(1)
+                except Exception:
+                    continue
         return 'https://api.themoviedb.org/3', '524c16f6e2a0a13c49ff7b99d27b5efb'

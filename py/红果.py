@@ -1,15 +1,5 @@
-# coding=utf-8
-# !/usr/bin/python
-"""
-红果短剧 TVBox / OK影视 / 影视仓 Python 源。
-
-合并优化点：
-1. 参考模板动态读取红果官网 selectorList，自动生成标准筛选器。
-2. 保留底部分类入口：热门短剧、全部短剧、官网背景分类。
-3. 不依赖播放桥，播放时直接解析官方播放器页 video_player_info.main_url。
-4. 只展示官网网页端当前可访问的集数，避免后续未开放集数点开 404 黑屏。
-5. 播放直链失败时回退 parse=1，交给 OK影视/影视仓通用解析。
-"""
+              
+                  
 
 import json
 import math
@@ -28,7 +18,6 @@ except ImportError:
     class Spider:
         pass
 
-
 class Spider(Spider):
     def __init__(self):
         self.host = "https://hongguoduanju.com"
@@ -41,8 +30,9 @@ class Spider(Spider):
             "Origin": self.host,
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
             "Accept-Language": "zh-CN,zh;q=0.9",
+            "Accept-Encoding": "gzip, deflate",
         }
-        self.timeout = 20
+        self.timeout = 10
         self.page_size = 30
         self._cache = {}
         self.class_list = []
@@ -94,7 +84,7 @@ class Spider(Spider):
         try:
             data = self._router_data(self.host + "/") or {}
             page = self._pick_page(data, "page")
-            videos = page.get("videoList") or []
+            videos = page.get("videoList") or page.get("bannerList") or page.get("mBannerList") or []
             if not videos:
                 videos = self._category_items({"sort_type": "1"})
             return {"list": self._vod_list(videos[:self.page_size])}
@@ -108,7 +98,7 @@ class Spider(Spider):
             if str(tid) == "home":
                 data = self._router_data(self.host + "/") or {}
                 page = self._pick_page(data, "page")
-                videos = page.get("videoList") or []
+                videos = page.get("videoList") or page.get("bannerList") or page.get("mBannerList") or []
                 if not videos:
                     videos = self._category_items({"sort_type": "1"})
             else:
@@ -277,15 +267,16 @@ class Spider(Spider):
         response = requests.get(url, headers=self.headers, timeout=self.timeout)
         response.raise_for_status()
         response.encoding = "utf-8"
-        match = re.search(
-            r"window\._ROUTER_DATA\s*=\s*(\{.*?\})\s*</script>",
-            response.text,
-            re.S,
-        )
-        if not match:
+        idx = response.text.find("_ROUTER_DATA")
+        if idx < 0:
             return {}
-
-        data = json.loads(match.group(1))
+        start = response.text.find("{", idx)
+        if start < 0:
+            return {}
+        try:
+            data, _ = json.JSONDecoder().raw_decode(response.text[start:])
+        except Exception:
+            return {}
         self._cache[url] = (time.time(), data)
         return data
 
@@ -423,7 +414,7 @@ class Spider(Spider):
 
         pool = []
         for url, preferred, key in [
-            (self.host + "/", "page", "videoList"),
+            (self.host + "/", "page", "bannerList"),
             (self.host + "/category?sort_type=1", "category_page", "recommendList"),
             (self.host + "/category?sort_type=2", "category_page", "recommendList"),
         ]:
