@@ -1,44 +1,38 @@
-import json, re, sys, requests, hashlib, base64
+import json, re, sys, time, requests, hashlib, base64
 from urllib.parse import quote, unquote
 from concurrent.futures import ThreadPoolExecutor, as_completed
 sys.path.append('..')
 from base.spider import Spider
 
-# 频道配置
+
 CHANNELS = [
-    {"type_id": "GUAGUA35", "type_name": "视频精选"},
-    # 综合多盘
+
     {"type_id": "youxigs", "type_name": "综合资源 1"},
-    {"type_id": "qixingzhenren", "type_name": "综合资源 2"},
     {"type_id": "ucwpzy", "type_name": "综合资源 3"},
     {"type_id": "vip115hot", "type_name": "综合资源 4"},
     {"type_id": "Netdisk_Movies", "type_name": "综合自愈 5"},
-    # 百度网盘
+
     {"type_id": "douerpan", "type_name": "百度网盘 1"},
     {"type_id": "bdwpzhpd", "type_name": "百度网盘 2"},
-    {"type_id": "wydwpzy", "type_name": "百度网盘 3"},
     {"type_id": "Baidu_Netdisk", "type_name": "百度网盘 4"},
-    # 阿里云盘
+
     {"type_id": "aliyunys", "type_name": "阿里云盘 1"},
     {"type_id": "sharealiyun", "type_name": "阿里云盘 2"},
     {"type_id": "Aliyun_4K_Movies", "type_name": "阿里云盘 3"},
-    # 夸克网盘
-    {"type_id": "sgkwpzy", "type_name": "夸克网盘 1"},
+
     {"type_id": "qukanmovie", "type_name": "夸克网盘 2"},
     {"type_id": "sharepanfilms", "type_name": "夸克网盘 3"},
     {"type_id": "quark_movies", "type_name": "夸克网盘 4"},
     {"type_id": "panjclub", "type_name": "夸克网盘 5"},
-    # UC网盘
+
     {"type_id": "yunpanuc", "type_name": "UC网盘 1"},
     {"type_id": "ucshare", "type_name": "UC网盘 2"},
-    # 天翼云盘
-    {"type_id": "zyywpzy", "type_name": "天翼云盘 1"},
-    {"type_id": "txtyzy", "type_name": "天翼云盘 2"},
+
     {"type_id": "tyypzhpd", "type_name": "天翼云盘 3"},
-    # 115网盘
+
     {"type_id": "ysxb48", "type_name": "115网盘 1"},
     {"type_id": "channel_shares_115", "type_name": "115网盘 2"},
-    # 其他资源
+
     {"type_id": "zyfb123", "type_name": "123网盘"},
     {"type_id": "tubeget", "type_name": "磁力链接"},
     {"type_id": "xiangnikanj", "type_name": "短剧专区"}
@@ -51,11 +45,13 @@ class Spider(Spider):
         self.channels = CHANNELS
         self.session = requests.Session()
         self.session.headers = {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
+            'Accept-Encoding': 'gzip, deflate',
+            'Accept-Language': 'zh-CN,zh;q=0.9'
         }
-        self.timeout = 15  # Default timeout in seconds
+        self.timeout = 15
         
-        # Pre-compile regex patterns
+
         self.patterns = {
             '百度网盘': re.compile(r'pan\.baidu\.com', re.I),
             '夸克网盘': re.compile(r'pan\.quark\.cn', re.I),
@@ -67,7 +63,8 @@ class Spider(Spider):
             '123网盘': re.compile(r'123pan\.(?:com|cn)|123(?:684|865|912|592)\.com', re.I),
             '磁力': re.compile(r'^magnet:\?xt=urn:btih:', re.I)
         }
-        print("[TGCHANNEL] Spider initialized")
+        self._home_cache = None
+        self._cat_cache = {}
         
     def init(self, extend=""):
         pass
@@ -81,10 +78,26 @@ class Spider(Spider):
             "type_name": ch.get('type_name', ch.get('name', '')),
             "type_id": ch.get('type_id', ch.get('id', ''))
         } for ch in self.channels if isinstance(ch, dict)]
-        return {
-            'class': class_list,
-            'filters': {}
-        }
+        result = {'class': class_list, 'filters': {}}
+        try:
+            result['list'] = self.homeVideoContent().get('list', [])
+        except Exception:
+            result['list'] = []
+        return result
+
+    def homeVideoContent(self):
+        if self._home_cache is not None:
+            return {'list': self._home_cache}
+        items = []
+        for ch in self.channels[:3]:
+            try:
+                items = self.categoryContent(ch.get('type_id', ''), '1', False, {}).get('list', [])
+            except Exception:
+                items = []
+            if items:
+                break
+        self._home_cache = items
+        return {'list': items}
     
     def _get_link_type(self, url):
         for name, pattern in self.patterns.items():
@@ -132,7 +145,7 @@ class Spider(Spider):
                 'links': links
             })
         
-        # 批量检查链接有效性
+
         all_links = [l for v in vod_list for l in v['links']]
         valid_links = self._check_links(all_links)
         
@@ -172,12 +185,10 @@ class Spider(Spider):
                 "vod_remarks": " | ".join(play_froms[:3])
             })
         
-        if not result:
-            print(f"[TGCHANNEL] WARNING: No valid items to return!")
         return result
     
-    def categoryContent(self, tid, pg, _filter, _extend):
-        pg = int(pg)
+    def categoryContent(self, tid, pg='1', _filter=False, _extend=None):
+        pg = int(pg) if str(pg).isdigit() else 1
         
         if pg == 1:
             url = f"{self.host}/s/{tid}"
@@ -191,13 +202,10 @@ class Spider(Spider):
             response = self.session.get(url, timeout=self.timeout)
             html = response.text
         except requests.exceptions.Timeout:
-            print(f"[TGCHANNEL] ERROR: Request timed out after {self.timeout}s")
             return {'list': [], 'page': pg, 'pagecount': pg}
         except requests.exceptions.ConnectionError as e:
-            print(f"[TGCHANNEL] ERROR: Connection error: {e}")
             return {'list': [], 'page': pg, 'pagecount': pg}
         except Exception as e:
-            print(f"[TGCHANNEL] ERROR: Unexpected error fetching HTML: {e}")
             import traceback
             traceback.print_exc()
             return {'list': [], 'page': pg, 'pagecount': pg}
@@ -206,6 +214,19 @@ class Spider(Spider):
             self.cache[f"{tid}_{pg+1}"] = match.group(1)
         
         vod_list = self._parse_tg_html(html)[::-1]
+        if not vod_list:
+            time.sleep(2)
+            try:
+                html = self.session.get(url, timeout=self.timeout).text
+                if match := re.search(r'before=(\d+)', html):
+                    self.cache[f"{tid}_{pg+1}"] = match.group(1)
+                vod_list = self._parse_tg_html(html)[::-1]
+            except Exception:
+                pass
+        if vod_list and pg == 1:
+            self._cat_cache[tid] = vod_list
+        if not vod_list and pg == 1 and self._cat_cache.get(tid):
+            vod_list = self._cat_cache[tid]
         return {'list': vod_list, 'page': pg, 'pagecount': pg + 1}
     
     def detailContent(self, ids):
@@ -213,6 +234,7 @@ class Spider(Spider):
         pic = data['p']
         
         return {'list': [{
+            "vod_id": ids[0],
             "vod_name": data['n'],
             "vod_pic": pic,
             "vod_play_from": data['f'],
@@ -226,7 +248,7 @@ class Spider(Spider):
         if "$" in url:
             url = url.split("$")[1].strip()
             
-        # 如果是短视频(直连)或mp4结尾，不使用push协议
+
         if _flag == "短视频" or url.lower().endswith(".mp4"):
             pass
         elif not url.startswith("magnet:") and not url.startswith("push://"):
@@ -255,11 +277,11 @@ class Spider(Spider):
 
     def searchContent(self, key, _quick, _pg="1"):
         results = []
-        with ThreadPoolExecutor(max_workers=10) as executor:
+        with ThreadPoolExecutor(max_workers=6) as executor:
             futures = [executor.submit(self._fetch_search, channel, key) for channel in self.channels]
             for future in as_completed(futures):
                 if res := future.result():
                     results.extend(res)
-                    if len(results) > 50: # Limit total results to prevent overload
+                    if len(results) > 50:
                          break
         return {'list': results}

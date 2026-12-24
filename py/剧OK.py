@@ -1,12 +1,3 @@
-# -*- coding: utf-8 -*-
-"""
-juok3.top (剧OK) 爬虫
-- 首页: /api/filter API 获取推荐
-- 分类: /api/filter?catId= /type= API
-- 详情: /api/detail?cat=&id= API
-- 搜索: /api/search?q=关键词
-- 播放: 官源链接 + 解析线路, 需要WebView解析
-"""
 import sys
 import re
 import json
@@ -29,16 +20,14 @@ def _(x): return x
 HOST = "https://juok3.top"
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
 
-# 分类映射: type_id -> (catId, type参数, 中文名)
 CLASS_MAP = {
     "movie":   (1, None, "电影"),
     "tv":      (2, None, "电视剧"),
     "variety": (3, None, "综艺"),
     "anime":   (4, None, "动漫"),
-    "short":   (2, "短剧", "短剧"),  # type=短剧, cat用2
+    "short":   (2, "短剧", "短剧"),
 }
 
-# 外部解析线路 (拼接URL) - 从 mojiez.net 提取的38个解析接口
 PARSE_APIS = [
     {"name": "默认接口", "url": "https://jx.xmflv.com/?url="},
     {"name": "789解析1", "url": "https://jiexi.789jiexi.icu:4433/?url="},
@@ -79,7 +68,6 @@ PARSE_APIS = [
     {"name": "花旗解析", "url": "https://www.huaqi.live/?url="},
 ]
 
-# 平台名称映射
 PLATFORM_NAMES = {
     "qiyi": "爱奇艺", "iqiyi": "爱奇艺",
     "imgo": "芒果TV", "mgtv": "芒果TV",
@@ -95,7 +83,6 @@ PLATFORM_NAMES = {
     "kuaishou": "快手",
 }
 
-# 搜索缓存: 用于保存苹果CMS搜索结果的播放信息
 _search_cache = {}
 
 
@@ -105,7 +92,6 @@ class Spider(Spider):
         self._load_config()
 
     def _load_config(self):
-        """从 /api/config 加载解析线路等配置 (已禁用, 使用固定配置)"""
         pass
 
     def getName(self):
@@ -118,7 +104,6 @@ class Spider(Spider):
         return True
 
     def _cover(self, raw):
-        """统一封面URL"""
         if not raw:
             return ""
         if raw.startswith("//"):
@@ -126,13 +111,11 @@ class Spider(Spider):
         return raw
 
     def _year(self, pubdate):
-        """从pubdate提取年份"""
         if pubdate and len(pubdate) >= 4:
             return pubdate[:4]
         return ""
 
     def _build_filter_url(self, tid, pg=1):
-        """构建分类API URL"""
         info = CLASS_MAP.get(tid)
         if not info:
             return None
@@ -147,19 +130,16 @@ class Spider(Spider):
         return f"{HOST}/api/filter?{'&'.join(params)}"
 
     def _items_from_filter(self, data, cat_id=None):
-        """从 /api/filter 返回的JSON中提取影片列表"""
         items = []
         movies = data.get("movies", [])
         for m in movies:
             vid = f"detail:{cat_id or 2}:{m.get('id', '')}"
             cover = self._cover(m.get("cdncover") or m.get("cover", ""))
-            # 构建备注信息
             remarks = ""
             if m.get("upinfo"):
                 remarks = str(m["upinfo"])
             elif m.get("total"):
                 remarks = f"{m['total']}集"
-            # 电影等没有upinfo时, 用年份+地区
             if not remarks:
                 year = self._year(m.get("pubdate", ""))
                 area = ""
@@ -181,13 +161,11 @@ class Spider(Spider):
         return items
 
     def _extract_items_from_search_api(self, data):
-        """从搜索API返回的JSON中提取影片列表"""
         global _search_cache
         items = []
         results = data.get("results", [])
         for item in results:
             if "vod_name" in item:
-                # 苹果CMS格式 (外部源)
                 vod_id = str(item.get("vod_id", ""))
                 if not vod_id:
                     continue
@@ -196,7 +174,6 @@ class Spider(Spider):
                 pic = item.get("vod_pic", "")
                 if pic and pic.startswith("//"):
                     pic = "https:" + pic
-                # 缓存播放信息用于详情页
                 _search_cache[vid] = {
                     "vod_name": item.get("vod_name", "").strip(),
                     "vod_pic": pic,
@@ -213,7 +190,6 @@ class Spider(Spider):
                     "vod_year": item.get("vod_year", ""),
                 })
             elif "title" in item:
-                # 360kan格式
                 title = item.get("title", "").replace("<b>", "").replace("</b>", "").strip()
                 cat_id = item.get("cat_id", "")
                 en_id = item.get("en_id", "")
@@ -235,26 +211,33 @@ class Spider(Spider):
         classes = []
         for k, v in CLASS_MAP.items():
             classes.append({"type_id": k, "type_name": v[2]})
-        return {"class": classes}
+        result = {"class": classes, "list": []}
+        try:
+            url = f"{HOST}/api/filter?catId=2&page=1&size=24"
+            r = self.fetch(url, headers={"User-Agent": UA, "Accept-Encoding": "gzip, deflate"}, timeout=8)
+            text = r.text if hasattr(r, 'text') else str(r)
+            result["list"] = self._items_from_filter(json.loads(text), cat_id=2)
+        except Exception:
+            result["list"] = []
+        return result
 
     def homeVideoContent(self):
         try:
-            # 首页推荐: 从多个分类各取一些, 凑够50部左右
             all_items = []
-            # 电影20条
-            for cat_id, size in [(1, 20), (2, 15), (3, 8), (4, 7)]:
-                url = f"{HOST}/api/filter?catId={cat_id}&page=1&size={size}"
-                r = self.fetch(url, headers={"User-Agent": UA}, timeout=15000)
-                text = r.text if hasattr(r, 'text') else str(r)
-                data = json.loads(text)
-                items = self._items_from_filter(data, cat_id=cat_id)
-                all_items.extend(items)
+            for cat_id, size in [(2, 24), (1, 16)]:
+                try:
+                    url = f"{HOST}/api/filter?catId={cat_id}&page=1&size={size}"
+                    r = self.fetch(url, headers={"User-Agent": UA, "Accept-Encoding": "gzip, deflate"}, timeout=8)
+                    text = r.text if hasattr(r, 'text') else str(r)
+                    data = json.loads(text)
+                    all_items.extend(self._items_from_filter(data, cat_id=cat_id))
+                except Exception:
+                    continue
             return {"list": all_items}
         except:
             return {"list": []}
 
     def categoryContent(self, tid, pg=1, filter=False, extend=None):
-        """分类内容 - 调用 /api/filter API"""
         try:
             pn = 1
             try:
@@ -266,7 +249,7 @@ class Spider(Spider):
             if not api_url:
                 return {"list": [], "page": pn, "pagecount": 1, "limit": 24, "total": 0}
 
-            r = self.fetch(api_url, headers={"User-Agent": UA}, timeout=30000)
+            r = self.fetch(api_url, headers={"User-Agent": UA, "Accept-Encoding": "gzip, deflate"}, timeout=12)
             text = r.text if hasattr(r, 'text') else str(r)
             data = json.loads(text)
 
@@ -274,7 +257,6 @@ class Spider(Spider):
             items = self._items_from_filter(data, cat_id=cat_id)
 
             total = data.get("total", 0)
-            # 估算总页数
             pagecount = (total // 24) + (1 if total % 24 else 0) if total else 1
 
             return {
@@ -288,13 +270,11 @@ class Spider(Spider):
             return {"list": [], "page": pg, "pagecount": 1, "limit": 24, "total": 0}
 
     def detailContent(self, ids):
-        """详情页 - 调用 /api/detail API"""
         try:
             vid = str(ids[0]) if ids else ""
             if not vid:
                 return {"list": []}
 
-            # 苹果CMS搜索结果的直接播放
             if vid.startswith("search:"):
                 return self._detail_from_search(vid)
 
@@ -309,9 +289,8 @@ class Spider(Spider):
             if not cat_id or not hash_id:
                 return {"list": []}
 
-            # 调用详情API
             detail_url = f"{HOST}/api/detail?cat={cat_id}&id={hash_id}"
-            r = self.fetch(detail_url, headers={"User-Agent": UA, "Referer": HOST}, timeout=30000)
+            r = self.fetch(detail_url, headers={"User-Agent": UA, "Accept-Encoding": "gzip, deflate", "Referer": HOST}, timeout=12)
             text = r.text if hasattr(r, 'text') else str(r)
             data = json.loads(text)
 
@@ -320,7 +299,6 @@ class Spider(Spider):
 
             d = data["data"]
 
-            # 基本信息
             title = d.get("title", "")
             cover = self._cover(d.get("cdncover") or d.get("cover", ""))
             year = self._year(d.get("pubdate", ""))
@@ -333,15 +311,12 @@ class Spider(Spider):
             upinfo = d.get("upinfo", "")
             remarks = str(upinfo) if upinfo else (f"{total}集" if total else "")
 
-            # 收集所有平台的播放信息
             allepi = d.get("allepidetail", {})
             pld = d.get("playlinksdetail", {})
 
-            # 平台名称映射辅助函数
             def _platform_name(site):
                 return PLATFORM_NAMES.get(site, site)
 
-            # 处理多集剧集 (TV series) - 有allepidetail时取第一个平台
             if allepi:
                 first_site = list(allepi.keys())[0]
                 episodes = allepi[first_site]
@@ -360,11 +335,9 @@ class Spider(Spider):
                         pf_list.append(api["name"])
                         pu_list.append("#".join(ep_list))
 
-            # 处理单集电影/短剧 - 列出所有平台的default_url
             elif pld:
                 pf_list = []
                 pu_list = []
-                # 收集所有有default_url的平台
                 platforms = []
                 for site, info in pld.items():
                     default_url = info.get("default_url", "")
@@ -406,13 +379,11 @@ class Spider(Spider):
             return {"list": []}
 
     def _detail_from_search(self, vid):
-        """处理搜索结果的直接播放(苹果CMS格式)"""
         global _search_cache
         try:
             cached = _search_cache.get(vid, {})
             if not cached or not cached.get("vod_play_url"):
                 return {"list": []}
-            # 从缓存构造详情
             return {
                 "list": [{
                     "vod_id": vid,
@@ -428,7 +399,6 @@ class Spider(Spider):
             return {"list": []}
 
     def searchContent(self, key, quick=False, pg=1):
-        """搜索 - 调用API"""
         try:
             pn = 1
             try:
@@ -441,8 +411,9 @@ class Spider(Spider):
             r = self.fetch(url, headers={
                 "User-Agent": UA,
                 "Accept": "application/json, text/plain, */*",
+                "Accept-Encoding": "gzip, deflate",
                 "Referer": HOST + "/",
-            }, timeout=30000)
+            }, timeout=12)
             text = r.text if hasattr(r, 'text') else str(r)
             data = json.loads(text)
             items = self._extract_items_from_search_api(data)
@@ -451,24 +422,19 @@ class Spider(Spider):
             return {"list": [], "page": 1}
 
     def playerContent(self, flag, id, vipFlags=None):
-        """播放 - 官源返回原始URL让壳子解析, 解析线路返回拼接URL"""
         url = str(id) if id else str(flag)
         if not url:
             return {"url": ""}
-        # 去掉名称前缀
         if "$" in url:
             parts = url.split("$", 1)
             url = parts[1]
 
-        # 如果是搜索结果的vod_id
         if url.startswith("search:"):
             return self._player_from_search(url)
 
-        # m3u8直链直接播
         if url.startswith("http") and self.isVideoFormat(url):
             return {"url": url}
 
-        # 视频站链接
         if url.startswith("http"):
             return {
                 "url": url,
@@ -478,20 +444,14 @@ class Spider(Spider):
         return {"url": url, "parse": 1, "header": {"User-Agent": UA}}
 
     def _player_from_search(self, vid):
-        """从搜索结果恢复播放链接"""
         global _search_cache
         try:
             cached = _search_cache.get(vid, {})
             play_url = cached.get("vod_play_url", "")
             if not play_url:
                 return {"url": ""}
-            # vod_play_url 格式: 第1集$URL#第2集$URL
-            # playerContent 传入的 id 已经是单集URL (带$前缀)
-            # 如果 vid 中没有 $ , 返回第一集
             if "$" in vid:
-                # 这种情况不应该发生, playerContent 已经处理了 $
                 return {"url": ""}
-            # 返回第一集URL
             first_ep = play_url.split("#")[0]
             if "$" in first_ep:
                 url = first_ep.split("$")[1]

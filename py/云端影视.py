@@ -1,5 +1,5 @@
-# -*- coding: utf-8 -*-
-# by @嗷呜
+
+
 import re
 import sys
 import threading
@@ -14,12 +14,14 @@ import json
 import time
 from base.spider import Spider
 
-
 class Spider(Spider):
 
     def init(self, extend=""):
-        self.host = self.gethost()
-        pass
+        self.host = ""
+        try:
+            self.host = self.gethost()
+        except Exception:
+            self.host = ""
 
     def isVideoFormat(self, url):
         pass
@@ -68,9 +70,13 @@ class Spider(Spider):
         return result
 
     def homeVideoContent(self):
-        pass
+        try:
+            return {"list": self.homeContent(False).get("list", [])[:24]}
+        except Exception:
+            return {"list": []}
 
     def categoryContent(self, tid, pg, filter, extend):
+        extend = extend or {}
         body = {"area": extend.get('area', '全部'), "year": extend.get('year', '全部'), "type_id": tid, "page": pg,
                 "sort": extend.get('sort', '最新'), "lang": extend.get('lang', '全部'),
                 "class": extend.get('class', '全部')}
@@ -138,10 +144,11 @@ class Spider(Spider):
 
     def gethost(self):
         headers = {
-            'User-Agent': 'okhttp/3.14.9'
+            'User-Agent': 'okhttp/3.14.9',
+            'Accept-Encoding': 'gzip, deflate'
         }
         response = self.fetch('https://ydysdynamicdomainname.68.gy:10678/c9m2js298x82h6/l9m8bx23j2o2p9q/dynamicdomainname.txt',
-                              headers=headers).text
+                              headers=headers, timeout=10).text
         return self.host_late(response.split('\n'))
 
     def host_late(self, url_list):
@@ -189,19 +196,22 @@ class Spider(Spider):
     def header(self):
         t = str(int(time.time()))
         header = {"Referer": self.host,
-                  "User-Agent": "okhttp/3.14.9", "app-version-code": "140", "app-ui-mode": "light",
+                  "User-Agent": "okhttp/3.14.9", "Accept-Encoding": "gzip, deflate", "app-version-code": "140", "app-ui-mode": "light",
                   "app-api-verify-time": t, "app-user-device-id": self.md5(t),
                   "app-api-verify-sign": self.aes(t, True),
                   "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8"}
         return header
 
     def getdata(self, path, data=None):
+        if not getattr(self, 'host', ''):
+            self.host = self.gethost()
         vdata = self.post(f"{self.host}{path}", headers=self.header(), data=data, timeout=10).json()['data']
         data1 = self.aes(vdata)
         return json.loads(data1)
 
     def Mproxy(self, url):
-        return f"{self.getProxyUrl()}&url={self.e64(url)}&type=m3u8"
+        base = self.getProxyUrl() if hasattr(self, 'getProxyUrl') else ''
+        return f"{base}&url={self.e64(url)}&type=m3u8" if base else url
 
     def Mlocal(self, param, header=None):
         url = self.d64(param["url"])

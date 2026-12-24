@@ -1002,17 +1002,6 @@
    "playerType": 2
   },
   {
-   "key": "TVB云播",
-   "name": "影视｜TVB云播",
-   "type": 3,
-   "api": "./py/TVB%E4%BA%91%E6%92%AD.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
    "key": "TVB云播代理版@easy",
    "name": "影视｜TVB云播代理版@easy",
    "type": 3,
@@ -7749,17 +7738,6 @@
    "name": "影视｜影视",
    "type": 3,
    "api": "./py/%E5%BD%B1%E8%A7%86.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
-   "key": "影视工厂",
-   "name": "影视｜影视工厂",
-   "type": 3,
-   "api": "./py/%E5%BD%B1%E8%A7%86%E5%B7%A5%E5%8E%82.py",
    "searchable": 1,
    "quickSearch": 1,
    "filterable": 1,

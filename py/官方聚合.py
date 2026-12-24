@@ -1,4 +1,3 @@
-# 官方聚合 FongMi 爬虫 v1.0.0 分享版（Roman，2026-12-19）
 import json
 import re
 import time
@@ -8,11 +7,37 @@ from urllib.parse import unquote
 
 from lxml import etree
 
+import requests
+
 try:
     from base.spider import Spider as BaseSpider
 except Exception:
     class BaseSpider(object):
         pass
+
+
+class _Net(object):
+    def req(self, url, options=None):
+        options = options or {}
+        headers = dict(options.get("headers") or {})
+        headers["Accept-Encoding"] = "gzip, deflate"
+        timeout = options.get("timeout") or 8000
+        try:
+            timeout = float(timeout) / 1000.0 if float(timeout) > 60 else float(timeout)
+        except Exception:
+            timeout = 8
+        try:
+            if str(options.get("method") or "GET").upper() == "POST":
+                resp = requests.post(url, headers=headers, json=options.get("data"), timeout=timeout, verify=False)
+            else:
+                resp = requests.get(url, headers=headers, timeout=timeout, verify=False)
+            resp.encoding = "utf-8"
+            return {"code": resp.status_code, "content": resp.text}
+        except Exception as error:
+            return {"code": 0, "content": "", "error": str(error)}
+
+    def batch(self, items, workers=3):
+        return [self.req(item.get("url"), item.get("options")) for item in items]
 
 
 DEFAULT_RELAY = ""
@@ -554,8 +579,12 @@ class Spider(BaseSpider):
         self.siteUrl = DEFAULT_RELAY
         self.options = {}
         self.youku_cache = {}
+        if not hasattr(self, "net"):
+            self.net = _Net()
 
     def init(self, extend=""):
+        if not hasattr(self, "net"):
+            self.net = _Net()
         self.options = {}
         self.siteUrl = DEFAULT_RELAY
         if isinstance(extend, dict):
@@ -602,7 +631,8 @@ class Spider(BaseSpider):
         return {
             "User-Agent": UA,
             "Accept": accept,
-            "Accept-Language": "zh-CN,zh;q=0.9"
+            "Accept-Language": "zh-CN,zh;q=0.9",
+            "Accept-Encoding": "gzip, deflate"
         }
 
     def _request(self, url, accept, method="GET", body=None, extra=None):
@@ -1278,6 +1308,10 @@ class Spider(BaseSpider):
                 "type_name": category[1]
             })
         result = {"class": classes}
+        try:
+            result["list"] = self.homeVideoContent().get("list") or []
+        except Exception:
+            result["list"] = []
         if filter:
             filters = {}
             for tid in QQ_OPTIONS:
@@ -1454,10 +1488,31 @@ class Spider(BaseSpider):
     def detailContent(self, ids):
         if not ids:
             return {"list": []}
-        try:
-            self._require_relay()
-        except Exception as error:
-            return {"list": [], "msg": str(error)}
+        if not self.siteUrl:
+            out = []
+            for video_id in ids:
+                parsed = _parse_id(video_id)
+                if not parsed:
+                    continue
+                page_url = parsed.get("url") or ""
+                if "youku.com/show_page/" in page_url:
+                    try:
+                        page_url = self._youku_show_first_video(page_url)
+                    except Exception:
+                        pass
+                title = parsed.get("title") or _platform_name(parsed.get("platform"))
+                poster = _https_url(parsed.get("poster") or "")
+                out.append({
+                    "vod_id": video_id,
+                    "vod_name": title,
+                    "vod_pic": poster,
+                    "type_name": _platform_name(parsed.get("platform")),
+                    "vod_remarks": _platform_name(parsed.get("platform")),
+                    "vod_content": self._build_summary(title, parsed.get("platform")),
+                    "vod_play_from": _platform_name(parsed.get("platform")),
+                    "vod_play_url": _clean_name(title) + "$" + quote(page_url, safe=""),
+                })
+            return {"list": out}
         try:
             responses = [self._detail(video_id) for video_id in ids]
         except Exception as error:
@@ -1567,7 +1622,12 @@ class Spider(BaseSpider):
         return result
 
     def playerContent(self, flag, id, vipFlags):
-        self._require_relay()
+        if not self.siteUrl:
+            try:
+                page_url = unquote(str(id or ""))
+            except Exception:
+                page_url = str(id or "")
+            return {"parse": 1, "url": page_url, "header": {"User-Agent": UA}}
         if not isinstance(vipFlags, list):
             vipFlags = []
         try:
