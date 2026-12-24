@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 import gzip
 import hashlib
 import hmac
@@ -51,9 +50,8 @@ class _AESCBC:
 
 class Spider(BaseSpider):
     def __init__(self):
-        self.proxy = "http://api.uumnet.com/tvbox/api/proxyrequest.php?url="
         self.host = "https://xqjzvcvt.top"
-        self.api = self.proxy + self.host + "/api"
+        self.api = self.host + "/api"
         self.name = "黄豆短剧"
         self.platform_key = "7961beb44246e3012ce228d6b5ced05a"
         self.version = "2.0.0"
@@ -64,6 +62,7 @@ class Spider(BaseSpider):
         self.headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
             "Accept": "*/*",
+            "Accept-Encoding": "gzip, deflate",
             "Origin": self.host,
             "Referer": self.host + "/home",
             "Content-Type": "application/octet-stream"
@@ -78,7 +77,7 @@ class Spider(BaseSpider):
             try:
                 cfg = json.loads(extend)
                 self.host = (cfg.get("site") or cfg.get("base_url") or self.host).rstrip("/")
-                self.api = self.proxy + self.host + "/api"
+                self.api = self.host + "/api"
                 self.token = cfg.get("token", self.token)
                 self.headers["Origin"] = self.host
                 self.headers["Referer"] = self.host + "/home"
@@ -93,6 +92,10 @@ class Spider(BaseSpider):
         data = self._api("/drama/list", {"page": "1", "page_size": "18"})
         classes = self._classes()
         return {"class": classes, "filters": self._filters(classes), "list": [self._vod(x) for x in self._list(data)], "parse": 0, "jx": 0}
+
+    def homeVideoContent(self):
+        data = self._api("/drama/list", {"page": "1", "page_size": "18"})
+        return {"list": [self._vod(x) for x in self._list(data)]}
 
     def categoryContent(self, tid, pg, filter, extend):
         extend = extend or {}
@@ -174,7 +177,7 @@ class Spider(BaseSpider):
         return {
             "parse": 0,
             "playUrl": "",
-            "url": self.proxy + url,
+            "url": url,
             "jx": 0,
             "header": play_header,
             "headers": play_header
@@ -203,7 +206,7 @@ class Spider(BaseSpider):
             "systemVersion": ""
         })
         try:
-            r = self.session.post(self.api + path, data=body, headers=h, timeout=20, verify=False)
+            r = self.session.post(self.api + path, data=body, headers=h, timeout=12, verify=False)
             r.raise_for_status()
             return self._decode(r.content, rid)
         except Exception as e:
@@ -293,7 +296,6 @@ class Spider(BaseSpider):
         }
 
     def _pic(self, item):
-        # 优先使用横版图 img_x，TVBox列表显示效果更好
         pic = item.get("img_x") or item.get("img") or item.get("img_y") or item.get("cover") or item.get("pic") or ""
         return pic
 

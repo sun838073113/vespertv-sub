@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 import gzip
 import hashlib
 import hmac
@@ -59,7 +58,7 @@ class Spider(BaseSpider):
         self.session_id = uuid.uuid4().hex
         self.device_id = self.session_id
         self.token = ""
-        self.headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36", "Accept": "*/*", "Origin": self.host, "Referer": self.host + "/home", "Content-Type": "application/octet-stream"}
+        self.headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36", "Accept": "*/*", "Accept-Encoding": "gzip, deflate", "Origin": self.host, "Referer": self.host + "/home", "Content-Type": "application/octet-stream"}
         self.session = requests.Session()
         self.session.headers.update(self.headers)
         self.class_cache = None
@@ -85,6 +84,10 @@ class Spider(BaseSpider):
         data = self._api("/drama/list", {"page": "1", "page_size": "18"})
         classes = self._classes()
         return {"class": classes, "filters": self._filters(classes), "list": [self._vod(x) for x in self._list(data)], "parse": 0, "jx": 0}
+
+    def homeVideoContent(self):
+        data = self._api("/drama/list", {"page": "1", "page_size": "18"})
+        return {"list": [self._vod(x) for x in self._list(data)]}
 
     def categoryContent(self, tid, pg, filter, extend):
         extend = extend or {}
@@ -155,7 +158,7 @@ class Spider(BaseSpider):
         h = dict(self.headers)
         h.update({"version": self.version, "deviceType": self.device_type, "time": str(ts), "sign": sign, "requestId": rid, "sessionId": self.session_id, "deviceBrand": "", "deviceModel": "", "systemName": "", "systemVersion": ""})
         try:
-            r = self.session.post(self.api + path, data=body, headers=h, timeout=20, verify=False)
+            r = self.session.post(self.api + path, data=body, headers=h, timeout=12, verify=False)
             r.raise_for_status()
             return self._decode(r.content, rid)
         except Exception:

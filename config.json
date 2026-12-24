@@ -177,17 +177,6 @@
    "playerType": 2
   },
   {
-   "key": "1AV研究所",
-   "name": "成人｜1AV研究所",
-   "type": 3,
-   "api": "./py/1AV%E7%A0%94%E7%A9%B6%E6%89%80.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
    "key": "1山楂影视",
    "name": "影视｜1山楂影视",
    "type": 3,
@@ -203,17 +192,6 @@
    "name": "成人｜1撸一天",
    "type": 3,
    "api": "./py/1%E6%92%B8%E4%B8%80%E5%A4%A9.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
-   "key": "1韩三伦理",
-   "name": "成人｜1韩三伦理",
-   "type": 3,
-   "api": "./py/1%E9%9F%A9%E4%B8%89%E4%BC%A6%E7%90%86.py",
    "searchable": 1,
    "quickSearch": 1,
    "filterable": 1,
@@ -1677,17 +1655,6 @@
    "name": "影视｜TG频道",
    "type": 3,
    "api": "./py/TG%E9%A2%91%E9%81%93.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
-   "key": "TLDJ",
-   "name": "其他｜TLDJ",
-   "type": 3,
-   "api": "./py/TLDJ.py",
    "searchable": 1,
    "quickSearch": 1,
    "filterable": 1,

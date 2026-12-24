@@ -969,17 +969,6 @@
    "playerType": 2
   },
   {
-   "key": "TLDJ",
-   "name": "其他｜TLDJ",
-   "type": 3,
-   "api": "./py/TLDJ.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
    "key": "TOPTV",
    "name": "影视｜TOPTV",
    "type": 3,

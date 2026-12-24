@@ -34,6 +34,10 @@ class Spider(Spider):
             {"type_name": "其他", "type_id": "0"}
         ]
         result['class'] = cateId
+        try:
+            result['list'] = self.categoryContent("1", 1, False, {}).get('list', [])
+        except Exception:
+            result['list'] = []
         return result
 
     def homeVideoContent(self):
@@ -45,7 +49,8 @@ class Spider(Spider):
         url = f"http://wapi.kuwo.cn/api/www/artist/artistInfo?category={tid}&prefix=&pn={pg}&rn=30"
         headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-            'Referer': 'http://www.kuwo.cn/'
+            'Referer': 'http://www.kuwo.cn/',
+            'Accept-Encoding': 'gzip, deflate'
         }
         
         try:
@@ -80,7 +85,8 @@ class Spider(Spider):
         info_url = f"http://wapi.kuwo.cn/api/www/artist/artist?artistid={rid}"
         headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-            'Referer': 'http://www.kuwo.cn/'
+            'Referer': 'http://www.kuwo.cn/',
+            'Accept-Encoding': 'gzip, deflate'
         }
         
         try:
@@ -142,11 +148,12 @@ class Spider(Spider):
     def _get_artist_songs(self, rid):
         headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-            'Referer': 'http://www.kuwo.cn/'
+            'Referer': 'http://www.kuwo.cn/',
+            'Accept-Encoding': 'gzip, deflate'
         }
         
         songs = []
-        max_pages = 10
+        max_pages = 5
         
         for page in range(1, max_pages + 1):
             try:
@@ -194,7 +201,8 @@ class Spider(Spider):
         
         headers = {
             'User-Agent': 'Mozilla/5.0 (Linux; Android 10)',
-            'Referer': 'https://www.kuwo.cn/'
+            'Referer': 'https://www.kuwo.cn/',
+            'Accept-Encoding': 'gzip, deflate'
         }
         
         for quality_name, bitrate, format_type in quality_list:
@@ -207,6 +215,15 @@ class Spider(Spider):
             except Exception:
                 continue
         
+        if not qualities:
+            try:
+                au = f"http://antiserver.kuwo.cn/anti.s?format=mp3&rid={rid}&type=convert_url&response=url"
+                ar = requests.get(au, headers=headers, timeout=8)
+                aurl = ar.text.strip()
+                if aurl.startswith('http'):
+                    qualities.append(("标准MP3", aurl))
+            except Exception:
+                pass
         if not qualities:
             result["parse"] = 0
             result["playUrl"] = ""
@@ -259,7 +276,7 @@ class Spider(Spider):
         
         result["parse"] = 0
         result["playUrl"] = ""
-        result["url"] = urls
+        result["url"] = qualities[0][1]
         result["header"] = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
             "Referer": "https://www.kuwo.cn/"
@@ -358,7 +375,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         url = f"https://search.kuwo.cn/r.s?client=kt&pn={page_num}&rn=30&all={wd}&vipver=1&ft=artist&encoding=utf8&rformat=json&mobi=1"
         headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-            'Referer': 'http://www.kuwo.cn/'
+            'Referer': 'http://www.kuwo.cn/',
+            'Accept-Encoding': 'gzip, deflate'
         }
         
         try:

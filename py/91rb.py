@@ -1,5 +1,4 @@
-#author Kyle
-import re, sys, time, urllib.parse
+import re, sys, time, urllib.parse, requests
 sys.path.append('..')
 from base.spider import Spider as BaseSpider
 
@@ -10,9 +9,9 @@ class Spider(BaseSpider):
         self.headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36', 
             'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8', 
-            'Referer': self.base + '/'
+            'Referer': self.base + '/',
+            'Accept-Encoding': 'gzip, deflate'
         }
-        self.proxy_base = 'https://vpsdn.leuse.top/proxy?single=true&url='
     
     def getName(self): 
         return '91热爆'
@@ -30,8 +29,8 @@ class Spider(BaseSpider):
     def destroy(self): 
         pass
     
-    def homeContent(self, filter): 
-        return {
+    def homeContent(self, filter):
+        result = {
             'class': [
                 {'type_name': '最新上传', 'type_id': 'latest-updates'},
                 {'type_name': '热门视频', 'type_id': 'most-popular'},
@@ -41,6 +40,11 @@ class Spider(BaseSpider):
                 {'type_name': '韩国', 'type_id': 'tags/20c3f16d021b069ce3af1da50b15bd83/'}
             ]
         }
+        try:
+            result['list'] = self.homeVideoContent().get('list', [])[:24]
+        except Exception:
+            result['list'] = []
+        return result
     
     def homeVideoContent(self):
         try: 
@@ -62,7 +66,7 @@ class Spider(BaseSpider):
         name = f'视频 {vid}'; 
         pic = ''
         try:
-            r = self._fetch_with_proxy(detail_url, headers=self.headers, timeout=10, allow_redirects=True)
+            r = self._fetch(detail_url, headers=self.headers, timeout=10, allow_redirects=True)
             if r and hasattr(r, 'text'):
                 doc = self.html(r.text)
                 if doc:
@@ -104,13 +108,6 @@ class Spider(BaseSpider):
         vid = self._ensure_id(id); 
         group = int(vid) - (int(vid) % 1000)
         m3u8 = f"https://91rbnet.gslb-al.com/hls/contents/videos/{group}/{vid}/{vid}.mp4/index.m3u8"
-        try:
-            # 对于视频流，也使用代理
-            r = self._fetch_with_proxy(m3u8, headers=self.headers, timeout=5, allow_redirects=True, verify=True, stream=True)
-            if r.status_code >= 400: 
-                self.log(f'm3u8 head status={r.status_code}, fallback to direct anyway')
-        except Exception as e: 
-            self.log(f'playerContent HEAD error: {e}')
         return {'parse': 0, 'playUrl': '', 'url': m3u8, 'header': self.headers}
     
     def localProxy(self, param): 
@@ -143,7 +140,7 @@ class Spider(BaseSpider):
             return ''
     
     def _listPage(self, url, page='1'):
-        doc = self.html(self._fetch_with_proxy(url, headers=self.headers, timeout=10).text)
+        doc = self.html(self._fetch(url, headers=self.headers, timeout=10).text)
         if doc is None: 
             return {'list': [], 'page': page, 'pagecount': 1, 'total': 0}
         nodes, videos, seen = doc.xpath('//main//a[contains(@href, "/videos/")]'), [], set()
@@ -178,9 +175,9 @@ class Spider(BaseSpider):
         m = re.search(r'(\d+)', str(s)); 
         return m.group(1) if m else str(s)
     
-    def _fetch_with_proxy(self, url, headers=None, timeout=10, **kwargs):
-        """通过代理服务器获取内容"""
-        proxy_url = f'{self.proxy_base}{urllib.parse.quote(url)}'
+    def _fetch(self, url, headers=None, timeout=10, **kwargs):
         if headers is None:
             headers = self.headers
-        return super().fetch(proxy_url, headers=headers, timeout=timeout, **kwargs)
+        kwargs.pop('verify', None)
+        kwargs.pop('stream', None)
+        return requests.get(url, headers=headers, timeout=timeout, verify=False, **kwargs)

@@ -1,5 +1,5 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
+                      
+                       
 
 import sys
 import os
@@ -32,7 +32,8 @@ def format_remarks(brand="ZakaTV", meta=""):
 class Spider(BaseSpider):
     def __init__(self):
         super(Spider, self).__init__()
-        self.siteUrl = "https://app-1.pornavav.shop"
+        self.siteUrl = "https://app-2.pornavav.shop"
+        self.hosts = ["https://app-2.pornavav.shop", "https://app-3.pornavav.shop", "https://app-1.pornavav.shop"]
         self.tgGroup = "https://t.me/+3t5XRPPo9mlkZDRl"
         self.brandActor = "📺TG群: https://t.me/+3t5XRPPo9mlkZDRl"
         self.brandDirector = "📺ZakaTV"
@@ -87,7 +88,7 @@ class Spider(BaseSpider):
             return m.group(1).replace("\\u002F", "/").replace("\\/", "")
         return ""
 
-    def _fetch(self, target_url, referer=""):
+    def _fetch(self, target_url, referer="", _tried=0):
         if not target_url:
             return {"code": 0, "text": "", "bytes": b"", "err": "", "final_url": ""}
         if target_url.startswith("//"):
@@ -124,6 +125,14 @@ class Spider(BaseSpider):
                         text = raw.decode("utf-8")
                     except Exception:
                         text = raw.decode("latin1", errors="ignore")
+                    if (code == 403 or "403 Forbidden" in text[:200]) and _tried < len(self.hosts):
+                        for host in self.hosts:
+                            if not target_url.startswith(host):
+                                alt = re.sub(r"https?://[^/]+", host, target_url, count=1)
+                                alt_res = self._fetch(alt, referer, _tried + 1)
+                                if alt_res.get("text") and "403 Forbidden" not in alt_res["text"][:200]:
+                                    self.siteUrl = host
+                                    return alt_res
                     return {"code": code, "text": text, "bytes": raw, "err": "", "final_url": final_url}
             except urllib.error.HTTPError as e:
                 last_err = "HTTP %s" % e.code
@@ -175,10 +184,17 @@ class Spider(BaseSpider):
         result = {"class": classes}
         if filter:
             result["filters"] = filters_dict
+        try:
+            result["list"] = self.homeVideoContent().get("list", [])[:20]
+        except Exception:
+            result["list"] = []
         return result
 
     def homeVideoContent(self):
-        return {"list": []}
+        try:
+            return self.categoryContent(self.categories[0], 1, False, {})
+        except Exception:
+            return {"list": []}
 
     def categoryContent(self, tid, pg, filter, extend):
         del filter

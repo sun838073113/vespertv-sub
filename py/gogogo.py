@@ -1,5 +1,3 @@
-#coding=utf-8
-#!/usr/bin/python
 import re
 import os
 import sys
@@ -13,7 +11,6 @@ from base.spider import Spider
 
 sys.path.append('..')
 
-# ---------- 日志路径 ----------
 DEBUG_LOG = '/storage/emulated/0/源码/ytb_debug.log'
 def _ensure_log_dir():
     try:
@@ -40,7 +37,6 @@ def debug_log(message, data=None):
     except Exception:
         pass
 
-# ==================== 从 youtube.json 加载分类和过滤器 ====================
 YOUTUBE_CLASSES = [
     {"type_name": "推荐", "type_id": "YouTube 直播 24小時"},   
     {"type_id": "YouTube 新聞 Live", "type_name": "新闻直播"},
@@ -1303,9 +1299,7 @@ try:
 except NameError:
     CATEGORY_FILTERS = {}
 
-# ==================== 核心提取类（合并优化） ====================
 class YouTubeLite:
-    """普通视频提取，合并 0712 优化：快速 API、编码优先级、SDR/HDR 识别"""
     def __init__(self, session, headers=None, config=None):
         self.session = session
         self.headers = headers or {}
@@ -1332,7 +1326,6 @@ class YouTubeLite:
         player_url = self._extract_player_url(page)
         api_key = ytcfg.get('INNERTUBE_API_KEY') or self._search(r'"INNERTUBE_API_KEY":"([^"]+)"', page)
         visitor_data = self._extract_visitor_data(ytcfg, player_response)
-        # 0712 优化：ANDROID_VR 返回明文，无需 sts
         sts = None
         debug_log('page parsed', {'has_ytcfg': bool(ytcfg), 'has_initial_pr': bool(player_response), 'initial_status': (player_response.get('playabilityStatus') or {}).get('status'), 'initial_has_streaming': bool(player_response.get('streamingData')), 'has_api_key': bool(api_key), 'has_visitor': bool(visitor_data), 'sts': sts, 'player_url': player_url})
         context = ytcfg.get('INNERTUBE_CONTEXT') or {
@@ -1437,7 +1430,6 @@ class YouTubeLite:
             return tokens.get(f'{client_name}.{context}') or tokens.get(client_name) or tokens.get(context)
         return None
 
-    # ---------- 0712 优化：编码优先级、HDR 识别、不探测 ----------
     def _video_codec_priority(self, item):
         mime = (item.get('mimeType') or '').lower()
         codecs = (item.get('codecs') or '').lower()
@@ -1498,7 +1490,6 @@ class YouTubeLite:
         return selected
 
     def choose_video_tracks(self, formats, quality=None):
-        """返回 SDR 和 HDR 各一个最高分辨率的轨道（0712 原逻辑）"""
         videos = [x for x in formats if x.get('vcodec') != 'none' and x.get('acodec') == 'none']
         cap = 2160 if quality in ('best', '4k') else 1440 if quality == '2k' else 1080
         videos = [x for x in videos if int(x.get('height') or 0) <= cap] or videos
@@ -1545,7 +1536,6 @@ class YouTubeLite:
         })
         return selected
 
-    # 保留旧方法以防调用
     def _probe_format(self, item):
         try:
             headers = self.headers.copy()
@@ -1596,7 +1586,6 @@ class YouTubeLite:
         r.raise_for_status()
         return r.json()
 
-    # ---------- 0712 优化：ANDROID_VR 快速返回 ----------
     def _call_player_api(self, video_id, api_key, context, referer, visitor_data=None, sts=None):
         clients = [
             {'client': {'clientName': 'ANDROID_VR', 'clientVersion': '1.65.10', 'deviceMake': 'Oculus', 'deviceModel': 'Quest 3', 'androidSdkVersion': 32, 'userAgent': 'com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip', 'osName': 'Android', 'osVersion': '12L', 'hl': 'en', 'gl': 'US'}},
@@ -1642,7 +1631,6 @@ class YouTubeLite:
                     data['_client_name'] = client_name
                     data['_client_ua'] = client_ua
                     results.append(data)
-                    # 0712 快速返回：ANDROID_VR 有 direct_video 即返回
                     if client_name == 'ANDROID_VR' and direct_video:
                         debug_log('player api fast return', {'client': client_name, 'direct_video': len(direct_video)})
                         return results
@@ -1692,7 +1680,7 @@ class YouTubeLite:
             'indexRange': fmt.get('indexRange') or {},
             'codecs': codecs,
             'quality': fmt.get('qualityLabel') or fmt.get('quality'),
-            'colorInfo': fmt.get('colorInfo') or {},   # 用于 HDR 判断
+            'colorInfo': fmt.get('colorInfo') or {},
             'vcodec': codecs if has_video else 'none',
             'acodec': codecs if has_audio else 'none',
             'headers': headers,
@@ -1967,9 +1955,7 @@ class YouTubeLite:
         return m.group(1) if m else default
 
 
-# ==================== 直播提取类（保持不变） ====================
 class YouTubeLiveLite:
-    """直播提取（原 youtubelive.py）"""
     def __init__(self, session, headers=None, config=None):
         self.session = session
         self.headers = headers or {}
@@ -2197,7 +2183,6 @@ class YouTubeLiveLite:
         }.get(client_name, 1)
 
 
-# ==================== 主 Spider 类（合并优化） ====================
 class Spider(Spider):
     def getName(self):
         return 'YouTube 视频+直播（优化版）'
@@ -2209,87 +2194,24 @@ class Spider(Spider):
             self.extendDict = {}
         self.session = requests.Session()
         
-        # ----- 代理配置：优先使用 ext.proxy，否则自动检测 -----
-        proxy = self.extendDict.get('proxy')
-        if proxy:
-            # 用户显式配置了代理，直接使用
-            if isinstance(proxy, str):
-                if not proxy.startswith('http://') and not proxy.startswith('https://'):
-                    proxy = 'http://' + proxy
-                self.session.proxies = {
-                    'http': proxy,
-                    'https': proxy,
-                }
-                self.proxy_str = proxy.replace('http://', '').replace('https://', '')
-            elif isinstance(proxy, dict):
-                proxies = {}
-                for k, v in proxy.items():
-                    if k in ('http', 'https') and v:
-                        if not v.startswith('http://') and not v.startswith('https://'):
-                            v = 'http://' + v
-                        proxies[k] = v
-                if proxies:
-                    self.session.proxies = proxies
-                    self.proxy_str = (proxies.get('https') or proxies.get('http') or '127.0.0.1:2080').replace('http://', '').replace('https://', '')
-                else:
-                    # 代理配置无效，回退自动检测
-                    self._auto_detect_proxy()
-            else:
-                self._auto_detect_proxy()
-        else:
-            # 未配置代理，自动检测
-            self._auto_detect_proxy()
-        # ---------------------------------------------------------
-        
+        self.proxy_str = ''
         self.header = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
             'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+            'Accept-Encoding': 'gzip, deflate',
             'Referer': 'https://www.youtube.com/'
         }
         self.session.headers.update(self.header)
         
-        # 初始化两个提取器
         self.yt_video = YouTubeLite(self.session, self.header, self.extendDict)
         self.yt_live = YouTubeLiveLite(self.session, self.header, self.extendDict)
-        self.search_page_cache = {}     # 视频搜索缓存
-        self.live_search_cache = {}     # 直播搜索缓存
-        self.hls_url_cache = {}         # 直播 HLS 代理缓存
+        self.search_page_cache = {}
+        self.live_search_cache = {}
+        self.hls_url_cache = {}
         self.hls_proxy_enabled = self.extendDict.get('hls_proxy', True) is not False
         self._hls_key_seq = 0
-        # 0712 配置：MPD 分段是否直接返回原始 URL
         self.direct_segments = str(self.extendDict.get('seg') or 'proxy').lower() == 'direct'
         
-    def _auto_detect_proxy(self):
-        """依次尝试预设代理地址，第一个成功的设为 session.proxies，否则保持默认（允许系统代理）"""
-        proxy_list = [
-            "http://127.0.0.1:2080",
-            "http://127.0.0.1:7890",
-            "http://127.0.0.1:10809",
-            "http://127.0.0.1:20172",
-            "http://127.0.0.1:7891",
-            "http://127.0.0.1:10808",
-            "http://127.0.0.1:1087",
-            "http://127.0.0.1:3128",
-            "http://127.0.0.1:1080",
-            "http://127.0.0.1:8080",
-            "http://127.0.0.1:9090"
-        ]
-        for p in proxy_list:
-            try:
-                test_proxies = {'http': p, 'https': p}
-                r = self.session.get('https://www.youtube.com', proxies=test_proxies, timeout=5)
-                if r.status_code < 400:
-                    self.session.proxies = test_proxies
-                    self.proxy_str = p.replace('http://', '').replace('https://', '')
-                    debug_log('自动代理检测成功', {'proxy': p})
-                    return
-            except Exception:
-                continue
-        if hasattr(self.session, 'proxies'):
-            del self.session.proxies
-        self.proxy_str = ''   # 可保留，仅用于日志
-        debug_log('所有预设代理均不可用，将依赖系统代理或直连')
-
     def homeContent(self, filter):
         result = {'class': YOUTUBE_CLASSES}
         if filter:
@@ -2302,7 +2224,12 @@ class Spider(Spider):
         return result
 
     def homeVideoContent(self):
-        return {'list': []}
+        try:
+            cid = YOUTUBE_CLASSES[0]['type_id']
+            videos, has_more = self._search_live_page(self._build_live_keyword(cid, {}), 1)
+            return {'list': videos}
+        except Exception:
+            return {'list': []}
 
     def categoryContent(self, cid, page, filter, ext):
         page = int(page or 1)
@@ -2341,7 +2268,6 @@ class Spider(Spider):
             'total': len(merged)
         }
 
-    # ---------- 画质名称辅助 ----------
     def _get_quality_label(self, height):
         if height >= 2160:
             return '4K'
@@ -2358,9 +2284,7 @@ class Spider(Spider):
         else:
             return f'{height}P'
 
-    # ---------- 解析 HLS 主播放列表（直播多画质） ----------
     def _parse_hls_master(self, master_url):
-        """返回 list of dict: {height, width, bandwidth, url}"""
         try:
             r = self.session.get(master_url, headers=self.header, timeout=10)
             r.raise_for_status()
@@ -2394,10 +2318,8 @@ class Spider(Spider):
             debug_log('parse hls master error', {'master_url': master_url, 'error': repr(e)})
             return []
 
-    # ---------- detailContent（方案A：按高度分 SDR/HDR） ----------
     def detailContent(self, did):
         video_id = did[0]
-        # 检测是否为直播
         try:
             live_data = self.yt_live.extract_live(video_id)
             is_live = live_data.get('is_live') or bool(live_data.get('hls_url'))
@@ -2431,13 +2353,10 @@ class Spider(Spider):
                 play_sources.append('直播')
                 play_urls.append(f'直播${video_id}@live')
         else:
-            # ---- 点播：方案A ----
             try:
                 data = self.yt_video.extract(video_id)
                 formats = data.get('formats', [])
-                # 只取视频流
                 video_streams = [f for f in formats if f.get('vcodec') != 'none' and f.get('acodec') == 'none']
-                # 按高度分组
                 height_groups = {}
                 for f in video_streams:
                     h = int(f.get('height', 0))
@@ -2445,10 +2364,8 @@ class Spider(Spider):
                         continue
                     height_groups.setdefault(h, []).append(f)
 
-                # 对每个高度，按码率排序取最佳，并区分 SDR/HDR
                 for h in sorted(height_groups.keys(), reverse=True):
                     items = height_groups[h]
-                    # 选 SDR 和 HDR 中码率最高的各一个
                     sdr_items = [x for x in items if not self.yt_video._is_hdr_video(x)]
                     hdr_items = [x for x in items if self.yt_video._is_hdr_video(x)]
                     sdr_item = max(sdr_items, key=lambda x: int(x.get('bitrate') or 0)) if sdr_items else None
@@ -2463,9 +2380,7 @@ class Spider(Spider):
                         name = f'{label_base} HDR'
                         play_sources.append(name)
                         play_urls.append(f'{name}${video_id}@{h}_hdr')
-                    # 若两者都无（理论上不会），忽略
 
-                # 如果没有生成任何线路，回退
                 if not play_sources:
                     raise Exception('No video streams found')
             except Exception as e:
@@ -2473,7 +2388,6 @@ class Spider(Spider):
                 play_sources.append('最高画质')
                 play_urls.append(f'最高画质${video_id}@best')
 
-        # 获取相关推荐
         related = []
         try:
             r = self.session.get(f'https://www.youtube.com/watch?v={video_id}', timeout=10)
@@ -2500,7 +2414,6 @@ class Spider(Spider):
         }
         return {'list': [vod]}
 
-    # ---------- playerContent ----------
     def playerContent(self, flag, pid, vipFlags):
         raw_pid = pid.split('$')[-1]
         if '@' in raw_pid:
@@ -2508,7 +2421,6 @@ class Spider(Spider):
         else:
             video_id, quality_or_type = raw_pid, 'best'
 
-        # 直播处理
         if quality_or_type == 'live':
             return self._play_live(video_id)
         elif quality_or_type.startswith('live_'):
@@ -2518,39 +2430,32 @@ class Spider(Spider):
             else:
                 return self._play_live(video_id)
         else:
-            # 点播：解析高度和类型
             if quality_or_type.endswith('_sdr') or quality_or_type.endswith('_hdr'):
                 parts = quality_or_type.rsplit('_', 1)
                 if len(parts) == 2 and parts[1] in ('sdr', 'hdr'):
                     height_str, hdr_flag = parts
                     if height_str.isdigit():
                         return self._play_video_by_height_and_type(video_id, int(height_str), hdr_flag)
-            # 兼容旧格式（纯高度或 best 等）
             if quality_or_type.isdigit():
-                return self._play_video_by_height_and_type(video_id, int(quality_or_type), 'sdr')  # 默认 SDR
+                return self._play_video_by_height_and_type(video_id, int(quality_or_type), 'sdr')
             else:
                 quality = quality_or_type if quality_or_type in ('best', '4k', '2k', '1080p') else 'best'
                 return self._play_video(video_id, quality)
 
-    # ---------- 按高度和 SDR/HDR 类型播放点播 ----------
     def _play_video_by_height_and_type(self, video_id, target_height, hdr_type):
         try:
             data = self.yt_video.extract(video_id)
             formats = data.get('formats', [])
             video_streams = [f for f in formats if f.get('vcodec') != 'none' and f.get('acodec') == 'none']
-            # 按高度筛选（>= target_height 中取最小，若无则取最大）
             candidates = [f for f in video_streams if int(f.get('height', 0)) >= target_height]
             if not candidates:
                 candidates = video_streams
-            # 再按 HDR 类型筛选
             is_hdr_wanted = (hdr_type == 'hdr')
             candidates = [f for f in candidates if self.yt_video._is_hdr_video(f) == is_hdr_wanted]
             if not candidates:
-                # 若无匹配，则取该类型中任意一个（或回退到无类型）
                 candidates = [f for f in video_streams if self.yt_video._is_hdr_video(f) == is_hdr_wanted]
             if not candidates:
-                candidates = video_streams  # 最终回退
-            # 选码率最高的
+                candidates = video_streams
             selected_video = max(candidates, key=lambda x: int(x.get('bitrate') or 0))
             audio = self.yt_video.choose_audio(formats)
             if audio:
@@ -2902,7 +2807,6 @@ class Spider(Spider):
             debug_log('_play_video error', repr(e))
             return {'parse': 1, 'url': f'https://www.youtube.com/embed/{video_id}?autoplay=1', 'header': json.dumps(self.header)}
 
-    # ------------------ HLS 代理（原 youtubelive） ------------------
     def _probe_hls(self, video_id, hls_url):
         try:
             response = self.session.get(hls_url, headers=self.header, timeout=10)
@@ -3024,7 +2928,6 @@ class Spider(Spider):
             return f'URI="{proxied}"'
         return re.sub(r'URI="([^"]+)"', replace_uri, line)
 
-    # 本地代理
     def localProxy(self, params):
         if params.get('do') != 'py':
             return None
@@ -3070,7 +2973,7 @@ class Spider(Spider):
         if range_header:
             headers['Range'] = range_header
         try:
-            r = self.session.get(target_url, headers=headers, stream=True, timeout=30)
+            r = self.session.get(target_url, headers=headers, stream=True, timeout=15)
             content_type = r.headers.get('content-type', 'video/mp4')
             resp_headers = {
                 'Content-Type': content_type,
@@ -3142,7 +3045,7 @@ class Spider(Spider):
         if range_header:
             headers['Range'] = range_header
         try:
-            r = self.session.get(target_url, headers=headers, stream=True, timeout=30)
+            r = self.session.get(target_url, headers=headers, stream=True, timeout=15)
             content_type = r.headers.get('content-type', 'application/octet-stream')
             resp_headers = {'Content-Type': content_type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache'}
             if r.headers.get('content-range'):
