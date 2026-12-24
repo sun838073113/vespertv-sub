@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-# by @嗷呜
 import sys
 sys.path.append('..')
 from base.spider import Spider
@@ -10,10 +8,10 @@ class Spider(Spider):
         pass
 
     def isVideoFormat(self, url):
-        pass
+        return any(fmt in str(url) for fmt in ['.m3u8', '.mp4', '.flv'])
 
     def manualVideoCheck(self):
-        pass
+        return True
 
     def destroy(self):
         pass
@@ -21,11 +19,12 @@ class Spider(Spider):
     host='http://item.xpgcom.com'
 
     headers = {
-      "User-Agent": "okhttp/3.12.11"
+      "User-Agent": "okhttp/3.12.11",
+      "Accept-Encoding": "gzip, deflate"
     }
 
     def homeContent(self, filter):
-        data = self.fetch(f"{self.host}/api.php/v2.vod/androidtypes",headers=self.headers,).json()
+        data = self.fetch(f"{self.host}/api.php/v2.vod/androidtypes",headers=self.headers, timeout=15).json()
         dy = {
             "classes": "类型",
             "areas": "地区",
@@ -34,7 +33,7 @@ class Spider(Spider):
         }
         filters = {}
         classes = []
-        for item in data['data']:
+        for item in (data.get('data') or []):
             has_non_empty_field = False
             item['soryby'] = ['updatetime', 'hits', 'score']
             demos = ['时间', '人气', '评分']
@@ -62,9 +61,9 @@ class Spider(Spider):
         return result
 
     def homeVideoContent(self):
-        rsp = self.fetch(f"{self.host}/api.php/v2.main/androidhome", headers=self.headers).json()
+        rsp = self.fetch(f"{self.host}/api.php/v2.main/androidhome", headers=self.headers, timeout=15).json()
         videos = []
-        for i in rsp['data']['list']:videos.extend(self.getlist(i['list']))
+        for i in ((rsp.get('data') or {}).get('list') or []):videos.extend(self.getlist(i.get('list') or []))
         return {'list':videos}
 
     def categoryContent(self, tid, pg, filter, extend):
@@ -77,9 +76,9 @@ class Spider(Spider):
             "class":extend.get('classes','')
         }
         params={i:v for i,v in params.items() if v}
-        rsp = self.fetch(f'{self.host}/api.php/v2.vod/androidfilter10086', headers=self.headers, params=params).json()
+        rsp = self.fetch(f'{self.host}/api.php/v2.vod/androidfilter10086', headers=self.headers, params=params, timeout=15).json()
         result = {}
-        result['list'] = self.getlist(rsp['data'])
+        result['list'] = self.getlist(rsp.get('data') or [])
         result['page'] = pg
         result['pagecount'] = 9999
         result['limit'] = 90
@@ -87,8 +86,8 @@ class Spider(Spider):
         return result
 
     def detailContent(self, ids):
-        rsp = self.fetch(f'{self.host}/api.php/v3.vod/androiddetail2?vod_id={ids[0]}', headers=self.headers).json()
-        v = rsp['data']
+        rsp = self.fetch(f'{self.host}/api.php/v3.vod/androiddetail2?vod_id={ids[0]}', headers=self.headers, timeout=15).json()
+        v = rsp.get('data') or {}
         vod = {
             'vod_year':v.get('year'),
             'vod_area':v.get('area'),
@@ -98,13 +97,14 @@ class Spider(Spider):
             'vod_director':v.get('director'),
             'vod_content':v.get('content'),
             'vod_play_from': '小苹果',
-            'vod_play_url': '#'.join([f"{i['key']}${i['url']}" for i in v['urls'] if i['key'] != "及时雨" and "及时雨" not in i['key']])
+            'vod_play_url': '#'.join([f"{i['key']}${i['url']}" for i in (v.get('urls') or []) if i['key'] != "及时雨" and "及时雨" not in i['key']])
         }
         return {'list':[vod]}
 
     def searchContent(self, key, quick, pg='1'):
-        rsp = self.fetch(f'{self.host}/api.php/v2.vod/androidsearch10086?page={pg}&wd={key}', headers=self.headers).json()
-        return {'list':self.getlist(rsp['data']),'page':pg}
+        pg = pg or '1'
+        rsp = self.fetch(f'{self.host}/api.php/v2.vod/androidsearch10086?page={pg}&wd={key}', headers=self.headers, timeout=15).json()
+        return {'list':self.getlist(rsp.get('data') or []),'page':pg}
 
     def playerContent(self, flag, id, vipFlags):
         header = {
@@ -113,7 +113,6 @@ class Spider(Spider):
             'version': 'XPGBOX com.phoenix.tv1.5.7',
             'hash': 'd78a',
             'screenx': '2345',
-            'user-agent': 'Lavf/58.12.100',
             'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/117.0.0.0 Safari/537.36',
             'token': 'ElEDlwCVgXcFHFhddiq2JKteHofExRBUrfNlmHrWetU3VVkxnzJAodl52N9EUFS+Dig2A/fBa/V9RuoOZRBjYvI+GW8kx3+xMlRecaZuECdb/3AdGkYpkjW3wCnpMQxf8vVeCz5zQLDr8l8bUChJiLLJLGsI+yiNskiJTZz9HiGBZhZuWh1mV1QgYah5CLTbSz8=',
             'timestamp': '1743060300',
@@ -123,17 +122,17 @@ class Spider(Spider):
         return {"parse": 0, "url": id, "header": header}
 
     def localProxy(self, param):
-        pass
+        return {}
 
     def getlist(self,data):
         videos = []
-        for vod in data:
+        for vod in (data or []):
             r=f"更新至{vod.get('updateInfo')}" if vod.get('updateInfo') else ''
             videos.append({
-                "vod_id": vod['id'],
-                "vod_name": vod['name'],
-                "vod_pic": vod['pic'],
-                "vod_remarks": r or vod['score']
+                "vod_id": str(vod.get('id', '')),
+                "vod_name": vod.get('name', ''),
+                "vod_pic": vod.get('pic', '') or '',
+                "vod_remarks": r or str(vod.get('score', '') or '')
             })
         return videos
 

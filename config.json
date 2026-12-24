@@ -5545,17 +5545,6 @@
    "playerType": 2
   },
   {
-   "key": "madoumianfeizaixianbofang",
-   "name": "影视｜madoumianfeizaixianbofang",
-   "type": 3,
-   "api": "./py/madoumianfeizaixianbofang.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
    "key": "madoushe",
    "name": "影视｜madoushe",
    "type": 3,
@@ -7360,17 +7349,6 @@
    "playerType": 2
   },
   {
-   "key": "丧尸片",
-   "name": "影视｜丧尸片",
-   "type": 3,
-   "api": "./py/%E4%B8%A7%E5%B0%B8%E7%89%87.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
    "key": "中国x站",
    "name": "影视｜中国x站",
    "type": 3,
@@ -8174,17 +8152,6 @@
    "playerType": 2
   },
   {
-   "key": "即看",
-   "name": "影视｜即看",
-   "type": 3,
-   "api": "./py/%E5%8D%B3%E7%9C%8B.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
    "key": "厂长影视",
    "name": "影视｜厂长影视",
    "type": 3,
@@ -8750,17 +8717,6 @@
    "name": "影视｜大马猴",
    "type": 3,
    "api": "./py/%E5%A4%A7%E9%A9%AC%E7%8C%B4.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
-   "key": "天天动漫",
-   "name": "影视｜天天动漫",
-   "type": 3,
-   "api": "./py/%E5%A4%A9%E5%A4%A9%E5%8A%A8%E6%BC%AB.py",
    "searchable": 1,
    "quickSearch": 1,
    "filterable": 1,

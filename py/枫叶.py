@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 import re, urllib.parse
 import json
 import time
@@ -8,19 +7,18 @@ from base.spider import Spider as BaseSpider
 
 
 class Spider(BaseSpider):
-    # 缓存变量，避免频繁请求发布页
     _cache_host = ""
     _cache_time = 0
-    CACHE_DURATION = 300  # 缓存5分钟
+    CACHE_DURATION = 300
 
     def init(self, extend=""):
         self.headers = {
             "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1",
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
             "Accept-Language": "zh-CN,zh;q=0.9",
+            "Accept-Encoding": "gzip, deflate",
         }
 
-        # 优先读取缓存，没有或过期则重新获取
         now = time.time()
         if self._cache_host and now - self._cache_time < self.CACHE_DURATION:
             self.host = self._cache_host
@@ -31,25 +29,22 @@ class Spider(BaseSpider):
             self._cache_time = now
 
     def get_online_host(self, publish_url):
-        """从发布页解析JS域名列表，返回第一个在线可用主站"""
+        
         try:
             resp = requests.get(publish_url, headers=self.headers, timeout=15)
             resp.raise_for_status()
             html = resp.text
 
-            # 正则提取JS中的domains数组
             pattern = r'const domains = (\[.*?\]);'
             match = re.search(pattern, html, re.S)
             if not match:
                 return "https://www.cd-zj.com"
 
             js_str = match.group(1)
-            # 修复JS对象格式为标准JSON
             js_str = re.sub(r'(\w+)\s*:', r'"\1":', js_str)
             js_str = re.sub(r'"+', '"', js_str)
             domains = json.loads(js_str)
 
-            # 逐个检测连通性，返回第一个可用
             for item in domains:
                 url = item["url"]
                 if self.check_url_online(url):
@@ -61,7 +56,7 @@ class Spider(BaseSpider):
             return "https://www.cd-zj.com"
 
     def check_url_online(self, url, timeout=3):
-        """检测网址是否可正常访问"""
+        
         try:
             r = requests.head(url, headers=self.headers, timeout=timeout, allow_redirects=True)
             return 200 <= r.status_code < 400
@@ -71,7 +66,7 @@ class Spider(BaseSpider):
     def getName(self):
         return '枫叶影院'
 
-    def homeContent(self, filter):
+    def homeContent(self, filter=False):
         return {"class": [
             {'type_id': "/label/qq", 'type_name': "腾讯VIP精选"},
             {'type_id': "/label/bli", 'type_name': "B站VIP精选"},
@@ -81,7 +76,7 @@ class Spider(BaseSpider):
             {"type_id": "4", "type_name": "动漫"},
             {"type_id": "3", "type_name": "综艺"},
             {"type_id": "5", "type_name": "热门短剧"},
-        ], "filters": self._build_filters()}
+        ], "filters": self._build_filters(), "list": self.homeVideoContent().get("list", [])}
 
     def _build_filters(self):
         area = [{"n": "全部", "v": ""}, {"n": "大陆", "v": "大陆"}, {"n": "香港", "v": "香港"},
@@ -193,8 +188,12 @@ class Spider(BaseSpider):
         html = self._fetch('/')
         return {"list": self._parse_video_list(html)}
 
-    def categoryContent(self, tid, pg, filter, extend):
-        # 构建筛选参数：参照歪比巴卜，直接取extend里的值，fallback到filter
+    def categoryContent(self, tid, pg=1, filter=False, extend=None):
+        tid = str(tid)
+        try:
+            pg = max(1, int(pg or 1))
+        except Exception:
+            pg = 1
         if tid.startswith('/label'):
             url = f'{tid}/page/{pg}.html'
             html = self._fetch(url)
@@ -219,7 +218,6 @@ class Spider(BaseSpider):
         lang = args.get('lang', '')
         letter = args.get('letter', '')
         sort = args.get('sort', '')
-        # 无筛选走正常分页
         if not area and not genre and not year and not lang and not letter and not sort:
             url = f'/cupfox-list/{route_tid}--------{pg}---.html'
             html = self._fetch(url)
@@ -236,7 +234,6 @@ class Spider(BaseSpider):
             if not items:
                 pagecount = 0
             return {"list": items, "page": page, "pagecount": pagecount, "limit": 36, "total": 9999}
-        # 有筛选：{tid}-{area}-{sort}-{genre}-{lang}-{letter}------{year}.html
         segs = [route_tid, area, sort, genre, lang, letter, '', '', year]
         url = '/cupfox-list/' + '-'.join(segs) + '.html'
         html = self._fetch(url)
@@ -292,14 +289,18 @@ class Spider(BaseSpider):
             pass
         return result
 
-    def searchContent(self, key, quick, pg="1"):
+    def searchContent(self, key, quick=False, pg="1"):
+        try:
+            pg = max(1, int(pg or 1))
+        except Exception:
+            pg = 1
         try:
             decoded = urllib.parse.unquote(key)
         except:
             decoded = key
         html = self._fetch(f'/cupfox-search/{urllib.parse.quote(decoded)}----------{pg}---.html')
         items = self._parse_search_list(html)
-        return {"list": items, "page": int(pg), "pagecount": 1, "limit": 36, "total": len(items)}
+        return {"list": items, "page": pg, "pagecount": 1, "limit": 36, "total": len(items)}
 
     def playerContent(self, flag, id, vipFlags):
         url = ''
@@ -315,7 +316,6 @@ class Spider(BaseSpider):
                     except Exception as e:
                         print(e)
                         pd = {}
-                    # print('pd:', pd)
                     play_url = pd.get('url')
                     play_id = pd.get('from')
 
@@ -340,7 +340,8 @@ class Spider(BaseSpider):
                             'referer': "https://www.ht10010.com/",
                             'Content-Type': 'application/x-www-form-urlencoded',
                         }
-                        response = requests.get(f"https://fgsrg.hzqingshan.com/player/?url={play_url}", headers=headers)
+                        headers['Accept-Encoding'] = 'gzip, deflate'
+                        response = requests.get(f"https://fgsrg.hzqingshan.com/player/?url={play_url}", headers=headers, timeout=15)
                         token = re.search(r'data-te="(.*?)"', response.text)
                         if token:
                             token = token.group(1)
@@ -348,13 +349,11 @@ class Spider(BaseSpider):
                                 'url': play_url,
                                 'token': token
                             }
-                            # print('payload', payload)
                             try:
                                 response = self.post(api_map[play_id], data=payload, headers=headers)
 
                                 response.raise_for_status()
                                 result = response.json()
-                                # print('result:', result)
                                 if result['code'] == 200 and 'url' in result:
                                     play_url = result['url']
                                     return {"parse": 0, "url": play_url, "header": {
@@ -378,7 +377,9 @@ class Spider(BaseSpider):
         try:
             if not url.startswith('http'):
                 url = self.host + url
-            rsp = self.fetch(url, headers=self.headers)
+            rsp = requests.get(url, headers=self.headers, timeout=15)
+            if not rsp.encoding or rsp.encoding.lower() in ('iso-8859-1', 'latin-1'):
+                rsp.encoding = 'utf-8'
             return rsp.text if rsp else ''
         except:
             return ''
@@ -400,7 +401,6 @@ class Spider(BaseSpider):
             if vod_id in seen: continue
             seen.add(vod_id)
             span = ','.join([span.text for span in a.select('span.public-prt')])
-            # print('span', span)
             vod_name = a.get('title', '') or (a.select_one('img') and a.select_one('img').get('alt', '')) or ''
             pic_el = a.select_one('img')
             vod_pic = self._fix_pic(pic_el.get('data-src', '')) if pic_el else ''
@@ -435,11 +435,3 @@ class Spider(BaseSpider):
         return videos
 
 
-if __name__ == '__main__':
-    sp = Spider()
-    sp.init()
-    # 20067-5-189
-    print(sp.categoryContent('/label/qq','1',True, {}))
-    # print(sp.playerContent('', '20067-6-189', []))
-    # print(sp.playerContent('', '20067-5-189', []))
-    pass

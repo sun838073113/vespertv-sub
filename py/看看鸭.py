@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-# Fixed for CatVod / FongMi Pyramid: inherit base.spider.Spider when available
 try:
     from base.spider import Spider as _BaseSpider
 except Exception:
@@ -122,6 +120,7 @@ class Spider(_BaseSpider):
             "Referer": self.site,
             "Accept-Language": "zh-CN,zh;q=0.9",
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Encoding": "gzip, deflate",
         }
         self.s = self.session = self.sess = _requests.Session() if _requests else None
         self._extend = {}
@@ -174,7 +173,7 @@ class Spider(_BaseSpider):
             return False
         for _ in range(3):
             try:
-                r = self.s.get(self.site + "/", headers=self.header, timeout=12)
+                r = self.s.get(self.site + "/", headers=self.header, timeout=15)
                 t = r.text
             except Exception:
                 time.sleep(2)
@@ -190,7 +189,7 @@ class Spider(_BaseSpider):
             try:
                 h = dict(self.header)
                 h["Content-Type"] = "application/x-www-form-urlencoded"
-                rr = self.s.post(self.site + "/robot.php", data=data, headers=h, timeout=12)
+                rr = self.s.post(self.site + "/robot.php", data=data, headers=h, timeout=15)
                 if rr.status_code == 200 and "ok" in rr.text:
                     self._challenged = True
                     return True
@@ -206,7 +205,7 @@ class Spider(_BaseSpider):
         text = ""
         if self.s is not None:
             try:
-                r = self.s.get(url, headers=h, timeout=12, allow_redirects=True)
+                r = self.s.get(url, headers=h, timeout=15, allow_redirects=True)
                 if r.status_code < 400:
                     text = r.text
             except Exception:
@@ -215,7 +214,7 @@ class Spider(_BaseSpider):
             try:
                 import urllib.request
                 req = urllib.request.Request(url, headers=h)
-                with urllib.request.urlopen(req, timeout=12) as resp:
+                with urllib.request.urlopen(req, timeout=15) as resp:
                     text = resp.read().decode("utf-8", "ignore")
             except Exception:
                 text = ""
@@ -534,7 +533,7 @@ class Spider(_BaseSpider):
                     h = dict(self.header)
                     h["Content-Type"] = "application/x-www-form-urlencoded"
                     h["Referer"] = referer
-                    r = self.s.post(self.site + "/kkyplayer/api.php", data={"vid": blob}, headers=h, timeout=12)
+                    r = self.s.post(self.site + "/kkyplayer/api.php", data={"vid": blob}, headers=h, timeout=15)
                     if r.status_code == 200:
                         d = r.json().get("data") or {}
                         u = _resolve_url(str(d.get("url") or ""))

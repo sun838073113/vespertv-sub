@@ -1,6 +1,3 @@
-# 本资源来源于互联网公开渠道，仅可用于个人学习爬虫技术。
-# 严禁将其用于任何商业用途，下载后请于 24 小时内删除，搜索结果均来自源站，本人不承担任何责任。
-# junyouyun
 
 import re
 import json
@@ -13,6 +10,7 @@ BASE = "https://anime.xifanacg.com"
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
     "Referer": BASE,
+    "Accept-Encoding": "gzip, deflate",
 }
 
 CLASS_OPTIONS = {
@@ -74,7 +72,7 @@ class Spider(Spider):
             })
         return vod_list
 
-    def homeContent(self, filter):
+    def homeContent(self, filter=False):
         classes = [
             {"type_name": "连载新番", "type_id": "1"},
             {"type_name": "完结旧番", "type_id": "2"},
@@ -101,7 +99,7 @@ class Spider(Spider):
                 })
             f_list.append({"key": "by", "name": "排序", "value": ORDER_OPTIONS})
             filters[tid] = f_list
-        return {"class": classes, "filters": filters}
+        return {"class": classes, "filters": filters, "list": self.homeVideoContent().get("list", [])}
 
     def homeVideoContent(self):
         try:
@@ -111,12 +109,12 @@ class Spider(Spider):
             data = self.categoryContent("1", "1", False, {})
             return {"list": data.get("list", [])}
 
-    def categoryContent(self, tid, pg, filter, extend):
-        """
-        分类列表：POST 请求 /index.php/ds_api/vod
-        传递完整表单参数（包含空字段 lang/version/state/letter/time/level/weekday）
-        """
-        # 2. 构建完整表单数据（必须包含所有字段，空值用空字符串）
+    def categoryContent(self, tid, pg=1, filter=False, extend=None):
+        extend = extend if isinstance(extend, dict) else {}
+        try:
+            pg = max(1, int(pg or 1))
+        except Exception:
+            pg = 1
         form_data = {
             'type': tid,
             'class': extend.get("class", ""),
@@ -137,7 +135,7 @@ class Spider(Spider):
             r = self.session.post(url, data=form_data, timeout=15)
             data = r.json()
         except Exception:
-            return {"list": [], "page": int(pg), "pagecount": 1, "limit": 40, "total": 0}
+            return {"list": [], "page": pg, "pagecount": 1, "limit": 40, "total": 0}
 
         vod_list = []
         for item in data.get("list", []):
@@ -154,7 +152,7 @@ class Spider(Spider):
             })
         return {
             "list": vod_list,
-            "page": int(data.get("page", pg)),
+            "page": int(data.get("page", pg) or pg),
             "pagecount": int(data.get("pagecount", 1)),
             "limit": int(data.get("limit", 40)),
             "total": int(data.get("total", 0)),
@@ -240,11 +238,14 @@ class Spider(Spider):
         }
         return {"list": [vod]}
 
-    def searchContent(self, key, quick, pg="1"):
-        # 优先使用 AJAX suggest 接口
+    def searchContent(self, key, quick=False, pg="1"):
+        try:
+            pg = max(1, int(pg or 1))
+        except Exception:
+            pg = 1
         try:
             url = f"{BASE}/index.php/ajax/suggest?mid=1&wd={quote(key)}"
-            r = self.session.get(url, timeout=10)
+            r = self.session.get(url, timeout=15)
             data = r.json()
             vod_list = []
             for item in data.get("list", []):
@@ -254,18 +255,17 @@ class Spider(Spider):
                     "vod_pic": item.get("pic", ""),
                 })
             if vod_list:
-                return {"list": vod_list, "page": int(pg)}
+                return {"list": vod_list, "page": pg}
         except Exception:
-            pass  # 接口失败则回退到页面解析
+            pass
 
-        # 回退：静态搜索页面
         try:
             search_url = f"{BASE}/search.html?wd={quote(key)}"
             html = self._get_decoded_html(search_url)
             vod_list = self._parse_vod_cards(html)
-            return {"list": vod_list, "page": int(pg)}
+            return {"list": vod_list, "page": pg}
         except Exception:
-            return {"list": [], "page": int(pg)}
+            return {"list": [], "page": pg}
 
     def playerContent(self, flag, video_id, vipFlags):
         try:

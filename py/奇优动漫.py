@@ -1,5 +1,3 @@
-# coding=utf-8
-#!/usr/bin/python
 import sys
 sys.path.append('..')
 from base.spider import Spider
@@ -14,8 +12,45 @@ class Spider(Spider):
     def getName(self):
         return "奇优影院"
     
-    def init(self, extend):
-        pass
+    def init(self, extend=""):
+        self._ccguard = ""
+
+    def _headers(self, extra=None):
+        headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36", "Accept-Encoding": "gzip, deflate", "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", "Accept-Language": "zh-CN,zh;q=0.9", "Referer": "http://qiyoudy5.com/"}
+        if getattr(self, "_ccguard", ""):
+            headers["Cookie"] = self._ccguard
+        if extra:
+            headers.update(extra)
+        return headers
+
+    def _guard(self, rsp):
+        try:
+            text = rsp.text or ""
+        except Exception:
+            text = ""
+        if "ccguard" not in text:
+            return False
+        match = re.search(r'document\.cookie\s*=\s*"([^"]+)"', text) or re.search(r"document\.cookie\s*=\s*'([^']+)'", text)
+        if not match:
+            return False
+        self._ccguard = match.group(1).split(";")[0].strip()
+        return bool(self._ccguard)
+
+    def _fetch(self, url, headers=None):
+        rsp = self.fetch(url, headers=self._headers(headers), timeout=15)
+        for _ in range(2):
+            if not self._guard(rsp):
+                break
+            rsp = self.fetch(url, headers=self._headers(headers), timeout=15)
+        return rsp
+
+    def _post(self, url, data=None, headers=None):
+        rsp = self.post(url, data=data, headers=self._headers(headers), timeout=15)
+        for _ in range(2):
+            if not self._guard(rsp):
+                break
+            rsp = self.post(url, data=data, headers=self._headers(headers), timeout=15)
+        return rsp
     
     def homeContent(self, filter):
         result = {}
@@ -41,13 +76,12 @@ class Spider(Spider):
     
     def homeVideoContent(self):
         try:
-            rsp = self.fetch("http://qiyoudy5.com/")
+            rsp = self._fetch("http://qiyoudy5.com/")
             root = self.parse_html(rsp.content)
             if not root:
                 return {'list': []}
             
             videos = []
-            # 轮播图
             for a in root.xpath("//div[contains(@class,'carousel')]//a[contains(@class,'stui-vodlist__thumb')]"):
                 try:
                     name = a.xpath(".//span[@class='pic-text text-center']/text()")[0].strip() if a.xpath(".//span[@class='pic-text text-center']/text()") else a.xpath("./@title")[0] if a.xpath("./@title") else "未知"
@@ -58,7 +92,6 @@ class Spider(Spider):
                 except:
                     continue
             
-            # 视频列表
             for a in root.xpath("//ul[contains(@class,'stui-vodlist')]//a[contains(@class,'stui-vodlist__thumb')]"):
                 try:
                     name = a.xpath("./@title")[0] if a.xpath("./@title") else "未知"
@@ -78,7 +111,7 @@ class Spider(Spider):
         try:
             order = extend.get('by', 'time') if extend else 'time'
             url = f'http://qiyoudy5.com/list/{tid}_{pg}.html?order={order}'
-            rsp = self.fetch(url)
+            rsp = self._fetch(url)
             root = self.parse_html(rsp.content)
             
             if not root:
@@ -118,13 +151,12 @@ class Spider(Spider):
         try:
             tid = array[0]
             url = f'http://qiyoudy5.com{tid}'
-            rsp = self.fetch(url)
+            rsp = self._fetch(url)
             root = self.parse_html(rsp.content)
             
             if not root:
                 return {'list': []}
             
-            # 基本信息
             detail_node = root.xpath("//div[contains(@class,'stui-content__detail')]") or root.xpath("//div[@class='stui-player__detail']")
             pic = title = area = director = actor = year = desc = ""
             
@@ -143,7 +175,6 @@ class Spider(Spider):
                 year = re.search(r"年份：(\d{4})", year_info).group(1) if year_info and re.search(r"年份：(\d{4})", year_info) else ""
                 desc = self.get_first(root.xpath("//meta[@property='og:description']/@content"))
             
-            # 播放列表
             playFrom, playUrl = [], []
             for tab in root.xpath("//ul[contains(@class,'nav-tabs')]/li"):
                 tab_name = self.get_first(tab.xpath(".//a/text()"))
@@ -184,20 +215,18 @@ class Spider(Spider):
     def searchContent(self, key, quick, page='1'):
         try:
             url = "http://qiyoudy5.com/search.php"
-            # 修复：使用正确的参数名和变量
             post_data = {
-                'searchword': key,  # 改为变量key，而不是字符串'key'
+                'searchword': key,
             }
             
             headers = {
                 "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", "Accept-Encoding": "gzip, deflate",
                 "Referer": "http://qiyoudy5.com/",
                 "Origin": "http://qiyoudy5.com"
             }
             
-            # 修复：只发送一次POST请求，删除重复的请求
-            rsp = self.post(url, data=post_data, headers=headers)
+            rsp = self._post(url, data=post_data, headers=headers)
             
             root = self.parse_html(rsp.content)
             
@@ -206,7 +235,6 @@ class Spider(Spider):
             
             videos = []
             
-            # 多种选择器尝试获取搜索结果
             selectors = [
                 "//ul[contains(@class,'stui-vodlist__media')]//li",
                 "//ul[contains(@class,'stui-vodlist')]//li",
@@ -221,12 +249,12 @@ class Spider(Spider):
             
             for item in result_items:
                 try:
-                    if item.tag == 'a':  # 直接是a标签
+                    if item.tag == 'a':
                         href = self.get_first(item.xpath("./@href"))
                         title = self.get_first(item.xpath("./@title"))
                         pic = self.get_first(item.xpath("./@data-original"))
                         remark = self.get_first(item.xpath(".//span[contains(@class,'pic-text')]/text()"))
-                    else:  # li标签
+                    else:
                         link = item.xpath(".//a[contains(@class,'stui-vodlist__thumb')]") or item.xpath(".//a")
                         if not link:
                             continue
@@ -252,7 +280,6 @@ class Spider(Spider):
                 except Exception as e:
                     continue
             
-            # 备用解析方案
             if not videos:
                 for a in root.xpath("//a[contains(@href,'/vod/')]"):
                     try:
@@ -271,7 +298,6 @@ class Spider(Spider):
                     except:
                         continue
             
-            # 去重
             seen = set()
             unique_videos = []
             for video in videos:
@@ -288,16 +314,14 @@ class Spider(Spider):
     def playerContent(self, flag, id, vipFlags):
         try:
             url = f"http://qiyoudy5.com{id}"
-            rsp = self.fetch(url)
+            rsp = self._fetch(url)
             _, html_content = self.parse_html(rsp.content, return_content=True)
             
             headers = {
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", "Accept-Encoding": "gzip, deflate",
                 "Referer": url,
             }
             
-            # 多种方式查找播放地址
-            # 1. API链接
             for pattern in [r"http://api\.yongfan99\.com:81/content\.php\?[^'\"]+", r"content\.php\?vid=[^&]+&type=[^'\"]+"]:
                 match = re.search(pattern, html_content)
                 if match:
@@ -305,41 +329,37 @@ class Spider(Spider):
                     if not api_url.startswith('http'):
                         api_url = "http://api.yongfan99.com:81/" + api_url
                     try:
-                        api_rsp = self.fetch(api_url, headers=headers)
+                        api_rsp = self._fetch(api_url, headers=headers)
                         m3u8_match = re.search(r'http[s]?://[^\s"\']+\.m3u8[^\s"\']*', api_rsp.text)
                         if m3u8_match:
                             return {"parse": 0, "playUrl": "", "url": m3u8_match.group(0), "header": headers}
                     except:
                         pass
             
-            # 2. iframe中的播放器
             for pattern in [r'<iframe[^>]*src=[\'"]([^\'"]+)[\'"][^>]*>', r'src\s*=\s*[\'"]((?:http[^\'"]*)?/play/[^\'"]*)[\'"]']:
                 for iframe_src in re.findall(pattern, html_content):
                     if not iframe_src.startswith('http'):
                         iframe_src = urljoin(url, iframe_src)
                     try:
-                        iframe_rsp = self.fetch(iframe_src, headers=headers)
+                        iframe_rsp = self._fetch(iframe_src, headers=headers)
                         m3u8_match = re.search(r'http[s]?://[^\s"\']+\.m3u8[^\s"\']*', iframe_rsp.text)
                         if m3u8_match:
                             return {"parse": 0, "playUrl": "", "url": m3u8_match.group(0), "header": headers}
                     except:
                         continue
             
-            # 3. 直接搜索m3u8链接
             m3u8_match = re.search(r'http[s]?://[^\s"\']+\.m3u8[^\s"\']*', html_content)
             if m3u8_match:
                 return {"parse": 0, "playUrl": "", "url": m3u8_match.group(0), "header": headers}
             
-            # 4. 返回原始URL进行外部解析
             return {"parse": 1, "playUrl": "", "url": url, "header": headers}
             
         except:
             return {"parse": 1, "playUrl": "", "url": f"http://qiyoudy5.com{id}", "header": {
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", "Accept-Encoding": "gzip, deflate",
                 "Referer": "http://qiyoudy5.com/",
             }}
 
-    # 辅助函数
     def parse_html(self, content, return_content=False):
         encodings = ['utf-8', 'gbk', 'gb2312', 'iso-8859-1']
         html_content = None

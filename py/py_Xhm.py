@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-# by @嗷呜
 import json
 import sys
 from base64 import b64decode, b64encode
@@ -36,6 +34,7 @@ class Spider(Spider):
         'sec-ch-ua': '"Not(A:Brand";v="99", "Google Chrome";v="133", "Chromium";v="133"',
         'sec-ch-ua-full-version-list': '"Not(A:Brand";v="99.0.0.0", "Google Chrome";v="133.0.6943.98", "Chromium";v="133.0.6943.98"',
         'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
+        'Accept-Encoding': 'gzip, deflate',
     }
 
     def homeContent(self, filter):
@@ -59,13 +58,18 @@ class Spider(Spider):
             if k !='4K':filters[cateManual[k]]=[{'key':'type','name':'类型','value':[{'n':'4K','v':'/4k'}]}]
         result['class'] = classes
         result['filters'] = filters
+        try:
+            result['list'] = self.homeVideoContent().get('list', [])
+        except Exception:
+            result['list'] = []
         return result
 
     def homeVideoContent(self):
         data = self.getpq()
         return {'list': self.getlist(data(".thumb-list--sidebar .thumb-list__item"))}
 
-    def categoryContent(self, tid, pg, filter, extend):
+    def categoryContent(self, tid, pg=1, filter=False, extend=None):
+        extend = extend or {}
         vdata = []
         result = {}
         result['page'] = pg
@@ -144,7 +148,9 @@ class Spider(Spider):
         if href:
             pdtitle = '[a=cr:' + json.dumps({'id': 'two_click_' + href, 'name': title}) + '/]' + title + '[/a]'
         vod = {
+            'vod_id': ids[0],
             'vod_name': vn,
+            'vod_pic': data('meta[property="og:image"]').attr('content') or '',
             'vod_director': pdtitle,
             'vod_remarks': data('.rb-new__info').text(),
             'vod_play_from': 'Xhamster',
@@ -176,7 +182,7 @@ class Spider(Spider):
             return response.headers['Location']
         except Exception as e:
             print(f"获取主页失败: {str(e)}")
-            return "https://zn.xhamster.com"
+            return "https://xhamster.com"
 
     def e64(self, text):
         try:
@@ -199,6 +205,8 @@ class Spider(Spider):
     def getlist(self, data):
         vlist = []
         for i in data.items():
+            if not i('.role-pop').attr('href') or not i('.video-thumb-info a').text():
+                continue
             vlist.append({
                 'vod_id': i('.role-pop').attr('href'),
                 'vod_name': i('.video-thumb-info a').text(),
@@ -211,7 +219,7 @@ class Spider(Spider):
 
     def getpq(self, path=''):
         h = '' if path.startswith('http') else self.host
-        response = self.session.get(f'{h}{path}')
+        response = self.session.get(f'{h}{path}', timeout=15)
         return pq(response.content)
 
 

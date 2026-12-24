@@ -1,10 +1,10 @@
-# -*- coding: utf-8 -*-
 import re
 import sys
 import json
 import time
 import random
 import string
+import requests
 
 sys.path.append('..')
 from base.spider import Spider
@@ -15,6 +15,9 @@ class Spider(Spider):
     def init(self, extend=""):
         self.extend = extend
         self.cookie_cache = ""
+        self._home_list = None
+        self._cat_cache = {}
+        self.session = requests.Session()
 
     def getName(self):
         return "抖音直播"
@@ -38,6 +41,7 @@ class Spider(Spider):
         "User-Agent": ua,
         "Accept": "application/json, text/plain, */*",
         "Accept-Language": "zh-CN,zh;q=0.9",
+        "Accept-Encoding": "gzip, deflate",
     }
 
     classes_config = [
@@ -53,7 +57,6 @@ class Spider(Spider):
         {"type_id": "104$4", "type_name": "二次元"},
     ]
 
-    # ==================== 工具函数 ====================
     def _generate_device_id(self):
         timestamp = self._base36_encode(int(time.time() * 1000))
         random_part = ''.join(random.choices(string.ascii_lowercase + string.digits, k=13))
@@ -74,7 +77,7 @@ class Spider(Spider):
         if self.cookie_cache:
             return self.cookie_cache
         try:
-            resp = self.fetch(self.host, headers=self.headers, verify=False)
+            resp = self.session.get(self.host, headers=self.headers, timeout=15)
             cookies = resp.headers.get('set-cookie', '')
             if cookies:
                 match = re.search(r'ttwid=([^;]+)', cookies)
@@ -214,20 +217,29 @@ class Spider(Spider):
             results.append(norm)
         return results
 
-    # ==================== 框架标准方法 ====================
-    def homeContent(self, filter):
-        classes = self.classes_config
-        return {
-            "class": classes,
-            "list": []
-        }
+    def _home_items(self):
+        if self._home_list is None:
+            try:
+                self._home_list = self.categoryContent(self.classes_config[0]["type_id"], 1, False, {}).get("list", [])
+            except Exception:
+                self._home_list = []
+        return self._home_list
+
+    def homeContent(self, filter=False):
+        return {"class": self.classes_config, "list": self._home_items()}
 
     def homeVideoContent(self):
-        return {}
+        return {"list": self._home_items()}
 
-    def categoryContent(self, tid, pg, filter, extend):
+    def categoryContent(self, tid, pg=1, filter=False, extend=None):
         category_id = str(tid)
-        page = int(pg or 1)
+        try:
+            page = max(1, int(pg or 1))
+        except Exception:
+            page = 1
+        cached = self._cat_cache.get((category_id, page))
+        if cached:
+            return {"list": cached, "page": page, "pagecount": 9999, "limit": 15, "total": 999999}
         offset = 15 * (page - 1)
         parts = category_id.split('$')
         if len(parts) < 2:
@@ -256,32 +268,44 @@ class Spider(Spider):
 
         headers = self._get_headers()
         urls = [
-            "https://live.douyin.com/webcast/web/partition/detail/room/v2/",
             "https://webcast.amemv.com/webcast/web/partition/detail/room/v2/",
+            "https://live.douyin.com/webcast/web/partition/detail/room/v2/",
         ]
         list_ = []
         for url in urls:
             try:
-                resp = self.fetch(url, headers=headers, params=params, verify=False)
+                resp = self.session.get(url, headers=headers, params=params, timeout=15)
                 data = resp.json()
                 if data.get('status_code') != 0:
                     continue
                 if not data.get('data', {}).get('data'):
-                    break
+                    continue
                 items = data['data']['data']
                 for it in items:
-                    web_rid = it.get('web_rid') or self._generate_device_id()
-                    room = it['room']
-                    list_.append({
-                        "vod_id": f"{web_rid}@@{room['id_str']}",
-                        "vod_name": room['title'],
-                        "vod_pic": room['cover']['url_list'][0],
-                        "vod_remarks": f"{room['owner']['nickname']} (🔥{room['stats']['user_count_str']})"
-                    })
-                break
+                    try:
+                        room = it.get('room') or {}
+                        room_id = room.get('id_str') or room.get('id')
+                        if not room_id:
+                            continue
+                        web_rid = it.get('web_rid') or (room.get('owner') or {}).get('web_rid') or self._generate_device_id()
+                        cover = ((room.get('cover') or {}).get('url_list') or [''])[0]
+                        owner = (room.get('owner') or {}).get('nickname') or ''
+                        online = (room.get('stats') or {}).get('user_count_str') or ''
+                        list_.append({
+                            "vod_id": f"{web_rid}@@{room_id}",
+                            "vod_name": room.get('title') or owner or '抖音直播',
+                            "vod_pic": cover,
+                            "vod_remarks": (owner + (' (🔥' + str(online) + ')' if online else '')).strip()
+                        })
+                    except Exception:
+                        continue
+                if list_:
+                    break
             except Exception:
                 continue
 
+        if list_:
+            self._cat_cache[(category_id, page)] = list_
         return {
             "list": list_,
             "page": page,
@@ -290,16 +314,18 @@ class Spider(Spider):
             "total": 999999
         }
 
-    def searchContent(self, key, quick, pg="1"):
-        kw = key.strip()
+    def searchContent(self, key, quick=False, pg="1"):
+        kw = str(key or "").strip()
+        try:
+            page = max(1, int(pg or 1))
+        except Exception:
+            page = 1
         if not kw:
-            return {"list": [], "page": 1}
-        page = 1
-        offset = 0
-
+            return {"list": [], "page": page}
+        offset = 20 * (page - 1)
         headers = self._get_headers()
+        headers["Referer"] = "https://www.douyin.com/"
 
-        # 策略1 专用直播搜索
         try:
             params1 = {
                 "device_platform": "webapp",
@@ -315,16 +341,14 @@ class Spider(Spider):
                 "count": "20",
                 "os_version": "10"
             }
-            r = self.fetch("https://www.douyin.com/aweme/v1/web/live/search/",
-                           params=params1, headers=headers, verify=False)
+            r = self.session.get("https://www.douyin.com/aweme/v1/web/live/search/", params=params1, headers=headers, timeout=15)
             data = r.json()
             list_ = self._extract_search_videos(data.get('data'))
             if list_:
-                return {"list": list_, "page": 1}
+                return {"list": list_, "page": page}
         except Exception:
             pass
 
-        # 策略2 通用搜索
         try:
             params2 = {
                 "device_platform": "webapp",
@@ -336,23 +360,21 @@ class Spider(Spider):
                 "count": "20",
                 "os_version": "10"
             }
-            r = self.fetch("https://www.douyin.com/aweme/v1/web/general/search/stream/",
-                           params=params2, headers=headers, verify=False)
+            r = self.session.get("https://www.douyin.com/aweme/v1/web/general/search/stream/", params=params2, headers=headers, timeout=15)
             data = r.json()
             list_ = self._extract_search_videos(data.get('data'))
             if list_:
-                return {"list": list_, "page": 1}
+                return {"list": list_, "page": page}
         except Exception:
             pass
 
-        # 降级分区搜索
         try:
             part_url = f"https://live.douyin.com/webcast/web/partition/search/?keyword={kw}&aid=6383"
-            r = self.fetch(part_url, headers=self._get_headers(), verify=False)
+            r = self.session.get(part_url, headers=self._get_headers(), timeout=15)
             data = r.json()
             partitions = data.get('data', {}).get('SearchResult', [])
             if not partitions:
-                return {"list": [], "page": 1}
+                raise ValueError("empty partitions")
 
             merged = []
             seen = set()
@@ -373,11 +395,32 @@ class Spider(Spider):
                         break
                 if len(merged) >= 20:
                     break
-            return {"list": merged, "page": 1}
+            merged = [it for it in merged if kw in str(it.get('vod_name', '')) or (len(kw) >= 2 and kw in str(it.get('vod_remarks', '')))]
+            if not merged:
+                raise ValueError("partition results not relevant")
+            return {"list": merged, "page": page}
         except Exception:
             pass
-
-        return {"list": [], "page": 1}
+        try:
+            tokens = [kw] + [kw[i:i + 2] for i in range(len(kw) - 1)]
+            matched = []
+            seen = set()
+            for cls in self.classes_config:
+                ret = self.categoryContent(cls["type_id"], page, False, {})
+                for item in ret.get("list", []):
+                    name_text = str(item.get("vod_name", ""))
+                    text = name_text + " " + str(item.get("vod_remarks", ""))
+                    hit = any(tok and tok in name_text for tok in tokens) or (len(kw) >= 2 and kw in text)
+                    if hit and item["vod_id"] not in seen:
+                        seen.add(item["vod_id"])
+                        matched.append(item)
+                if len(matched) >= 20:
+                    break
+            if matched:
+                return {"list": matched[:20], "page": page}
+        except Exception:
+            pass
+        return {"list": [], "page": page}
 
     def detailContent(self, ids):
         if not ids:
@@ -406,7 +449,7 @@ class Spider(Spider):
         }
         headers = self._get_headers()
         try:
-            r = self.fetch(url, params=params, headers=headers, verify=False)
+            r = self.session.get(url, params=params, headers=headers, timeout=15)
             data = r.json()
             if not data.get('data', {}).get('data'):
                 return {"list": []}
@@ -446,10 +489,10 @@ class Spider(Spider):
 
             vod = {
                 "vod_id": raw_id,
-                "vod_name": info['title'],
-                "vod_pic": info['cover']['url_list'][0],
-                "vod_actor": info['owner']['nickname'],
-                "vod_content": "拾光请你看:"+info['title'],
+                "vod_name": info.get('title') or '抖音直播',
+                "vod_pic": ((info.get('cover') or {}).get('url_list') or [''])[0],
+                "vod_actor": (info.get('owner') or {}).get('nickname') or '',
+                "vod_content": info.get('title') or '', 
                 "vod_play_from": vod_play_from,
                 "vod_play_url": vod_play_url
             }
