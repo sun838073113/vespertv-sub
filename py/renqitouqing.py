@@ -1,4 +1,3 @@
-# coding=utf-8
 import sys
 import json
 import re
@@ -16,7 +15,6 @@ except ImportError:
                 res.encoding = 'utf-8'
                 return res
             except Exception as e:
-                print(f"fetch error: {e}")
                 return None
 
 
@@ -31,11 +29,12 @@ class Spider(BaseSpider):
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
             'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
             'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
-            'Connection': 'keep-alive'
+            'Connection': 'keep-alive',
+            'Accept-Encoding': 'gzip, deflate'
         })
 
     def homeVideoContent(self):
-        return {"list": []}
+        return {"list": self.categoryContent("1", 1, False, {}).get("list", [])}
 
     def localProxy(self, params):
         try:
@@ -52,23 +51,18 @@ class Spider(BaseSpider):
                 referer = referer[0]
             url = unquote(url)
             referer = unquote(referer)
-            print(f"[本地代理] 请求 m3u8: {url}")
-            print(f"[本地代理] Referer: {referer}")
             text = self._get_m3u8_content(url, referer)
             if not text:
-                # 把错误信息返回给壳，方便在日志里查看
                 return [502, "text/plain", f"m3u8 download failed\nurl: {url}\nreferer: {referer}"]
             cleaned = self._clean_m3u8(text, url, referer)
-            print(f"[本地代理] 清洗完成，返回长度: {len(cleaned)}")
             return [200, "application/vnd.apple.mpegurl", cleaned]
         except Exception as e:
             import traceback
             err = traceback.format_exc()
-            print(f"[本地代理异常] {e}\n{err}")
             return [500, "text/plain", f"proxy error: {e}"]
 
-    def isVideoFormat(self, url):
-        return False
+    def isVideoFormat(self, url=''):
+        return bool(url) and any(x in url.lower() for x in ('.m3u8', '.mp4', '.flv', '.mkv'))
 
     def manualVideoCheck(self):
         return False
@@ -83,10 +77,9 @@ class Spider(BaseSpider):
                 res.encoding = res.apparent_encoding or 'utf-8'
             return res
         except Exception as e:
-            print(f"[请求失败] {url} -> {e}")
             return None
 
-    def homeContent(self, filter):
+    def homeContent(self, filter=False):
         classes = [
             {"type_name": "精品推荐", "type_id": "1"},
             {"type_name": "主播秀色", "type_id": "2"},
@@ -120,11 +113,11 @@ class Spider(BaseSpider):
             {"type_name": "变性伪娘", "type_id": "31"},
             {"type_name": "VR视角", "type_id": "32"},
         ]
-        return {'class': classes, 'filters': {}}
+        return {'class': classes, 'filters': {}, 'list': self.homeVideoContent().get('list', [])}
 
-    def categoryContent(self, tid, pg, filter, extend):
+    def categoryContent(self, tid='1', pg=1, filter=False, extend=None):
         pg = int(pg)
-        result = {"list": [], "page": pg, "pagecount": 999, "limit": 20, "total": 9999}
+        result = {"list": [], "page": pg, "pagecount": pg, "limit": 20, "total": 0}
 
         url = f"{self.host}/?m=video_list*{tid}*{pg}"
         res = self.fetch(url, headers={'Referer': self.host})
@@ -164,11 +157,11 @@ class Spider(BaseSpider):
             })
 
         result['list'] = vod_list
-        if not vod_list:
-            result['pagecount'] = pg
+        result['total'] = len(vod_list)
+        result['pagecount'] = pg + 1 if len(vod_list) >= 20 else pg
         return result
 
-    def detailContent(self, ids):
+    def detailContent(self, ids=None):
         vid_info = ids[0]
         if '|' in vid_info:
             vid, vtype = vid_info.split('|', 1)
@@ -183,10 +176,10 @@ class Spider(BaseSpider):
 
         html = res.text
         title_m = re.search(r'<title>(.*?)</title>', html, re.I)
-        raw_title = title_m.group(1).split('|')[0].strip() if title_m else "未知标题"
+        raw_title = title_m.group(1).split('|')[0].strip() if title_m else ""
 
         desc_m = re.search(r'<meta name="description" content="([^"]*)"', html, re.I)
-        vod_content = desc_m.group(1) if desc_m else "资源来自于网络"
+        vod_content = desc_m.group(1) if desc_m else ""
 
         play_id = f"{vid}|{vtype}"
         vod = {
@@ -199,7 +192,7 @@ class Spider(BaseSpider):
         }
         return {"list": [vod]}
 
-    def searchContent(self, key, quick, pg=1):
+    def searchContent(self, key='', quick=False, pg=1):
         url = f"{self.host}/index.php/vod/search.html?wd={quote(key)}&page={pg}"
         res = self.fetch(url, headers={'Referer': self.host})
         if not res:
@@ -252,7 +245,7 @@ class Spider(BaseSpider):
         url = url.rstrip('&?')
         return url
 
-    def playerContent(self, flag, id, vipFlags=None):
+    def playerContent(self, flag='', id='', vipFlags=None):
         if '|' in id:
             vid, vtype = id.split('|', 1)
         else:
@@ -260,10 +253,8 @@ class Spider(BaseSpider):
             vtype = '1'
 
         play_url = f"{self.host}/?m=video_conter*{vid}*{vtype}"
-        print(f"[playerContent] 播放页: {play_url}")
         res = self.fetch(play_url, headers={'Referer': self.host}, timeout=8)
         if not res:
-            print("[playerContent] 播放页请求失败")
             return {"parse": 1, "url": play_url}
 
         html = res.text
@@ -272,32 +263,29 @@ class Spider(BaseSpider):
         direct_m3u8 = re.search(r'(https?://[^\s"\'<>]+\.m3u8(?:\?[^"\s\'<>&]*(?:&[^"\s\'<>&=]*=[^"\s\'<>&]*)*)?)', html, re.I)
         if direct_m3u8:
             m3u8_url = self._sanitize_m3u8_url(direct_m3u8.group(1))
-            print(f"[playerContent] 直接匹配 m3u8: {m3u8_url}")
 
         if not m3u8_url:
             config = self._extract_player_config(html)
             if config:
                 m3u8_url = self._sanitize_m3u8_url(config.get('url', ''))
-                print(f"[playerContent] player_aaaa m3u8: {m3u8_url}")
 
         if not m3u8_url:
             match = re.search(r'var\s+player_aaaa\s*=\s*(\{.*?\})\s*(?:;|</script>)', html, re.DOTALL | re.I)
             if match:
                 try:
                     m3u8_url = self._sanitize_m3u8_url(json.loads(match.group(1)).get('url', ''))
-                    print(f"[playerContent] player_aaaa 兜底 m3u8: {m3u8_url}")
                 except Exception as e:
-                    print(f"[播放配置JSON兜底失败] {e}")
+                    pass
 
         if not m3u8_url:
             m3u8_url = self._sanitize_m3u8_url(self._js_decode(html))
             if m3u8_url:
-                print(f"[playerContent] JS解码 m3u8: {m3u8_url}")
+                pass
 
         if not m3u8_url:
             m3u8_url = self._sanitize_m3u8_url(self._sniff_xhr(html, play_url))
             if m3u8_url:
-                print(f"[playerContent] XHR嗅探 m3u8: {m3u8_url}")
+                pass
 
         if not m3u8_url:
             iframe_m = re.search(r'<iframe[^>]+src=["\']([^"\']+)["\']', html, re.I)
@@ -307,7 +295,6 @@ class Spider(BaseSpider):
                     iframe_url = 'https:' + iframe_url
                 elif not iframe_url.startswith('http'):
                     iframe_url = urljoin(self.host, iframe_url)
-                print(f"[iframe] 发现嵌套播放器: {iframe_url}")
                 iframe_res = self.fetch(iframe_url, headers={'Referer': play_url}, timeout=8)
                 if iframe_res:
                     iframe_html = iframe_res.text
@@ -321,10 +308,9 @@ class Spider(BaseSpider):
                     if not m3u8_url:
                         m3u8_url = self._sanitize_m3u8_url(self._js_decode(iframe_html))
                     if m3u8_url:
-                        print(f"[iframe] 提取 m3u8: {m3u8_url}")
+                        pass
 
         if not m3u8_url:
-            print(f"[解析失败] 未找到 m3u8，返回壳解析: {play_url}")
             return {"parse": 1, "url": play_url}
 
         m3u8_url = self._sanitize_m3u8_url(m3u8_url)
@@ -333,24 +319,21 @@ class Spider(BaseSpider):
         elif not m3u8_url.startswith('http'):
             m3u8_url = urljoin(self.host, m3u8_url)
 
-        print(f"[解析成功] 最终 m3u8: {m3u8_url}")
-
         media_header = {
             "User-Agent": self.session.headers['User-Agent'],
             "Referer": play_url,
-            "Origin": self.host
+            "Origin": self.host,
+            "Accept-Encoding": "gzip, deflate"
         }
 
         proxy_url = self._proxy_m3u8_url(m3u8_url, play_url)
-        print(f"[解析成功] 代理URL: {proxy_url}")
         return {
             "parse": 0,
             "playUrl": "",
             "url": proxy_url,
-            "header": json.dumps(media_header, ensure_ascii=False)
+            "header": media_header
         }
 
-    # ==================== 工具方法 ====================
 
     def _extract_player_config(self, html):
         try:
@@ -380,7 +363,7 @@ class Spider(BaseSpider):
                     if depth == 0:
                         return json.loads(html[start:i + 1])
         except Exception as e:
-            print(f"[播放配置解析异常] {e}")
+            pass
         return {}
 
     def _js_decode(self, js_str):
@@ -527,7 +510,7 @@ class Spider(BaseSpider):
             if hasattr(self, 'getProxyUrl'):
                 return self.getProxyUrl() + '&type=m3u8&url=' + quote(url, safe='') + '&referer=' + quote(referer or self.host, safe='')
         except Exception as e:
-            print(f"[代理地址生成异常] {e}")
+            pass
         return url
 
     def _main_path_marker(self, m3u8_url):
@@ -649,7 +632,6 @@ class Spider(BaseSpider):
                     new_lines.append(line)
         elif '#EXT-X-ENDLIST' in text:
             new_lines.append('#EXT-X-ENDLIST')
-        print(f"[m3u8清洗] 原片段:{len(segments)} 删除广告:{removed} 保留:{len(cleaned)}")
         return '\n'.join(new_lines) + '\n'
 
     def _get_m3u8_content(self, url, referer):
@@ -662,27 +644,17 @@ class Spider(BaseSpider):
                 'Referer': referer,
                 'Origin': self.host,
                 'Connection': 'keep-alive',
+            'Accept-Encoding': 'gzip, deflate',
                 'sec-fetch-dest': 'empty',
                 'sec-fetch-mode': 'cors',
                 'sec-fetch-site': 'cross-site',
             }
-            print(f"[下载m3u8] URL: {url}")
-            print(f"[下载m3u8] Headers: {json.dumps(headers, ensure_ascii=False)}")
             resp = requests.get(url, headers=headers, timeout=10, allow_redirects=True)
-            print(f"[下载m3u8] 状态码: {resp.status_code}")
-            print(f"[下载m3u8] Content-Type: {resp.headers.get('Content-Type', 'unknown')}")
-            print(f"[下载m3u8] 内容长度: {len(resp.content)}")
             if resp.status_code == 200:
-                # 强制 UTF-8，但二进制内容（如已加密的 m3u8）也能正常处理
                 text = resp.text
-                print(f"[下载m3u8] 内容前200字: {text[:200]}")
                 return text
             else:
-                print(f"[下载m3u8] 非200响应，返回内容: {resp.text[:300]}")
-                # 把错误内容也返回，方便调试
                 return None
         except Exception as e:
             import traceback
-            print(f"[下载m3u8] 异常: {e}")
-            print(traceback.format_exc())
             return None

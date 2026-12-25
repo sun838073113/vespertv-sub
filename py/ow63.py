@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 import re
 import json
 import ssl
@@ -87,13 +85,13 @@ class Spider(BaseSpider):
         super(Spider, self).__init__()
         self.siteName = "ow63"
         self.siteUrl = "https://ow63.com"
-        self.hosts = ["https://ow63.com", "https://fagjil.asia", "https://www.izo440.sbs"]
+        self.hosts = ["https://txv593.com", "https://ow63.com", "https://fagjil.asia", "https://www.izo440.sbs"]
         self.tgGroup = "https://t.me/+3t5XRPPo9mlkZDRl"
         self.brandActor = "📺TG群: https://t.me/+3t5XRPPo9mlkZDRl"
         self.brandDirector = "📺ZakaTV"
         self._ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
         self._pass_cookie = "_slide_passed=1"
-        self.timeout = 8
+        self.timeout = 6
         self.options = {}
 
         self.cats = [
@@ -214,10 +212,17 @@ class Spider(BaseSpider):
         return None, last_err
 
     def _get_page(self, path):
-        code, text = self._fetch(path)
-        if code is None:
-            return ""
-        return decode_page(text)
+        if path.startswith("http"):
+            code, text = self._fetch(path)
+            return decode_page(text) if code is not None else ""
+        for h in self.hosts:
+            code, text = self._fetch(h + path, referer=h + "/zh/")
+            if code is None:
+                continue
+            page = decode_page(text)
+            if "/zh/screen/" in page or "videoData" in page:
+                return page
+        return ""
 
     def _probe_playlist(self, vurl):
         try:
@@ -247,17 +252,18 @@ class Spider(BaseSpider):
             })
         return vods
 
-    def homeContent(self, filter):
+    def homeContent(self, filter=False):
         classes = [{"type_id": t, "type_name": n} for t, n in self.cats]
         return {
             "class": classes,
-            "filters": {}
+            "filters": {},
+            "list": self.homeVideoContent().get("list", [])
         }
 
     def homeVideoContent(self):
-        return {"list": []}
+        return {"list": self._parse_cards(self._get_page("/zh/new-release?order=latest"))}
 
-    def categoryContent(self, tid, pg, filter, extend):
+    def categoryContent(self, tid='', pg=1, filter=False, extend=None):
         del filter, extend
         slug = str(tid).strip("/")
         try:
@@ -275,7 +281,7 @@ class Spider(BaseSpider):
         vods = self._parse_cards(self._get_page(path))
         card_count = len(vods)
         page_count = target_page + 1 if card_count >= 15 else target_page
-        total_count = int(target_page * card_count + 100) if card_count >= 15 else int(target_page * card_count)
+        total_count = int(target_page * card_count)
 
         return {
             "list": vods,
@@ -285,7 +291,7 @@ class Spider(BaseSpider):
             "total": int(total_count)
         }
 
-    def searchContent(self, key, quick, pg="1"):
+    def searchContent(self, key='', quick=False, pg='1'):
         del quick
         try:
             target_page = int(pg)
@@ -301,7 +307,7 @@ class Spider(BaseSpider):
         vods = self._parse_cards(self._get_page(path))
         card_count = len(vods)
         page_count = target_page + 1 if card_count >= 15 else target_page
-        total_count = int(target_page * card_count + 100) if card_count >= 15 else int(target_page * card_count)
+        total_count = int(target_page * card_count)
 
         return {
             "list": vods,
@@ -311,8 +317,8 @@ class Spider(BaseSpider):
             "total": int(total_count)
         }
 
-    def detailContent(self, ids):
-        raw_id = ids[0] if isinstance(ids, (list, tuple)) else ids
+    def detailContent(self, ids=None):
+        raw_id = ids[0] if isinstance(ids, (list, tuple)) and ids else (ids or "")
         vid = str(raw_id).strip().lstrip("/")
         if vid.startswith("zh/screen/"):
             vid = vid[len("zh/screen/"):]
@@ -392,12 +398,12 @@ class Spider(BaseSpider):
             "vod_director": self.brandDirector,
             "vod_remarks": format_remarks("ZakaTV", meta_info),
             "vod_content": vod_content,
-            "vod_play_from": "Zaka专线",
-            "vod_play_url": "正片$%s" % play_url
+            "vod_play_from": "Zaka专线" if play_url else "",
+            "vod_play_url": ("正片$%s" % play_url) if play_url else ""
         }
         return {"list": [vod]}
 
-    def playerContent(self, flag, id, vipFlags):
+    def playerContent(self, flag='', id='', vipFlags=None):
         del flag, vipFlags
         raw_val = id[0] if isinstance(id, (list, tuple)) else id
         url = str(raw_val or "").strip()
@@ -430,15 +436,16 @@ class Spider(BaseSpider):
             "url": vurl,
             "header": {
                 "User-Agent": self._ua,
-                "Referer": "https://ow63.com/"
+                "Referer": "https://ow63.com/",
+                "Accept-Encoding": "gzip, deflate"
             }
         }
 
     def liveContent(self):
         return ""
 
-    def action(self, action):
+    def action(self, action=''):
         return {"msg": "ok"}
 
-    def localProxy(self, params):
-        return [404, "text/plain; charset=utf-8", "Proxy not configured"]
+    def localProxy(self, params=None):
+        return None

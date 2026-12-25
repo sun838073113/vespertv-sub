@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 import sys
 import re
 import json
@@ -13,7 +12,7 @@ except ImportError:
         def fetch(self, url, headers=None, **kw):
             import requests as rq
             kw.pop('timeout', None)
-            r = rq.get(url, headers=headers, timeout=15, **kw)
+            r = rq.get(url, headers=headers, timeout=10, **kw)
             r.encoding = 'utf-8'
             return r
 
@@ -28,7 +27,7 @@ class Spider(Spider):
     def _req(self, url, headers=None, method='GET', data=None):
         try:
             try:
-                r = self.fetch(url, headers=headers, method=method, data=data, timeout=30000)
+                r = self.fetch(url, headers=headers, method=method, data=data, timeout=10)
             except TypeError:
                 try:
                     r = self.fetch(url, headers=headers, method=method, data=data)
@@ -59,10 +58,10 @@ class Spider(Spider):
         return True
 
     def _get(self, url, referer=""):
-        headers = {"User-Agent": UA, "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
+        headers = {"User-Agent": UA, "Accept-Encoding": "gzip, deflate", "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
         if referer:
             headers["Referer"] = referer
-        for attempt in range(3):
+        for attempt in range(2):
             r = self._req(url, headers=headers)
             if r is None:
                 time.sleep(1)
@@ -131,7 +130,7 @@ class Spider(Spider):
     def homeVideoContent(self):
         return {"list": self._items(self._get(HOST))[:50]}
 
-    def categoryContent(self, tid, pg=1, filter=False, extend=""):
+    def categoryContent(self, tid="", pg=1, filter=False, extend=""):
         try:
             pn = max(int(str(pg)), 1)
         except:
@@ -158,7 +157,7 @@ class Spider(Spider):
                 pass
         return out
 
-    def detailContent(self, ids):
+    def detailContent(self, ids=None):
         vid = ids[0] if isinstance(ids, list) else str(ids)
         m = re.search(r'(\d+)', vid)
         if not m:
@@ -206,16 +205,47 @@ class Spider(Spider):
             if pf:
                 d["vod_play_from"] = "$$$".join(pf)
                 d["vod_play_url"] = "$$$".join(pu)
+        if not d["vod_play_url"] and d["vod_name"]:
+            pf, pu = [], []
+            kw = re.sub(r"\s*[\(\uff08]\d{4}[\)\uff09]\s*$", "", d["vod_name"]).strip()
+            data = {}
+            for _ in range(3):
+                try:
+                    raw = self._get(f"{HOST}/content/plugins/plyr_player/api.php?type=auto_search&wd={quote(kw)}", referer=f"{HOST}/?plugin=plyr_player&gid={vid}")
+                    data = json.loads(raw).get("data") or {}
+                except Exception:
+                    data = {}
+                if data:
+                    break
+            for source, arr in list(data.items())[:4]:
+                if not isinstance(arr, list) or not arr:
+                    continue
+                item = next((x for x in arr if isinstance(x, dict) and x.get("name") == kw), arr[0])
+                segs = []
+                for seg in str(item.get("play_url") or "").split("$$$"):
+                    eps = [e for e in seg.split("#") if "$http" in e]
+                    if eps:
+                        segs.append(eps)
+                if not segs:
+                    continue
+                eps = next((s for s in segs if any(".m3u8" in e or ".mp4" in e for e in s)), segs[0])
+                pf.append(str(source))
+                pu.append("#".join(eps))
+            if pf:
+                d["vod_play_from"] = "$$$".join(pf)
+                d["vod_play_url"] = "$$$".join(pu)
         return {"list": [d]}
 
-    def searchContent(self, key, quick=False, pg="1"):
+    def searchContent(self, key="", quick=False, pg="1"):
         try:
-            html = self._get(f"{HOST}/search/?keyword={quote(key)}")
+            html = self._get(f"{HOST}/?keyword={quote(str(key))}")
             return {"list": self._items(html), "page": 1}
         except:
             return {"list": []}
 
-    def playerContent(self, flag, id, vipFlags=None):
+    def playerContent(self, flag="", id="", vipFlags=None):
+        if str(id).startswith("http"):
+            return {"parse": 0, "url": str(id), "playUrl": "", "header": {"User-Agent": UA, "Accept-Encoding": "gzip, deflate", "Referer": HOST + "/"}}
         try:
             m = re.search(r'(\d+)-(\d+)-(\d+)', str(id))
             if not m:
@@ -231,13 +261,13 @@ class Spider(Spider):
                     url = item.split('$')[1] if '$' in item else item
                     if not url.startswith('http'):
                         return {"url": ""}
-                    return {"parse": 0, "url": url}
+                    return {"parse": 0, "url": url, "playUrl": "", "header": {"User-Agent": UA, "Accept-Encoding": "gzip, deflate", "Referer": HOST + "/"}}
             return {"url": ""}
         except:
             return {"url": ""}
 
-    def localProxy(self, param):
-        pass
+    def localProxy(self, param=None):
+        return None
 
     def _pagecount(self, html, current_page=1):
         pages = re.findall(r'/page/(\d+)', html)
@@ -256,8 +286,9 @@ class Spider(Spider):
     def getName(self):
         return "POMO4K"
 
-    def isVideoFormat(self, url):
-        pass
+    def isVideoFormat(self, url=""):
+        u = str(url or "").lower()
+        return ".m3u8" in u or ".mp4" in u
 
     def manualVideoCheck(self):
         pass

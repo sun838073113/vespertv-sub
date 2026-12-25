@@ -1,24 +1,4 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-蜜云视频 TVBox / 影视仓 / py-drpy 源
 
-适配站点：
-    https://xn--0810-3cc-i30mr40izsbt77d4ir52ihu1g.zilitv64.cfd/
-
-页面结构：
-    首页/分类：/?m=list&u={分类}&k={子类}&p={页码}
-    搜索：/?m=search&u={分类}&k={关键词}&p={页码}
-    全站搜索：/?m=searchall&k={关键词}&p={页码}
-    详情播放：/?m=play&u={分类}&k={视频ID}
-    播放器：/player/index.php/{分类}/{视频ID}
-
-说明：
-    - 分类、列表、详情均按用户提供的源码结构编写；
-    - playerContent 支持从播放器页多层提取 m3u8/mp4；
-    - 如果外部传入的 id 已经是真实 m3u8/mp4，会直接返回；
-    - 不内置任何敏感数据，播放令牌以目标站实时返回为准。
-"""
 
 import html
 import json
@@ -42,12 +22,11 @@ except Exception:
     class SpiderBase(object):
         pass
 
-
 class Spider(SpiderBase):
     siteUrl = "https://xn--0810-3cc-i30mr40izsbt77d4ir52ihu1g.zilitv64.cfd"
     siteName = "蜜云视频"
 
-    # 兜底分类。homeContent 会优先从首页 nav 解析，失败时使用这里。
+                                             
     DEFAULT_CLASSES = [
         {"type_id": "sh", "type_name": "雄狮"},
         {"type_id": "jp", "type_name": "精品"},
@@ -111,7 +90,7 @@ class Spider(SpiderBase):
         if not classes:
             classes = list(self.DEFAULT_CLASSES)
 
-        result = {"class": classes}
+        result = {"class": classes, "list": self._parse_cards(html_text)[:24] if html_text else []}
         if filter:
             result["filters"] = self._build_filters(classes)
         return result
@@ -120,7 +99,7 @@ class Spider(SpiderBase):
         html_text = self._fetch_text(self.siteUrl + "/")
         return {"list": self._parse_cards(html_text)[:24] if html_text else []}
 
-    def categoryContent(self, tid, pg, filter, extend):
+    def categoryContent(self, tid="", pg=1, filter=False, extend=None):
         pg = str(pg or "1")
         tid = str(tid or "p91")
         key = ""
@@ -145,7 +124,7 @@ class Spider(SpiderBase):
             "total": pagecount * (len(videos) or 24),
         }
 
-    def detailContent(self, ids):
+    def detailContent(self, ids=None):
         raw_id = ids[0] if isinstance(ids, list) and ids else ids
         detail_url, u, k = self._normalize_detail_id(raw_id)
         html_text = self._fetch_text(detail_url)
@@ -172,8 +151,10 @@ class Spider(SpiderBase):
             ])
             related = self._parse_cards(html_text)[:12]
 
+        if not html_text:
+            return {"list": []}
         if not title:
-            title = str(k or raw_id or "视频")
+            title = str(k or raw_id or "")
         if iframe:
             play_id = self._absolute_url(html.unescape(iframe))
         elif u and k:
@@ -199,7 +180,7 @@ class Spider(SpiderBase):
             vod["vod_rels"] = related
         return {"list": [vod]}
 
-    def playerContent(self, flag, id, vipFlags):
+    def playerContent(self, flag="", id="", vipFlags=None):
         raw = html.unescape(str(id or "")).strip()
         embedded_media = self._extract_player_path_media(raw)
         if embedded_media:
@@ -233,10 +214,11 @@ class Spider(SpiderBase):
                 break
 
         if not media_url:
-            media_url = raw
+            detail_url, u, k = self._normalize_detail_id(raw)
+            media_url = detail_url or raw
         return self._player_result(media_url)
 
-    def searchContent(self, key, quick, pg="1"):
+    def searchContent(self, key="", quick=False, pg="1"):
         pg = str(pg or "1")
         kw = str(key or "")
         params = {"m": "searchall", "k": kw}
@@ -254,17 +236,19 @@ class Spider(SpiderBase):
             "total": pagecount * (len(videos) or 24),
         }
 
-    def localProxy(self, param):
-        return [404, "text/plain", "Not Found"]
+    def localProxy(self, param=None):
+        return None
 
-    # 兼容部分 TVBox/影视仓引擎的方法名
-    def isVideoFormat(self, url):
+                          
+    def isVideoFormat(self, url=""):
+        if not url:
+            return False
         return self._is_media_url(url)
 
     def manualVideoCheck(self):
         return False
 
-    # ---------- 解析工具 ----------
+                                
 
     def _headers(self, referer=None):
         return {
@@ -273,13 +257,18 @@ class Spider(SpiderBase):
             "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
             "Referer": referer or (self.siteUrl + "/"),
             "Connection": "keep-alive",
+            "Accept-Encoding": "gzip, deflate",
         }
 
-    def _fetch_text(self, url, referer=None, timeout=12):
+    def _fetch_text(self, url, referer=None, timeout=10):
         if not requests:
             return ""
         try:
-            resp = requests.get(
+            session = getattr(self, "_session", None)
+            if session is None:
+                session = requests.Session()
+                self._session = session
+            resp = session.get(
                 url,
                 headers=self._headers(referer),
                 timeout=timeout,
@@ -462,7 +451,6 @@ class Spider(SpiderBase):
         return fallback_url or ""
 
     def _extract_player_path_media(self, url):
-        """提取 /player/index.php/{分类}/{URL编码媒体地址} 里的真实 m3u8/mp4。"""
         url = html.unescape(str(url or "")).strip()
         if not url:
             return ""
@@ -494,6 +482,7 @@ class Spider(SpiderBase):
         header = {
             "User-Agent": self.UA,
             "Referer": self.siteUrl + "/",
+            "Accept-Encoding": "gzip, deflate",
         }
         return {
             "parse": 0 if self._is_media_url(url) else 1,
@@ -520,7 +509,3 @@ class Spider(SpiderBase):
             return None
         return BeautifulSoup(html_text, "html.parser")
 
-
-if __name__ == "__main__":
-    sp = Spider()
-    print(json.dumps(sp.homeContent(filter=True), ensure_ascii=False, indent=2))

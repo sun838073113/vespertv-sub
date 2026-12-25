@@ -4577,17 +4577,6 @@
    "playerType": 2
   },
   {
-   "key": "py_jianpian",
-   "name": "影视｜py_jianpian",
-   "type": 3,
-   "api": "./py/py_jianpian.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
    "key": "py_lreeok",
    "name": "影视｜py_lreeok",
    "type": 3,
@@ -4735,17 +4724,6 @@
    "name": "影视｜sebojuhe",
    "type": 3,
    "api": "./py/sebojuhe.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
-   "key": "server",
-   "name": "影视｜server",
-   "type": 3,
-   "api": "./py/server.py",
    "searchable": 1,
    "quickSearch": 1,
    "filterable": 1,

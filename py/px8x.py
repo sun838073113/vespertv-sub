@@ -1,190 +1,151 @@
-# coding=utf-8
-# !/usr/bin/python
+import base64
 import re
 import sys
-from pyquery import PyQuery as pq
-from requests import Session
+from urllib.parse import quote
+import requests
 import urllib3
-
-# 禁用 SSL 警告
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-
 sys.path.append('..')
 from base.spider import Spider
 
 class Spider(Spider):
-    
     def init(self, extend=""):
-        self.host = "https://www.px8x.vip" 
+        self.host = "https://www.8xx6.lol"
         self.headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
             'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
-            'Referer': f'{self.host}/',
+            'Accept-Encoding': 'gzip, deflate',
+            'Referer': self.host + '/',
         }
-        self.session = Session()
+        self.session = requests.Session()
         self.session.headers.update(self.headers)
+        self.cates = [
+            ('901179', '国产精品'),
+            ('911179', '国产'),
+            ('921179', '有码'),
+            ('931179', '无码'),
+            ('941179', '欧美'),
+            ('951179', '传媒'),
+            ('961179', '探花'),
+            ('971179', '中文'),
+        ]
 
     def getName(self):
         return "Px8x"
 
-    def isVideoFormat(self, url):
-        return url.lower().endswith('.m3u8') or url.lower().endswith('.mp4')
+    def isVideoFormat(self, url=""):
+        u = str(url or '').lower()
+        return '.m3u8' in u or '.mp4' in u
 
     def manualVideoCheck(self):
-        pass
+        return False
 
     def destroy(self):
         pass
 
-    def homeContent(self, filter):
-        result = {}
-        classes = []
-        filters = {}
+    def _get(self, path):
+        url = path if str(path).startswith('http') else self.host + path
+        for _ in range(2):
+            try:
+                r = self.session.get(url, verify=False, timeout=10)
+                if r.status_code == 200:
+                    r.encoding = 'utf-8'
+                    return r.text
+            except Exception:
+                continue
+        return ''
 
-        cate_config = {
-            "国产影片": {
-                "id": "1",
-                "subs": [{"n": "全部", "v": "1"}, {"n": "传媒出品", "v": "9"}, {"n": "国产自拍", "v": "10"}, {"n": "主播诱惑", "v": "11"}, {"n": "探花约炮", "v": "12"}, {"n": "偷窥自拍", "v": "13"}, {"n": "网曝热门", "v": "14"}]
-            },
-            "精品日韩": {
-                "id": "2",
-                "subs": [{"n": "全部", "v": "2"}, {"n": "日韩无码", "v": "18"}, {"n": "中文字幕", "v": "19"}, {"n": "女优明星", "v": "20"}, {"n": "强奸乱伦", "v": "21"}, {"n": "女女同性", "v": "24"}]
-            },
-            "欧美影片": {
-                "id": "3",
-                "subs": [{"n": "全部", "v": "3"}, {"n": "欧美精品", "v": "25"}]
-            },
-            "成人动漫": {
-                "id": "4",
-                "subs": [{"n": "全部", "v": "4"}, {"n": "动漫剧情", "v": "26"}]
-            },
-            "精品综合": {
-                "id": "5",
-                "subs": [{"n": "全部", "v": "5"}, {"n": "三级伦理", "v": "28"}, {"n": "重口激情", "v": "29"}, {"n": "换脸明星", "v": "30"}, {"n": "SM调教", "v": "31"}, {"n": "AV解说", "v": "32"}, {"n": "VR视角", "v": "33"}]
-            }
-        }
+    def _title(self, raw):
+        try:
+            html = base64.b64decode(raw).decode('utf-8', errors='replace')
+        except Exception:
+            return ''
+        html = re.sub(r'<span[^>]*display:\s*none[^>]*>.*?</span>', '', html, flags=re.S)
+        return re.sub(r'<[^>]+>', '', html).strip()
 
-        for name, conf in cate_config.items():
-            classes.append({'type_name': name, 'type_id': conf['id']})
-            filters[conf['id']] = [{'key': 'sub_id', 'name': '类型', 'value': conf['subs']}]
+    def _list(self, html):
+        items = []
+        seen = set()
+        for block in re.findall(r'<div class="thumbnail group">(.*?)</div>\s*</div>', html, re.S):
+            m = re.search(r'href="/video/(\d+)\.html"', block)
+            if not m or m.group(1) in seen:
+                continue
+            im = re.search(r'<img[^>]+src="([^"]+)"', block)
+            tm = re.search(r"document\.write\(d\('([^']+)'\)\)", block)
+            title = self._title(tm.group(1)) if tm else ''
+            if not title:
+                continue
+            seen.add(m.group(1))
+            pic = im.group(1) if im else ''
+            if pic.startswith('/'):
+                pic = self.host + pic
+            items.append({'vod_id': m.group(1), 'vod_name': title, 'vod_pic': pic, 'vod_remarks': '', 'style': {'ratio': 1.77, 'type': 'rect'}})
+        if not items:
+            for m in re.finditer(r'href="/video/(\d+)\.html"[^>]*>\s*<img[^>]+src="([^"]+)"', html):
+                if m.group(1) in seen:
+                    continue
+                seen.add(m.group(1))
+                items.append({'vod_id': m.group(1), 'vod_name': m.group(1), 'vod_pic': m.group(2), 'vod_remarks': '', 'style': {'ratio': 1.77, 'type': 'rect'}})
+        return items
 
-        result['class'] = classes
-        result['filters'] = filters
-        return result
+    def homeContent(self, filter=False):
+        return {'class': [{'type_id': tid, 'type_name': name} for tid, name in self.cates], 'filters': {}, 'list': self._list(self._get('/'))[:24]}
 
     def homeVideoContent(self):
-        data = self.getpq('/')
-        return {'list': self.getlist(data(".thumbnail.group"))}
+        return {'list': self._list(self._get('/'))[:24]}
 
-    def categoryContent(self, tid, pg, filter, extend):
-        result = {}
-        target_id = extend.get('sub_id', tid)
-        url = f'/index.php/vod/type/id/{target_id}/page/{pg}.html'
-        data = self.getpq(url)
-        
-        result['list'] = self.getlist(data(".thumbnail.group"))
-        result['page'] = int(pg)
-        result['pagecount'] = 9999
-        result['limit'] = 20
-        result['total'] = 999999
-        return result
+    def categoryContent(self, tid='901179', pg=1, filter=False, extend=None):
+        extend = extend or {}
+        target = str(extend.get('sub_id') or tid or '901179')
+        try:
+            pn = max(int(pg), 1)
+        except Exception:
+            pn = 1
+        items = self._list(self._get(f'/list/{target}-{pn}.html'))
+        return {'list': items, 'page': pn, 'pagecount': pn + 1 if len(items) >= 20 else pn, 'limit': len(items), 'total': len(items)}
 
-    def detailContent(self, ids):
-        # 1. 链接处理
-        url = ids[0] if ids[0].startswith('http') else f'/index.php/vod/play/id/{ids[0]}/sid/1/nid/1.html'
-        data = self.getpq(url)
-        
-        # 2. 基础信息
-        title = data('h1.text-base').text()
-        desc = data('.mb-1.text-secondary.break-all').text().replace('简介：', '')
-        
-        # 3. 提取播放链接 - 简单粗暴法
-        # 直接把 HTML 当作纯文本，正则匹配 "url":"http..." 这样的结构
-        html = data.html() if data.html() else ""
-        play_url = ""
-        
-        # 匹配 JS 变量中的 "url":"https:\/\/..." (处理转义符)
-        # 不管它在哪个变量里，只要是这个格式的，大概率就是播放地址
-        match = re.search(r'"url"\s*:\s*"(http[^"]+)"', html)
-        if match:
-            # 将 https:\/\/ 替换回 https://
-            play_url = match.group(1).replace('\\/', '/')
-        
-        # 如果上面没找到，再匹配 iframe 里的 url=http...
-        if not play_url:
-            match_iframe = re.search(r'url=(http[^"\'&]+)', html)
-            if match_iframe:
-                play_url = match_iframe.group(1)
-        
-        # 4. 返回
-        vod = {
-            'vod_id': ids[0],
-            'vod_name': title,
-            'vod_pic': '',
-            'vod_type': '',
-            'vod_year': '',
-            'vod_area': '',
-            'vod_remarks': '',
-            'vod_actor': '',
-            'vod_director': '',
-            'vod_content': desc,
-            'vod_play_from': 'Px8x',
-            # 如果没找到地址，play_url 为空，列表就不会显示播放按钮
-            'vod_play_url': f'在线播放${play_url}' if play_url else ''
-        }
-
+    def detailContent(self, ids=None):
+        vid = str((ids or [''])[0])
+        m = re.search(r'(\d+)', vid)
+        if not m:
+            return {'list': []}
+        vid = m.group(1)
+        html = self._get(f'/video/{vid}.html')
+        if not html:
+            return {'list': []}
+        title = ''
+        hm = re.search(r'<h1[^>]*>(.*?)</h1>', html, re.S)
+        if hm:
+            tm = re.search(r"d\('([^']+)'\)", hm.group(1))
+            title = self._title(tm.group(1)) if tm else re.sub(r'<[^>]+>', '', hm.group(1)).strip()
+        if not title:
+            tm = re.search(r'<title>(.*?)</title>', html, re.S)
+            title = re.sub(r'<[^>]+>', '', tm.group(1)).strip() if tm else vid
+        pic = ''
+        pm = re.search(r'<meta[^>]+property="og:image"[^>]+content="([^"]+)"', html)
+        if pm:
+            pic = pm.group(1)
+        play = ''
+        lm = re.search(r"loadSource\('([^']+)'\)", html)
+        if lm:
+            play = lm.group(1)
+        if not play:
+            um = re.search(r'"url"\s*:\s*"(http[^"]+)"', html)
+            if um:
+                play = um.group(1).replace('\\/', '/')
+        vod = {'vod_id': vid, 'vod_name': title, 'vod_pic': pic, 'vod_type': '', 'vod_year': '', 'vod_area': '', 'vod_remarks': '', 'vod_actor': '', 'vod_director': '', 'vod_content': '', 'vod_play_from': 'Px8x' if play else '', 'vod_play_url': f'在线播放${play}' if play else ''}
         return {'list': [vod]}
 
-    def searchContent(self, key, quick, pg="1"):
-        url = f'/index.php/vod/search/page/{pg}/wd/{key}.html'
-        data = self.getpq(url)
-        return {'list': self.getlist(data(".thumbnail.group")), 'page': pg}
-
-    def playerContent(self, flag, id, vipFlags):
-        return {
-            'parse': 0,
-            'url': id,
-            'header': {
-                'User-Agent': self.headers['User-Agent'],
-                'Referer': self.host
-            }
-        }
-
-    def getlist(self, data):
-        vlist = []
-        for i in data.items():
-            href = i('a').attr('href')
-            vod_id = ""
-            if href:
-                # 提取数字ID
-                id_match = re.search(r'id/(\d+)', href)
-                if id_match:
-                    vod_id = id_match.group(1)
-            
-            img = i('img.lozad').attr('data-src') or i('img.lozad').attr('src')
-            if img and img.startswith('/'):
-                img = self.host + img
-                
-            title = i('.text-secondary').text()
-            
-            if vod_id and title:
-                vlist.append({
-                    'vod_id': vod_id,
-                    'vod_name': title,
-                    'vod_pic': img,
-                    'vod_remarks': '',
-                    'style': {'ratio': 1.77, 'type': 'rect'}
-                })
-        return vlist
-
-    def getpq(self, path=''):
-        url = path if path.startswith('http') else f'{self.host}{path}'
+    def searchContent(self, key="", quick=False, pg="1"):
         try:
-            response = self.session.get(url, verify=False, timeout=10)
-            if response.status_code == 200:
-                response.encoding = 'utf-8'
-                return pq(response.text)
-            else:
-                return pq("")
-        except Exception as e:
-            return pq("")
+            pn = max(int(pg), 1)
+        except Exception:
+            pn = 1
+        html = self._get(f'/search.php?content={quote(str(key))}&page={pn}')
+        return {'list': self._list(html), 'page': pn}
+
+    def playerContent(self, flag="", id="", vipFlags=None):
+        return {'parse': 0, 'url': id, 'playUrl': '', 'header': {'User-Agent': self.headers['User-Agent'], 'Accept-Encoding': 'gzip, deflate', 'Referer': self.host + '/'}}
+
+    def localProxy(self, param=None):
+        return None

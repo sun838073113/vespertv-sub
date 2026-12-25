@@ -1,5 +1,3 @@
-#coding=utf-8
-#!/usr/bin/python
 import re
 import sys
 import json
@@ -12,23 +10,24 @@ import requests
 sys.path.append('..')
 from base.spider import Spider
 
-class Spider(Spider):  # 元类 默认的元类 type
+class Spider(Spider):
 	def getName(self):
 		return "B站视频"
 
-	def init(self, extend):
+	def init(self, extend=''):
 		try:
 			self.extendDict = json.loads(extend)
 		except:
 			self.extendDict = {}
 
-	def isVideoFormat(self, url):
-		pass
+	def isVideoFormat(self, url=''):
+		u = str(url or '').lower()
+		return '.m3u8' in u or '.mp4' in u or '127.0.0.1:9978' in u
 
 	def manualVideoCheck(self):
 		pass
 
-	def homeContent(self, filter):
+	def homeContent(self, filter=False):
 		result = {}
 		result['filters'] = {}
 		cookie = ''
@@ -70,6 +69,10 @@ class Spider(Spider):  # 元类 默认的元类 type
 				result['class'].append({'type_name': cate, 'type_id': cate})
 		if not 'class' in result or result['class'] == []:
 			result['class'] = [{"type_name": "沙雕动漫", "type_id": "沙雕动漫"}]
+		try:
+			result['list'] = self.homeVideoContent().get('list', [])
+		except Exception:
+			result['list'] = []
 		return result
 
 	def homeVideoContent(self):
@@ -116,7 +119,8 @@ class Spider(Spider):  # 元类 默认的元类 type
 			pass
 		return result
 
-	def categoryContent(self, cid, page, filter, ext):
+	def categoryContent(self, cid='', page=1, filter=False, ext=None):
+		ext = ext or {}
 		page = int(page)
 		result = {}
 		videos = []
@@ -277,47 +281,7 @@ class Spider(Spider):  # 元类 默认的元类 type
 						"vod_remarks": remark
 					})
 		else:
-			url = 'https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword={}&page={}'
-			for key in ext:
-				if key == 'tid':
-					cid = ext[key]
-					continue
-				url += f'&{key}={ext[key]}'
-			url = url.format(cid, page)
-			r = self.fetch(url, cookies=cookie, headers=self.header, timeout=5)
-			data = json.loads(self.cleanText(r.text))
-			pagecount = data['data']['numPages']
-			vodList = data['data']['result']
-			for vod in vodList:
-				if vod['type'] != 'video':
-					continue
-				vid = str(vod['aid']).strip()
-				title = self.removeHtmlTags(self.cleanText(vod['title']))
-				img = 'https:' + vod['pic'].strip()
-				remarkinfo = vod['duration'].split(':')
-				minutes = int(remarkinfo[0])
-				seconds = remarkinfo[1]
-				if len(seconds) == 1:
-					seconds = '0' + seconds
-				if minutes >= 60:
-					hour = str(minutes // 60)
-					minutes = str(minutes % 60)
-					if len(hour) == 1:
-						hour = '0' + hour
-					if len(minutes) == 1:
-						minutes = '0' + minutes
-					remark = f'{hour}:{minutes}:{seconds}'
-				else:
-					minutes = str(minutes)
-					if len(minutes) == 1:
-						minutes = '0' + minutes
-					remark = f'{minutes}:{seconds}'
-				videos.append({
-					"vod_id": vid,
-					"vod_name": title,
-					"vod_pic": img,
-					"vod_remarks": remark
-				})
+			videos, pagecount = self._search(cid, page, cookie)
 		lenvideos = len(videos)
 		result['list'] = videos
 		result['page'] = page
@@ -326,8 +290,8 @@ class Spider(Spider):  # 元类 默认的元类 type
 		result['total'] = lenvideos
 		return result
 
-	def detailContent(self, did):
-		aid = did[0]
+	def detailContent(self, did=None):
+		aid = str((did or [''])[0])
 		if aid.startswith('UP主&&&'):
 			bizId = aid[6:]
 			oid = ''
@@ -349,9 +313,28 @@ class Spider(Spider):  # 元类 默认的元类 type
 			vod['vod_play_url'] = playUrl.strip('#')
 			result = {'list': [vod]}
 			return result
-		url = f"https://api.bilibili.com/x/web-interface/view?aid={aid}"
-		r = self.fetch(url, headers=self.header, timeout=10)
-		data = json.loads(self.cleanText(r.text))
+		imgKey, subKey = self._keys('{}')
+		params = {'bvid': aid[7:]} if aid.startswith('bvid&&&') else {'aid': aid}
+		if imgKey and subKey:
+			params = self.encWbi(params, imgKey, subKey)
+		data = self._api('https://api.bilibili.com/x/web-interface/view', params=params)
+		if not (data.get('data') or {}).get('pages'):
+			pl = self._api('https://api.bilibili.com/x/player/pagelist', params={'bvid': aid[7:]} if aid.startswith('bvid&&&') else {'aid': aid})
+			pages = pl.get('data') or []
+			if not pages:
+				return {'list': []}
+			eps = []
+			for pginfo in pages:
+				if not isinstance(pginfo, dict) or not pginfo.get('cid'):
+					continue
+				name = self.removeHtmlTags(str(pginfo.get('part') or '播放')).replace('#', '-').replace('$', '*')
+				pid = f"{aid}_{pginfo['cid']}" if aid.startswith('bvid&&&') else f"{aid}_{pginfo['cid']}"
+				eps.append(f"{name}${pid}")
+			if not eps:
+				return {'list': []}
+			first = pages[0]
+			vod = {'vod_id': aid, 'vod_name': self.removeHtmlTags(str(first.get('part') or '')), 'vod_pic': str(first.get('first_frame') or ''), 'type_name': '', 'vod_year': '', 'vod_content': '', 'vod_director': '', 'vod_play_from': 'B站视频', 'vod_play_url': '#'.join(eps)}
+			return {'list': [vod]}
 		if "staff" in data['data']:
 			director = ''
 			for staff in data['data']['staff']:
@@ -375,18 +358,16 @@ class Spider(Spider):  # 元类 默认的元类 type
 			if remark.startswith('00:'):
 				remark = remark[3:]
 			playUrl = playUrl + f"[{remark}]/{name}${aid}_{video['cid']}#"
-		url = f'https://api.bilibili.com/x/web-interface/archive/related?aid={aid}'
-		r = self.fetch(url, headers=self.header, timeout=5)
-		data = json.loads(self.cleanText(r.text))
-		videoList = data['data']
-		playUrl = playUrl.strip('#') + '$$$'
+		data = self._api('https://api.bilibili.com/x/web-interface/archive/related', params={'aid': aid}, timeout=5)
+		videoList = data.get('data') or []
+		playUrl = playUrl.strip('#') + ('$$$' if videoList else '')
 		for video in videoList:
 			remark = time.strftime('%H:%M:%S', time.gmtime(video['duration']))
 			if remark.startswith('00:'):
 				remark = remark[3:]
 			name = self.removeHtmlTags(video['title']).strip().replace("#", "-").replace('$', '*')
 			playUrl = playUrl + '[{}]/{}${}_{}#'.format(remark, name, video['aid'], video['cid'])
-		vod['vod_play_from'] = 'B站视频$$$相关视频'
+		vod['vod_play_from'] = 'B站视频$$$相关视频' if videoList else 'B站视频'
 		vod['vod_play_url'] = playUrl.strip('#')
 		result = {
 			'list': [
@@ -395,10 +376,10 @@ class Spider(Spider):  # 元类 默认的元类 type
 		}
 		return result
 
-	def searchContent(self, key, quick):
+	def searchContent(self, key='', quick=False):
 		return self.searchContentPage(key, quick, '1')
 
-	def searchContentPage(self, key, quick, page):
+	def searchContentPage(self, key='', quick=False, page=1):
 		videos = []
 		if quick:
 			result = {
@@ -422,61 +403,32 @@ class Spider(Spider):  # 元类 默认的元类 type
 		except:
 			pass
 		cookie, _, _ = self.getCookie(cookie)
-		url = f'https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword={key}&page={page}'
-		r = self.fetch(url, headers=self.header, cookies=cookie, timeout=5)
-		jo = json.loads(self.cleanText(r.text))
-		if 'result' not in jo['data']:
-			return {'list': videos}, 1
-		vodList = jo['data']['result']
-		for vod in vodList:
-			aid = str(vod['aid']).strip()
-			title = self.removeHtmlTags(self.cleanText(vod['title']))
-			img = 'https:' + vod['pic'].strip()
-			try:
-				remarkinfo = vod['duration'].split(':')
-				minutes = int(remarkinfo[0])
-				seconds = remarkinfo[1]
-			except:
-				continue
-			if len(seconds) == 1:
-				seconds = '0' + seconds
-			if minutes >= 60:
-				hour = str(minutes // 60)
-				minutes = str(minutes % 60)
-				if len(hour) == 1:
-					hour = '0' + hour
-				if len(minutes) == 1:
-					minutes = '0' + minutes
-				remark = f'{hour}:{minutes}:{seconds}'
-			else:
-				minutes = str(minutes)
-				if len(minutes) == 1:
-					minutes = '0' + minutes
-				remark = f'{minutes}:{seconds}'
-			videos.append({
-				"vod_id": aid,
-				"vod_name": title,
-				"vod_pic": img,
-				"vod_remarks": remark
-			})
-		result = {
-			'list': videos
-		}
-		return result
+		videos, _ = self._search(key, page, cookie)
+		return {'list': videos}
 
-	def playerContent(self, flag, pid, vipFlags):
+	def playerContent(self, flag='', pid='', vipFlags=None):
 		result = {}
-		if pid.startswith('bvid&&&'):
-			url = "https://api.bilibili.com/x/web-interface/view?bvid={}".format(pid[7:])
-			r = self.fetch(url, headers=self.header, timeout=10)
-			data = r.json()['data']
+		pid = str(pid or '')
+		if pid.startswith('bvid&&&') and '_' in pid:
+			bvid, cid = pid[7:].rsplit('_', 1)
+			aid = bvid
+			url = 'https://api.bilibili.com/x/player/playurl?bvid={}&cid={}&qn=120&fnval=4048&fnver=0&fourk=1'.format(bvid, cid)
+		elif pid.startswith('bvid&&&'):
+			imgKey, subKey = self._keys('{}')
+			params = {'bvid': pid[7:]}
+			if imgKey and subKey:
+				params = self.encWbi(params, imgKey, subKey)
+			data = (self._api('https://api.bilibili.com/x/web-interface/view', params=params).get('data') or {})
+			if not data:
+				return {'parse': 0, 'url': '', 'playUrl': '', 'header': self.header}
 			aid = data['aid']
 			cid = data['cid']
 		else:
 			idList = pid.split("_")
 			aid = idList[0]
 			cid = idList[1]
-		url = 'https://api.bilibili.com/x/player/playurl?avid={}&cid={}&qn=120&fnval=4048&fnver=0&fourk=1'.format(aid, cid)
+		if not (pid.startswith('bvid&&&') and '_' in pid):
+			url = 'https://api.bilibili.com/x/player/playurl?avid={}&cid={}&qn=120&fnval=4048&fnver=0&fourk=1'.format(aid, cid)
 		cookie = ''
 		extendDict = self.extendDict
 		if 'cookie' in extendDict:
@@ -508,7 +460,8 @@ class Spider(Spider):  # 元类 默认的元类 type
 		result["format"] = 'application/dash+xml'
 		return result
 
-	def localProxy(self, params):
+	def localProxy(self, params=None):
+		params = params or {}
 		if params['type'] == "mpd":
 			return self.proxyMpd(params)
 		if params['type'] == "media":
@@ -518,7 +471,8 @@ class Spider(Spider):  # 元类 默认的元类 type
 	def destroy(self):
 		pass
 
-	def proxyMpd(self, params):
+	def proxyMpd(self, params=None):
+		params = params or {}
 		content, durlinfos, mediaType = self.getDash(params)
 		if mediaType == 'mpd':
 			return [200, "application/dash+xml", content]
@@ -531,13 +485,11 @@ class Spider(Spider):  # 元类 默认的元类 type
 			header = self.header.copy()
 			if 'range' in params:
 				header['Range'] = params['range']
-			if '127.0.0.1:7777' in url:
-				header["Location"] = url
-				return [302, "video/MP2T", None, header]
-			r = requests.get(url, headers=header, stream=True)
+			r = requests.get(url, headers=header, stream=True, timeout=10)
 			return [206, "application/octet-stream", r.content]
 
-	def proxyMedia(self, params, forceRefresh=False):
+	def proxyMedia(self, params=None, forceRefresh=False):
+		params = params or {}
 		_, dashinfos, _ = self.getDash(params)
 		if 'videoid' in params:
 			videoid = int(params['videoid'])
@@ -557,10 +509,11 @@ class Spider(Spider):  # 元类 默认的元类 type
 		header = self.header.copy()
 		if 'range' in params:
 			header['Range'] = params['range']
-		r = requests.get(url, headers=header, stream=True)
+		r = requests.get(url, headers=header, stream=True, timeout=10)
 		return [206, "application/octet-stream", r.content]
 
-	def getDash(self, params, forceRefresh=False):
+	def getDash(self, params=None, forceRefresh=False):
+		params = params or {}
 		aid = params['aid']
 		cid = params['cid']
 		url = unquote(params['url'])
@@ -579,9 +532,8 @@ class Spider(Spider):  # 元类 默认的元类 type
 				return data['content'], data['dashinfos'], data['type']
 
 		cookies = cookieDict.copy()
-		r = self.fetch(url, cookies=cookies, headers=header, timeout=5)
-		data = json.loads(self.cleanText(r.text))
-		if data['code'] != 0:
+		data = self._api(url, cookie=cookies, timeout=10)
+		if data.get('code') != 0:
 			return '', {}, ''
 		if not 'dash' in data['data']:
 			purl = data['data']['durl'][0]['url']
@@ -589,12 +541,6 @@ class Spider(Spider):  # 元类 默认的元类 type
 				expiresAt = int(re.search(r'deadline=(\d+)', purl).group(1)) - 60
 			except:
 				expiresAt = int(time.time()) + 600
-			if int(thread) > 0:
-				try:
-					self.fetch('http://127.0.0.1:7777')
-				except:
-					self.fetch('http://127.0.0.1:9978/go')
-				purl = f'http://127.0.0.1:7777?url={quote(purl)}&thread={thread}'
 			self.setCache(key, {'content': purl, 'type': 'mp4', 'dashinfos':  data['data'], 'expiresAt': expiresAt})
 			return purl,  data['data'], 'mp4'
 
@@ -628,7 +574,7 @@ class Spider(Spider):  # 元类 默认的元类 type
 			videoid += 1
 		audioinfo = ''
 		audioid = 0
-		# audioList = sorted(dashinfos['audio'], key=lambda x: x['bandwidth'], reverse=True)
+
 		for audio in dashinfos['audio']:
 			try:
 				deadline = int(re.search(r'deadline=(\d+)', audio['baseUrl']).group(1))
@@ -663,7 +609,60 @@ class Spider(Spider):  # 元类 默认的元类 type
 		self.setCache(key, {'type': 'mpd', 'content': mpd.replace('&', '&amp;'), 'dashinfos': dashinfos, 'expiresAt': expiresAt})
 		return mpd.replace('&', '&amp;'), dashinfos, 'mpd'
 
-	def getCookie(self, cookie):
+	def _keys(self, cookie):
+		try:
+			_, imgKey, subKey = self.getCookie(cookie if isinstance(cookie, str) else json.dumps(cookie or {}))
+			return imgKey, subKey
+		except Exception:
+			return '', ''
+
+	def _api(self, url, cookie=None, params=None, timeout=10):
+		for _ in range(2):
+			try:
+				r = self.fetch(url, cookies=cookie, headers=self.header, params=params, timeout=timeout)
+				data = json.loads(self.cleanText(r.text))
+				if isinstance(data, dict):
+					return data
+			except Exception:
+				continue
+		return {}
+
+	def _search(self, keyword, page, cookie):
+		imgKey, subKey = self._keys(cookie)
+		params = {'keyword': keyword, 'page': page}
+		if imgKey and subKey:
+			params = self.encWbi(params, imgKey, subKey)
+		data = self._api('https://api.bilibili.com/x/web-interface/search/all/v2', cookie=cookie, params=params)
+		videos = []
+		pagecount = page
+		try:
+			pagecount = int((data.get('data') or {}).get('numPages') or page)
+			for grp in (data.get('data') or {}).get('result') or []:
+				if not isinstance(grp, dict) or grp.get('result_type') != 'video':
+					continue
+				for vod in grp.get('data') or []:
+					if not isinstance(vod, dict) or not vod.get('aid'):
+						continue
+					pic = str(vod.get('pic') or '')
+					if pic.startswith('//'):
+						pic = 'https:' + pic
+					videos.append({'vod_id': ('bvid&&&' + str(vod['bvid'])) if vod.get('bvid') else str(vod['aid']), 'vod_name': self.removeHtmlTags(self.cleanText(str(vod.get('title') or ''))), 'vod_pic': pic, 'vod_remarks': str(vod.get('duration') or '')})
+		except Exception:
+			pass
+		if not videos:
+			data = self._api('https://api.bilibili.com/x/web-interface/search/all/v2', cookie=cookie, params=params)
+			try:
+				for grp in (data.get('data') or {}).get('result') or []:
+					if isinstance(grp, dict) and grp.get('result_type') == 'video':
+						for vod in grp.get('data') or []:
+							if isinstance(vod, dict) and vod.get('aid'):
+								pic = str(vod.get('pic') or '')
+								videos.append({'vod_id': ('bvid&&&' + str(vod['bvid'])) if vod.get('bvid') else str(vod['aid']), 'vod_name': self.removeHtmlTags(self.cleanText(str(vod.get('title') or ''))), 'vod_pic': ('https:' + pic) if pic.startswith('//') else pic, 'vod_remarks': str(vod.get('duration') or '')})
+			except Exception:
+				pass
+		return videos, pagecount
+
+	def getCookie(self, cookie='{}'):
 		if '{' in cookie and '}' in cookie:
 			cookies = json.loads(cookie)
 		else:
@@ -675,12 +674,16 @@ class Spider(Spider):  # 元类 默认的元类 type
 			return cookies, imgKey, subKey
 
 		header = {
-			"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/94.0.4606.54 Safari/537.36"
+			"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/94.0.4606.54 Safari/537.36",
+			"Accept-Encoding": "gzip, deflate",
+			"Referer": "https://www.bilibili.com"
 		}
-		r = requests.get("http://api.bilibili.com/x/web-interface/nav", cookies=cookies, headers=header, timeout=10)
-		data = json.loads(r.text)
-		code = data["code"]
-		if code == 0:
+		try:
+			r = requests.get("https://api.bilibili.com/x/web-interface/nav", cookies=cookies, headers=header, timeout=10)
+			data = json.loads(r.text)
+		except Exception:
+			data = {}
+		if (data.get("data") or {}).get("wbi_img"):
 			imgKey = data['data']['wbi_img']['img_url'].rsplit('/', 1)[1].split('.')[0]
 			subKey = data['data']['wbi_img']['sub_url'].rsplit('/', 1)[1].split('.')[0]
 			self.setCache('bblogin', {'imgKey': imgKey, 'subKey': subKey, 'expiresAt': int(time.time()) + 1200})
@@ -691,36 +694,37 @@ class Spider(Spider):  # 元类 默认的元类 type
 		subKey = ''
 		return cookies, imgKey, subKey
 
-	def getUserid(self, cookie):
-		# 获取自己的userid(cookies拥有者)
+	def getUserid(self, cookie=None):
+
 		url = 'http://api.bilibili.com/x/space/myinfo'
 		r = self.fetch(url, cookies=cookie, headers=self.header, timeout=5)
 		data = json.loads(self.cleanText(r.text))
 		if data['code'] == 0:
 			return data['data']['mid']
 
-	def removeHtmlTags(self, src):
+	def removeHtmlTags(self, src=''):
 		from re import sub, compile
 		clean = compile('<.*?>')
 		return sub(clean, '', src)
 
-	def encWbi(self, params, imgKey, subKey):
+	def encWbi(self, params=None, imgKey='', subKey=''):
+		params = dict(params or {})
 		from hashlib import md5
 		from functools import reduce
 		from urllib.parse import urlencode
 		mixinKeyEncTab = [46, 47, 18, 2, 53, 8, 23, 32, 15, 50, 10, 31, 58, 3, 45, 35, 27, 43, 5, 49, 33, 9, 42, 19, 29, 28, 14, 39, 12, 38, 41, 13, 37, 48, 7, 16, 24, 55, 40, 61, 26, 17, 0, 1, 60, 51, 30, 4, 22, 25, 54, 21, 56, 59, 6, 63, 57, 62, 11, 36, 20, 34, 44, 52]
 		orig = imgKey + subKey
 		mixinKey = reduce(lambda s, i: s + orig[i], mixinKeyEncTab, '')[:32]
-		params['wts'] = round(time.time())  # 添加 wts 字段
-		params = dict(sorted(params.items()))  # 按照 key 重排参数
-		# 过滤 value 中的 "!'()*" 字符
+		params['wts'] = round(time.time())
+		params = dict(sorted(params.items()))
+
 		params = {
 			k: ''.join(filter(lambda chr: chr not in "!'()*", str(v)))
 			for k, v
 			in params.items()
 		}
-		query = urlencode(params)  # 序列化参数
-		params['w_rid'] = md5((query + mixinKey).encode()).hexdigest()  # 计算 w_rid
+		query = urlencode(params)
+		params['w_rid'] = md5((query + mixinKey).encode()).hexdigest()
 		return params
 
 	retry = 0
