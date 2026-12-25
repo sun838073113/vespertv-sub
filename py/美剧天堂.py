@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 import sys
 import re
 import html as html_mod
@@ -8,16 +7,16 @@ import requests
 sys.path.append('..')
 from base.spider import Spider
 
-
 class Spider(Spider):
     def getName(self):
         return "美剧天堂"
 
-    def init(self, context, extend=""):
+    def init(self, extend="", context=None):
         self.host = "https://www.meijutt.cc"
         self.headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36',
             'Referer': self.host,
+            'Accept-Encoding': 'gzip, deflate',
         }
         self.session = requests.Session()
         self.session.verify = False
@@ -58,8 +57,7 @@ class Spider(Spider):
         text = re.sub(r'<[^>]+>', '', html_str).strip() if html_str else ''
         return html_mod.unescape(text)
 
-    # ==================== 首页 ====================
-    def homeContent(self, filter):
+    def homeContent(self, filter=False):
         classes = [
             {"type_id": "1", "type_name": "魔幻科幻"},
             {"type_id": "2", "type_name": "灵异惊悚"},
@@ -68,7 +66,12 @@ class Spider(Spider):
             {"type_id": "5", "type_name": "选秀综艺"},
             {"type_id": "6", "type_name": "动漫卡通"},
         ]
-        return {"class": classes, "filters": {}}
+        result = {"class": classes, "filters": {}}
+        try:
+            result["list"] = self.homeVideoContent().get("list", [])
+        except Exception:
+            result["list"] = []
+        return result
 
     def homeVideoContent(self):
         r = self._get('/')
@@ -101,8 +104,7 @@ class Spider(Spider):
                 break
         return {"list": videos}
 
-    # ==================== 分类 ====================
-    def categoryContent(self, tid, pg, filter, extend):
+    def categoryContent(self, tid="1", pg=1, filter=False, extend=None):
         pg = int(pg) if str(pg).isdigit() else 1
         if pg == 1:
             url = f'/mjtt/{tid}.html'
@@ -127,6 +129,14 @@ class Spider(Spider):
                 "vod_pic": pic,
                 "vod_remarks": f"评分 {score}",
             })
+        if not videos:
+            seen = set()
+            for href, title in re.findall(r'href="(/meijutt/\d+\.html)"[^>]*title="([^"]*)"', html):
+                if href in seen:
+                    continue
+                seen.add(href)
+                pic_m = re.search(rf'href="{re.escape(href)}"[^>]*>.*?<img[^>]*(?:data-original|data-src|src)="([^"]*)"', html, re.S)
+                videos.append({"vod_id": href, "vod_name": title, "vod_pic": pic_m.group(1) if pic_m else ''})
         page_match = re.search(r'href="[^"]*-(\d+)\.html"[^>]*>\s*末页', html)
         if not page_match:
             page_match = re.search(r'href="[^"]*-(\d+)\.html"[^>]*>\s*>', html)
@@ -141,8 +151,7 @@ class Spider(Spider):
             "total": pagecount * 20,
         }
 
-    # ==================== 详情 ====================
-    def detailContent(self, ids):
+    def detailContent(self, ids=None):
         try:
             vod_id = ids[0] if isinstance(ids, list) else ids
             if not vod_id.startswith('http'):
@@ -155,7 +164,7 @@ class Spider(Spider):
             return {"list": []}
 
     def _parse_detail(self, html, url):
-        vod = {}
+        vod = {'vod_id': url}
         m = re.search(r'<div class="info-title"><span>(【.*?】)</span><h1>([^<]+)</h1>\((\d{4})\)</div>', html)
         if m:
             vod['vod_name'] = m.group(2).strip()
@@ -211,6 +220,10 @@ class Spider(Spider):
                 for ep_url, ep_name in episodes:
                     ep_list.append(f"{ep_name}${self.host}{ep_url}")
                 sources[tab_name] = ep_list
+        if not sources:
+            eps = re.findall(r'href="(/meijuplay/[^"]+)"[^>]*>([^<]+)', html)
+            if eps:
+                sources['在线播放'] = [f"{name.strip()}${self.host}{ep_url}" for ep_url, name in eps]
         gvar_matches = re.findall(r'var\s+GvodUrls\d+\s*=\s*"([^"]*)"', html)
         for gvar in gvar_matches:
             parts = gvar.split('###')
@@ -251,8 +264,7 @@ class Spider(Spider):
         vod['vod_play_url'] = '$$$'.join(source_urls) if source_urls else ''
         return {"list": [vod]}
 
-    # ==================== 播放 ====================
-    def playerContent(self, flag, id, vipFlags):
+    def playerContent(self, flag="", id="", vipFlags=None):
         if '/meijuplay/' in id:
             m3u8 = self._get_m3u8(id)
             if m3u8:
@@ -292,4 +304,25 @@ class Spider(Spider):
             pass
         return None
 
+    def searchContent(self, key="", quick=False, pg="1"):
+        r = self._post('/search.php', {'searchword': key})
+        if not r:
+            return {"list": [], "page": 1, "pagecount": 1}
+        videos = []
+        seen = set()
+        for href, title in re.findall(r'href="(/meijutt/\d+\.html)"[^>]*title="([^"]*)"', r.text):
+            if href in seen:
+                continue
+            seen.add(href)
+            pic_m = re.search(rf'href="{re.escape(href)}"[^>]*>.*?<img[^>]*(?:data-original|data-src|src)="([^"]*)"', r.text, re.S)
+            videos.append({"vod_id": href, "vod_name": title, "vod_pic": pic_m.group(1) if pic_m else ''})
+        return {"list": videos, "page": 1, "pagecount": 1}
 
+    def isVideoFormat(self, url=""):
+        return bool(re.search(r"\.(?:m3u8|mp4|flv)(?:\?|$)", url or "", re.I))
+
+    def manualVideoCheck(self):
+        return False
+
+    def localProxy(self, param=None):
+        return {"code": 404, "content": b"", "headers": {}}

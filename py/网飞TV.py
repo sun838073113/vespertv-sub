@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-"""Wangfei TVBox source with dynamic playback-line discovery."""
 
 import ast
 import base64
@@ -25,14 +23,12 @@ try:
     from base.spider import Spider as BaseSpider
 except ImportError:
     class BaseSpider:
-        """Small fallback used by offline tests outside TVBox."""
 
         def __init__(self):
             pass
 
         def getProxyUrl(self):
             return ""
-
 
 class Spider(BaseSpider):
     DEFAULT_HOST = "https://www.wangfei.tv"
@@ -79,7 +75,7 @@ class Spider(BaseSpider):
         self.host = self.DEFAULT_HOST
         self.ua = self.DEFAULT_UA
         self.cookie = ""
-        self.timeout = 15
+        self.timeout = 10
         self.use_cffi = False
         self.proxy_enabled = False
         self.session = requests.Session()
@@ -91,7 +87,7 @@ class Spider(BaseSpider):
         self.host = str(config.get("host") or self.DEFAULT_HOST).strip().rstrip("/")
         self.ua = str(config.get("ua") or self.DEFAULT_UA).strip()
         self.cookie = str(config.get("cookie") or "").strip()
-        self.timeout = self._safe_int(config.get("timeout"), 15, 5, 60)
+        self.timeout = self._safe_int(config.get("timeout"), 10, 5, 15)
         self.use_cffi = self._as_bool(config.get("use_cffi"), False)
         self.proxy_enabled = self._as_bool(config.get("proxy"), False)
         self.session = requests.Session()
@@ -154,6 +150,7 @@ class Spider(BaseSpider):
                 "image/avif,image/webp,*/*;q=0.8"
             ),
             "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.6",
+            "Accept-Encoding": "gzip, deflate",
             "Cache-Control": "no-cache",
             "Pragma": "no-cache",
         }
@@ -292,7 +289,12 @@ class Spider(BaseSpider):
         except Exception:
             pass
     def homeContent(self, filter=False):
-        return {"class": list(self.CLASSES), "filters": {}}
+        result = {"class": list(self.CLASSES), "filters": {}}
+        try:
+            result["list"] = self.homeVideoContent().get("list", [])
+        except Exception:
+            result["list"] = []
+        return result
 
     def homeVideoContent(self):
         source = self._get_text(self.host + "/", referer=self.host + "/")
@@ -434,7 +436,7 @@ class Spider(BaseSpider):
                     return videos, source
         return [], last_source
 
-    def categoryContent(self, tid, pg, filter=False, extend=None):
+    def categoryContent(self, tid="1", pg=1, filter=False, extend=None):
         page = self._safe_int(pg, 1, 1)
         tid = str(tid or "1")
         if page == 1:
@@ -455,7 +457,7 @@ class Spider(BaseSpider):
             "total": pagecount * max(len(videos), 1),
         }
 
-    def searchContent(self, key, quick, pg="1"):
+    def searchContent(self, key="", quick=False, pg="1"):
         page = self._safe_int(pg, 1, 1)
         keyword = quote(unquote(str(key or "").strip()), safe="")
         if not keyword:
@@ -475,7 +477,7 @@ class Spider(BaseSpider):
             "limit": len(videos),
             "total": pagecount * max(len(videos), 1),
         }
-    def detailContent(self, ids):
+    def detailContent(self, ids=None):
         raw_id = ids[0] if isinstance(ids, (list, tuple)) and ids else ids
         raw_id = str(raw_id or "").strip()
         if not raw_id:
@@ -850,7 +852,7 @@ class Spider(BaseSpider):
             name = self._safe_label(name, "\u64ad\u653e")
             episodes.append(f"{name}${absolute}")
         return episodes
-    def playerContent(self, flag, id, vipFlags=None):
+    def playerContent(self, flag="", id="", vipFlags=None):
 
         play_url = self._absolute(str(id or ""), self.host)
         headers = self._play_headers(play_url)
@@ -1061,7 +1063,7 @@ class Spider(BaseSpider):
         except Exception:
             return ""
 
-    def localProxy(self, param):
+    def localProxy(self, param=None):
         params = param or {}
         mode = self._param_value(params, "mode") or "segment"
         real_url = self._b64_decode(self._param_value(params, "url"))
@@ -1134,12 +1136,11 @@ class Spider(BaseSpider):
         lower = unquote(str(url or "")).lower()
         return any(keyword in lower for keyword in self.AD_KEYWORDS)
 
-    def isVideoFormat(self, url):
+    def isVideoFormat(self, url=""):
         return self._is_media_url(url)
 
     def manualVideoCheck(self):
         return False
-
 
 if __name__ == "__main__":
     spider = Spider()

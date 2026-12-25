@@ -1,4 +1,4 @@
-#coding=utf-8
+             
 import sys
 import re
 import json
@@ -14,7 +14,8 @@ class Spider(Spider):
         self.session = requests.Session()
         self.session.headers.update({
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-            'Referer': 'https://www.cd-zj.com/'
+            'Referer': 'https://www.cd-zj.com/',
+            'Accept-Encoding': 'gzip, deflate'
         })
         self.cateManual = {
             '\u7535\u5f71': '1',
@@ -31,13 +32,13 @@ class Spider(Spider):
         pass
 
     def getName(self):
-        return "\u67ab\u53f64K\u5907\u7528"
+        return "\u89c2\u98ce\u5f71\u89c6"
 
     def isVideoFormat(self, url):
-        pass
+        return bool(re.match(r".*\.(m3u8|mp4)(\?.*)?$", url or "", re.I))
 
     def manualVideoCheck(self):
-        pass
+        return False
 
     def _clean(self, text):
         if not text:
@@ -47,9 +48,9 @@ class Spider(Spider):
         text = ' '.join(text.split())
         return text.strip()
 
-    def _get(self, url):
+    def _get(self, url, params=None):
         try:
-            r = self.session.get(url, timeout=15)
+            r = self.session.get(url, params=params, timeout=10)
             r.encoding = 'utf-8'
             return r.text
         except:
@@ -66,10 +67,11 @@ class Spider(Spider):
             return m.group(1)
         return ''
 
-    def homeContent(self, filter):
+    def homeContent(self, filter=False):
         result = {'class': [], 'filters': {}, 'list': [], 'parse': 0, 'jx': 0}
         for k, v in self.cateManual.items():
             result['class'].append({'type_id': str(v), 'type_name': k})
+        result['list'] = self.homeVideoContent().get('list', [])
         return result
 
     def homeVideoContent(self):
@@ -104,7 +106,7 @@ class Spider(Spider):
             print(f'homeVideoContent error: {e}')
         return {'list': videos, 'parse': 0, 'jx': 0}
 
-    def categoryContent(self, tid, pg, filter, extend):
+    def categoryContent(self, tid, pg=1, filter=False, extend=None):
         result = {'list': [], 'parse': 0, 'jx': 0}
         page = int(pg) if pg else 1
         try:
@@ -195,14 +197,14 @@ class Spider(Spider):
             play_from = []
             play_url = []
 
-            # \u627e anthology-tab \u533a\u5757\u5185\u7684\u6240\u6709 <a class="swiper-slide">
+                                                                                                
             tab_block = re.search(r'class="anthology-tab[^"]*"[^>]*>(.*?)</div>\s*</div>', html, re.DOTALL)
             if tab_block:
                 tabs = re.findall(r'<a[^>]*class="swiper-slide"[^>]*>(.*?)</a>', tab_block.group(1), re.DOTALL)
             else:
                 tabs = []
 
-            # \u627e\u6240\u6709 anthology-list-box \u533a\u5757
+                                                                
             panels = re.findall(r'class="anthology-list-box[^"]*"[^>]*>(.*?)</div>\s*</div>', html, re.DOTALL)
 
             for i, tab in enumerate(tabs):
@@ -236,7 +238,7 @@ class Spider(Spider):
             print(f'detailContent error: {e}')
         return result
 
-    def playerContent(self, flag, id, vipFlags):
+    def playerContent(self, flag, id, vipFlags=None):
         result = {}
         try:
             play_url = id
@@ -245,7 +247,7 @@ class Spider(Spider):
 
             html = self._get(play_url)
 
-            # \u4f18\u5148\u4ece player_aaaa JSON \u63d0\u53d6 m3u8 \u76f4\u94fe
+                                                                                
             m = re.search(r'player_aaaa\s*=\s*(\{.+?\})\s*<', html)
             if m:
                 try:
@@ -263,7 +265,7 @@ class Spider(Spider):
                 except:
                     pass
 
-            # \u5907\u7528: \u4ece\u9875\u9762\u4e2d\u627e m3u8 \u94fe\u63a5
+                                                                            
             m = re.search(r'url":\s*"(https?://[^"]*\.m3u8[^"]*)"', html)
             if m:
                 result['parse'] = 0
@@ -275,7 +277,7 @@ class Spider(Spider):
                 }
                 return result
 
-            # \u5907\u7528: iframe
+                                  
             m = re.search(r'<iframe[^>]+src="([^"]+)"', html)
             if m:
                 result['parse'] = 1
@@ -301,7 +303,7 @@ class Spider(Spider):
             result['header'] = {}
         return result
 
-    def searchContent(self, key, quick, pg='1'):
+    def searchContent(self, key, quick=False, pg='1'):
         result = {'list': [], 'parse': 0, 'jx': 0}
         page = int(pg) if pg else 1
         try:
@@ -310,7 +312,7 @@ class Spider(Spider):
             if page > 1:
                 params['page'] = page
 
-            html = self._get(url)
+            html = self._get(url, params=params)
             seen = set()
             for m in re.finditer(r'href="(/detail/\d+\.html)"[^>]*title="([^"]*)"', html):
                 href = m.group(1)
@@ -339,5 +341,11 @@ class Spider(Spider):
             print(f'searchContent error: {e}')
         return result
 
-    def localProxy(self, params):
+    def localProxy(self, params=None):
         return [200, "video/MP2T", {}, ""]
+
+    def getProxyUrl(self):
+        return super().getProxyUrl() if hasattr(super(), "getProxyUrl") else ""
+
+    def destroy(self):
+        pass

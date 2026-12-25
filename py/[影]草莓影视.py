@@ -1,16 +1,4 @@
-# coding=utf-8
-"""
-目标站: 草莓影视 (artcoast.cc)
-模板: 苹果CMS 静态 HTML 解析 (quartz 模板)
-站点类型: 综合影视
-核心逻辑: 解析 /cid 列表、/vid 详情、/pid 播放页提取 m3u8
-支持: 首页、分类、搜索、详情、播放
-接口规律:
-  列表/分类 : /cid/{cid}-{page}.html
-  搜索      : /search.html?wd={key}&page={page}
-  详情      : /vid/{id}.html
-  播放页    : /pid/{id}-{line}-{ep}.html  -> 内含 player_xxxx 变量, url 字段即 m3u8 直链
-"""
+              
 import re
 import sys
 import json
@@ -19,7 +7,6 @@ import urllib.parse
 sys.path.append('..')
 from base.spider import Spider
 
-
 class Spider(Spider):
     def init(self, extend=""):
         self.site_url = "https://artcoast.cc"
@@ -27,10 +14,11 @@ class Spider(Spider):
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
             'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
             'Accept-Language': 'zh-CN,zh;q=0.9',
+            'Accept-Encoding': 'gzip, deflate',
             'Referer': self.site_url + "/",
         }
         self.default_pic = "https://pic.rmb.bdstatic.com/bjh/user/default.png"
-        # 分类映射: cid -> 中文名 (取自站点导航)
+                                   
         self.categories = {
             "1": "电影", "2": "电视剧", "3": "综艺剧场", "4": "动漫大全",
             "6": "动作片", "7": "喜剧片", "8": "爱情片", "9": "科幻片",
@@ -39,12 +27,11 @@ class Spider(Spider):
             "20": "国产", "21": "日韩", "22": "欧美", "23": "港台", "24": "海外",
         }
 
-    # ========== 工具方法 ==========
+                                
 
     def _get(self, url):
-        """用框架的 fetch 拉取页面，返回文本；失败返回空串"""
         try:
-            resp = self.fetch(url, headers=self.headers)
+            resp = self.fetch(url, headers=self.headers, timeout=10)
             if resp and getattr(resp, 'text', None):
                 return resp.text
         except Exception:
@@ -52,7 +39,6 @@ class Spider(Spider):
         return ""
 
     def _parse_list(self, html):
-        """从列表/首页/搜索页解析视频卡片 -> vod 字典列表"""
         videos = []
         seen = set()
         for art in re.findall(r'<article class="quartz-card.*?</article>', html, re.S):
@@ -93,13 +79,12 @@ class Spider(Spider):
         return videos
 
     def _calc_pagecount(self, html, pattern):
-        """从分页链接中找最大页码"""
         nums = [int(n) for n in re.findall(pattern, html)]
         return max(nums) if nums else 0
 
-    # ========== 首页 ==========
+                              
 
-    def homeContent(self, filter):
+    def homeContent(self, filter=False):
         categories = [{"type_id": k, "type_name": v} for k, v in self.categories.items()]
         html = self._get(self.site_url + "/")
         videos = self._parse_list(html)
@@ -110,9 +95,9 @@ class Spider(Spider):
         videos = self._parse_list(html)
         return {"list": videos[:30]}
 
-    # ========== 分类 ==========
+                              
 
-    def categoryContent(self, tid, pg, filter, extend):
+    def categoryContent(self, tid, pg=1, filter=False, extend=None):
         pg = int(pg) if pg else 1
         url = self.site_url + "/cid/{0}-{1}.html".format(tid, pg)
         html = self._get(url)
@@ -126,9 +111,9 @@ class Spider(Spider):
             "total": 0,
         }
 
-    # ========== 搜索 ==========
+                              
 
-    def searchContent(self, key, quick, pg="1"):
+    def searchContent(self, key, quick=False, pg="1"):
         pg = int(pg) if pg else 1
         q = urllib.parse.quote(key)
         url = self.site_url + "/search.html?wd={0}&page={1}".format(q, pg)
@@ -143,7 +128,7 @@ class Spider(Spider):
             "total": 0,
         }
 
-    # ========== 详情 ==========
+                              
 
     def detailContent(self, ids):
         if not ids:
@@ -153,26 +138,26 @@ class Spider(Spider):
         if not html:
             return {"list": []}
 
-        # 标题 (从 <title> 去掉站点后缀)
+                               
         title = re.search(r'<title>([^<]+)</title>', html)
         title = title.group(1).split(' - ')[0].strip() if title else ""
 
-        # 海报
+            
         pic = re.search(r'<img[^>]+src="([^"]+)"[^>]+alt="{0}"'.format(re.escape(title)), html)
         if not pic:
             pic = re.search(r'data-src="([^"]+)"', html)
         pic = pic.group(1) if pic else self.default_pic
 
-        # 简介
+            
         content = re.search(r'<p class="description">([^<]*)</p>', html)
         content = content.group(1).strip() if content else ""
 
-        # 年份 / 地区 / 类型 (detail-meta: <span>2025</span><span>其它</span><span>奇幻,爱情,喜剧</span>)
+                                                                                           
         year = area = type_name = ""
         meta = re.search(r'<p class="detail-meta">(.*?)</p>', html, re.S)
         if meta:
             spans = re.findall(r'<span>(.*?)</span>', meta.group(1), re.S)
-            # spans[0] 是评分, 之后依次是 年份/地区/类型
+                                          
             vals = [re.sub(r'<[^>]+>', '', s).strip() for s in spans]
             vals = [v for v in vals if v and '分' not in v]
             if len(vals) >= 1:
@@ -182,7 +167,7 @@ class Spider(Spider):
             if len(vals) >= 3:
                 type_name = vals[2]
 
-        # 导演 / 主演
+                 
         def _extract_cast(label):
             blk = re.search(label + r'[：:]\s*(.*?)(?:<span>|</p>)', html, re.S)
             if not blk:
@@ -193,7 +178,7 @@ class Spider(Spider):
         director = _extract_cast(r'导演')
         actor = _extract_cast(r'主演')
 
-        # 播放源与选集
+                
         play_from = []
         play_url = []
         for blk in re.findall(r'<div class="play-source">(.*?)</div>\s*</div>', html, re.S):
@@ -208,7 +193,7 @@ class Spider(Spider):
                 play_from.append(line_name)
                 play_url.append("#".join(ep_list))
 
-        # 兜底
+            
         if not play_from:
             play_from.append("默认线路")
             play_url.append("播放${0}/vid/{1}.html".format(self.site_url, vid))
@@ -227,14 +212,9 @@ class Spider(Spider):
             "vod_play_url": "$$$".join(play_url),
         }]}
 
-    # ========== 播放 ==========
+                              
 
-    def playerContent(self, flag, id, vipFlags):
-        """获取播放链接
-
-        id 格式: ep_title$pid_full_url (从 vod_play_url 拆分而来)
-        pid 播放页内含 player_xxxx 变量, url 字段即 m3u8 直链
-        """
+    def playerContent(self, flag, id, vipFlags=None):
         play_url = id
         if "$" in id:
             play_url = id.split("$")[-1]
@@ -242,7 +222,7 @@ class Spider(Spider):
         if not play_url:
             return {"parse": 1, "url": id, "header": self.headers}
 
-        # /pid/ 播放页: 提取 m3u8 直链
+                               
         if "/pid/" in play_url:
             html = self._get(play_url)
             m = re.search(r'"url"\s*:\s*"([^"]*?\.m3u8[^"]*)"', html)
@@ -259,7 +239,7 @@ class Spider(Spider):
                     }
                 }
 
-        # 已经是 m3u8 / mp4 直链
+                           
         if '.m3u8' in play_url or '.mp4' in play_url:
             return {
                 "parse": 0,
@@ -270,9 +250,24 @@ class Spider(Spider):
                 }
             }
 
-        # 其它情况交给 webview 嗅探
+                           
         return {
             "parse": 1,
             "url": play_url,
             "header": self.headers
         }
+
+    def localProxy(self, param=None):
+        return [404, "text/plain", {}, ""]
+
+    def isVideoFormat(self, url):
+        return bool(re.match(r".*\.(m3u8|mp4)(\?.*)?$", url or "", re.I))
+
+    def manualVideoCheck(self):
+        return False
+
+    def getProxyUrl(self):
+        return super().getProxyUrl() if hasattr(super(), "getProxyUrl") else ""
+
+    def destroy(self):
+        pass

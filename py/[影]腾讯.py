@@ -1,7 +1,5 @@
-# coding=utf-8
-# !/usr/bin/python
-# by嗷呜
 import json
+import re
 import sys
 import uuid
 import copy
@@ -9,7 +7,6 @@ sys.path.append('..')
 from base.spider import Spider
 from pyquery import PyQuery as pq
 from concurrent.futures import ThreadPoolExecutor, as_completed
-
 
 class Spider(Spider):
 
@@ -28,11 +25,11 @@ class Spider(Spider):
     def getName(self):
         pass
 
-    def isVideoFormat(self, url):
-        pass
+    def isVideoFormat(self, url=""):
+        return bool(url and (".m3u8" in url or ".mp4" in url))
 
     def manualVideoCheck(self):
-        pass
+        return False
 
     def destroy(self):
         pass
@@ -44,10 +41,11 @@ class Spider(Spider):
     headers = {
         'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/109.0.5410.0 Safari/537.36',
         'origin': host,
-        'referer': f'{host}/'
+        'referer': f'{host}/',
+        'Accept-Encoding': 'gzip, deflate'
     }
 
-    def homeContent(self, filter):
+    def homeContent(self, filter=False):
         cdata = {
             "电视剧": "100113",
             "电影": "100173",
@@ -58,42 +56,13 @@ class Spider(Spider):
             "短剧": "110755"
         }
         result = {}
-        classes = []
-        filters = {}
-        for k in cdata:
-            classes.append({
-                'type_name': k,
-                'type_id': cdata[k]
-            })
-        with ThreadPoolExecutor(max_workers=len(classes)) as executor:
-            futures = [executor.submit(self.get_filter_data, item['type_id']) for item in classes]
-            for future in futures:
-                cid, data = future.result()
-                if not data.get('data', {}).get('module_list_datas'):
-                    continue
-                filter_dict = {}
-                try:
-                    items = data['data']['module_list_datas'][-1]['module_datas'][-1]['item_data_lists']['item_datas']
-                    for item in items:
-                        if not item.get('item_params', {}).get('index_item_key'):
-                            continue
-                        params = item['item_params']
-                        filter_key = params['index_item_key']
-                        if filter_key not in filter_dict:
-                            filter_dict[filter_key] = {
-                                'key': filter_key,
-                                'name': params['index_name'],
-                                'value': []
-                            }
-                        filter_dict[filter_key]['value'].append({
-                            'n': params['option_name'],
-                            'v': params['option_value']
-                        })
-                except (IndexError, KeyError):
-                    continue
-                filters[cid] = list(filter_dict.values())
+        classes = [{'type_name': k, 'type_id': v} for k, v in cdata.items()]
         result['class'] = classes
-        result['filters'] = filters
+        result['filters'] = {}
+        try:
+            result['list'] = self.homeVideoContent().get('list', [])
+        except Exception:
+            result['list'] = []
         return result
 
     def homeVideoContent(self):
@@ -126,10 +95,23 @@ class Spider(Spider):
                                             'vod_year': tag.get('tag_2', {}).get('text'),
                                             'vod_remarks': tag.get('tag_4', {}).get('text')
                                         })
+        if not vlist:
+            try:
+                rsp = self.fetch(self.host, headers=self.headers, timeout=10)
+                text = rsp.text if hasattr(rsp, 'text') else str(rsp)
+                seen = set()
+                for name, cid, pic in re.findall(r'"name":"([^"]+)","url":"https://v\.qq\.com/x/cover/([A-Za-z0-9]+)(?:/[A-Za-z0-9]+)?\.html"(?:,"description":"[^"]*")?,"image":"([^"]+)"', text):
+                    if cid in seen:
+                        continue
+                    seen.add(cid)
+                    vlist.append({'vod_id': cid, 'vod_name': name, 'vod_pic': pic.replace('\\/', '/'), 'vod_remarks': ''})
+            except Exception:
+                pass
         return {'list': vlist}
 
-    def categoryContent(self, tid, pg, filter, extend):
+    def categoryContent(self, tid="100113", pg=1, filter=False, extend=None):
         result = {}
+        extend = extend if isinstance(extend, dict) else {}
         params = {
             "sort": extend.get('sort', '75'),
             "attr": extend.get('attr', '-1'),
@@ -145,9 +127,12 @@ class Spider(Spider):
             self.body = self.dbody.copy()
         self.body['page_params']['channel_id'] = tid
         self.body['page_params']['filter_params'] = self.josn_to_params(params)
-        data = self.post(
-            f'{self.apihost}/trpc.universal_backend_service.page_server_rpc.PageServer/GetPageData?video_appid=1000005&vplatform=2&vversion_name=8.9.10&new_mark_label_enabled=1',
-            json=self.body, headers=self.headers).json()
+        try:
+            data = self.post(
+                f'{self.apihost}/trpc.universal_backend_service.page_server_rpc.PageServer/GetPageData?video_appid=1000005&vplatform=2&vversion_name=8.9.10&new_mark_label_enabled=1',
+                json=self.body, headers=self.headers).json()
+        except Exception:
+            return {'list': [], 'page': pg, 'pagecount': 1, 'limit': 90, 'total': 0}
         ndata = data['data']
         if ndata['has_next_page']:
             result['pagecount'] = 9999
@@ -175,7 +160,7 @@ class Spider(Spider):
         result['total'] = 999999
         return result
 
-    def detailContent(self, ids):
+    def detailContent(self, ids=None):
         vbody = {
             "page_params": {
                 "req_from": "web",
@@ -230,13 +215,16 @@ class Spider(Spider):
         except Exception as e:
             return self.handle_exception(e, "Error processing detail")
 
-    def searchContent(self, key, quick, pg="1"):
+    def searchContent(self, key="", quick=False, pg="1"):
         body = {"version": "24072901", "clientType": 1, "filterValue": "", "uuid": str(uuid.uuid4()), "retry": 0,
                 "query": key, "pagenum": int(pg) - 1, "pagesize": 30, "queryFrom": 0, "searchDatakey": "",
                 "transInfo": "", "isneedQc": True, "preQid": "", "adClientInfo": "",
                 "extraInfo": {"isNewMarkLabel": "1", "multi_terminal_pc": "1"}}
-        data = self.post(f'{self.apihost}/trpc.videosearch.mobile_search.MultiTerminalSearch/MbSearch?vplatform=2',
-                         json=body, headers=self.headers).json()
+        try:
+            data = self.post(f'{self.apihost}/trpc.videosearch.mobile_search.MultiTerminalSearch/MbSearch?vplatform=2',
+                             json=body, headers=self.headers).json()
+        except Exception:
+            return {'list': [], 'page': pg}
         vlist = []
         for k in data['data']['areaBoxList'][-1]['itemList']:
             if k.get('doc', {}).get('id'):
@@ -258,14 +246,14 @@ class Spider(Spider):
                 })
         return {'list': vlist, 'page': pg}
 
-    def playerContent(self, flag, id, vipFlags):
-        ids = id.split('@')
-        url = f"{self.host}/x/cover/{ids[0]}/{ids[1]}.html"
+    def playerContent(self, flag="", id="", vipFlags=None):
+        ids = str(id or '').split('@')
+        url = f"{self.host}/x/cover/{ids[0]}/{ids[1]}.html" if len(ids) > 1 else f"{self.host}/x/cover/{ids[0]}.html"
         parse_url = f"https://jx.xmflv.com/?url={url}"
-        return {'parse': 1, 'url': parse_url, 'header': ''}
+        return {'parse': 1, 'url': parse_url, 'header': {}}
         
-    def localProxy(self, param):
-        pass
+    def localProxy(self, param=None):
+        return {"code": 404, "content": b"", "headers": {}}
 
     def gethtml(self, url):
         rsp = self.fetch(url, headers=self.headers)
@@ -286,7 +274,6 @@ class Spider(Spider):
                 f'{self.apihost}/trpc.universal_backend_service.page_server_rpc.PageServer/GetPageData?video_appid=3000010&vplatform=2&vversion_name=8.2.96',
                 json=body, headers=self.headers
             ).json()
-            # print(body)
             return vdata
         except Exception as e:
             print(f"Error in get_vdata: {str(e)}")
@@ -326,7 +313,7 @@ class Spider(Spider):
 
     def handle_exception(self, e, message):
         print(f"{message}: {str(e)}")
-        return {'list': [{'vod_play_from': '哎呀翻车啦', 'vod_play_url': '翻车啦#555'}]}
+        return {'list': []}
 
     def process_tabs(self, data, body, ids):
         try:
@@ -363,5 +350,4 @@ class Spider(Spider):
                 continue
             query.append(f"{k}={v}")
         return "&".join(query)
-
 

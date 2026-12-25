@@ -1,9 +1,3 @@
-# -*- coding: utf-8 -*-
-# ============ 饭搭子影视 源 (fdzys.com / 发布页 fdzys666.xyz) ============
-# 类型: 苹果CMS(myui模板) 电影/剧集/动漫/综艺/短剧/体育
-# 接口: homeContent/homeVideoContent/categoryContent/detailContent/searchContent/playerContent/isVideoFormat
-# 播放链: 详情页 player_aaaa.url(share) → share页 const url → m3u8直链(带Referer)
-# 兼容: Python ≤3.8 (TVBox内置), 无3.9+ API
 import sys, re, json
 from urllib.parse import quote
 
@@ -15,16 +9,14 @@ except ImportError:
         def fetch(self, url, headers=None, **kw):
             import requests as rq
             kw.pop('timeout', None)
-            r = rq.get(url, headers=headers, timeout=15, **kw)
+            r = rq.get(url, headers=headers, timeout=10, **kw)
             r.encoding = 'utf-8'
             return r
 
-# ============ ★ CONFIG ============
-HOST = 'https://fdzys.com'   # ★ 主域(发布页 fdzys666.xyz 可获取备用线路 fdzys.net/fdzys.com)
+HOST = 'https://fdzys.com'
 UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
 VIDEO_EXTS = 'm3u8|mp4|flv|mkv|avi|ts'
 
-# 一级分类 (type_id = 站内路径)
 CATEGORIES = [
     {'type_id': 'movie', 'type_name': '电影'},
     {'type_id': 'tv', 'type_name': '电视剧'},
@@ -34,7 +26,6 @@ CATEGORIES = [
     {'type_id': 'tiyu', 'type_name': '体育'},
 ]
 
-# 二级分类展平 (type_id = 一级/二级)
 SUB_CATS = {
     'movie': [('dongzuo', '动作'), ('xiju', '喜剧'), ('aiqing', '爱情'), ('kehuan', '科幻'), ('kongbupian', '恐怖')],
     'tv': [('guochan', '国产剧'), ('oumei', '欧美剧'), ('riben', '日本剧'), ('hanguo', '韩国剧')],
@@ -44,11 +35,10 @@ SUB_CATS = {
     'duanju': [],
 }
 
-# 地区/年份筛选 (对影视大类生效, URL后缀 -code)
 AREA_FILTER = [('dalu', '大陆'), ('xianggang', '香港'), ('taiwan', '台湾'), ('meiguo', '美国'),
                ('riben', '日本'), ('hanguo', '韩国'), ('yingguo', '英国'), ('faguo', '法国')]
 YEAR_FILTER = [(str(y), str(y)) for y in range(2026, 2017, -1)]
-FILTER_TYPES = ('movie', 'tv', 'dongman', 'zongyi')  # 挂筛选的大类
+FILTER_TYPES = ('movie', 'tv', 'dongman', 'zongyi')
 
 
 def _build_class():
@@ -83,12 +73,11 @@ class Spider(Spider):
         self.filters = _build_filters()
         self._hd = {'User-Agent': self.ua, 'Referer': self.base + '/',
                     'Accept': 'text/html,application/xhtml+xml,*/*;q=0.8',
-                    'Accept-Language': 'zh-CN,zh;q=0.9'}
+                    'Accept-Language': 'zh-CN,zh;q=0.9', 'Accept-Encoding': 'gzip, deflate'}
 
-    # ========== 请求 ==========
     def _get(self, url):
         try:
-            r = self.fetch(url, headers=self._hd, timeout=12000)
+            r = self.fetch(url, headers=self._hd, timeout=8)
             return r.text if hasattr(r, 'text') else str(r)
         except Exception:
             return ''
@@ -102,7 +91,6 @@ class Spider(Spider):
             return 'https:' + u
         return self.base + (u if u.startswith('/') else '/' + u)
 
-    # ========== 列表卡片解析 ==========
     def _items(self, h):
         items, seen = [], set()
         for chunk in h.split('<div class="myui-vodbox-content">')[1:]:
@@ -143,7 +131,6 @@ class Spider(Spider):
             mx = cur + 1
         return mx
 
-    # ========== 首页 ==========
     def homeContent(self, filter=False):
         r = {'class': [{'type_id': k, 'type_name': v} for k, v in self.types.items()]}
         if filter:
@@ -152,10 +139,15 @@ class Spider(Spider):
         return r
 
     def homeVideoContent(self):
+        import time as _time
+        cached = getattr(self, '_home_cache', None)
+        if cached and _time.time() - cached[0] < 300:
+            return {'list': cached[1]}
         h = self._get(self.base)
-        return {'list': self._items(h) if h else []}
+        items = self._items(h) if h else []
+        self._home_cache = (_time.time(), items)
+        return {'list': items}
 
-    # ========== 分类 ==========
     def categoryContent(self, tid, pg=1, filter=False, extend=''):
         try:
             pn = max(int(str(pg)), 1)
@@ -182,7 +174,6 @@ class Spider(Spider):
         return {'page': pn, 'pagecount': self._pagecount(h, pn), 'limit': 24,
                 'total': len(items), 'list': items}
 
-    # ========== 详情(多线路) ==========
     def detailContent(self, ids, quick='1'):
         vid = str(ids[0] if isinstance(ids, list) else ids or '')
         h = self._get(self._abs(vid))
@@ -208,7 +199,6 @@ class Spider(Spider):
             m = re.search(r'detail-intro[^>]*>([\s\S]*?)</(?:p|div)>', h)
             if m:
                 d['vod_content'] = re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', '', m.group(1))).strip()[:300]
-        # 线路: sid -> (显示名, from) (兼容 电影页span包装 / 剧集页直接文本 两种结构)
         routes = {}
         for sid, seg in re.findall(
                 r'<li class="swiper-slide[^"]*" data-sid="(\d+)">([\s\S]*?)</li>', h):
@@ -220,7 +210,6 @@ class Spider(Spider):
             pre = seg2.split('class="mzady-route__ping"')[0]
             name = re.sub(r'\s+', ' ', re.sub(r'<[^>]*>?', '', pre)).strip()
             routes[sid] = (name or frm, frm)
-        # 选集: 按 tab-pane(data-sid) 分组 (页面PC/移动渲染两套, 按sid去重只留第一套)
         body = h.split('class="tab-content"', 1)[-1]
         blocks = re.split(r'<div id="playlist\d+" class="tab-pane[^"]*" data-sid="(\d+)">', body)
         groups = []
@@ -246,12 +235,10 @@ class Spider(Spider):
             d['vod_play_url'] = '$$$'.join(urls)
         return {'list': [d]}
 
-    # ========== 搜索 ==========
     def searchContent(self, key, quick=False, pg='1'):
         h = self._get('%s/yu-%s-xianguan-de-yingpian-shippin-zhibo' % (self.base, quote(str(key))))
         return {'list': self._items(h) if h else []}
 
-    # ========== 播放: 详情页 → share → m3u8 ==========
     def playerContent(self, flag, id, vipFlags=None):
         url = str(id)
         if not url.startswith('http'):
@@ -275,7 +262,6 @@ class Spider(Spider):
             return {'parse': 0, 'url': share, 'header': json.dumps(self._hd)}
         if not share.startswith('http'):
             return {'parse': 1, 'url': share}
-        # share 页: const url = "/20260909/xxx/index.m3u8?sign=..."
         h2 = self._get(share)
         m2 = re.search(r'const url\s*=\s*"([^"]+)"', h2 or '')
         if not m2:
@@ -290,7 +276,6 @@ class Spider(Spider):
             final = share.rsplit('/', 1)[0] + '/' + path
         return {'parse': 0, 'url': final, 'header': json.dumps(self._hd)}
 
-    # ========== 四壳钩子 ==========
     def isVideoFormat(self, url):
         if not url:
             return False
@@ -300,6 +285,12 @@ class Spider(Spider):
 
     def manualVideoCheck(self):
         return False
+
+    def getName(self):
+        return '饭搭子影视'
+
+    def localProxy(self, param=None):
+        return None
 
     def getDependence(self):
         return ''

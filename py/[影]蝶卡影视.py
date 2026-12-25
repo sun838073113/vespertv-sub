@@ -1,6 +1,5 @@
-# coding: utf-8
-# 站点: 蝶卡影视网 (https://www.diekawang.com)
-
+               
+                                       
 
 import json
 import base64
@@ -9,11 +8,10 @@ from urllib.parse import quote, urljoin, unquote
 
 from base.spider import Spider as BaseSpider
 
-
 class Spider(BaseSpider):
 
     def __init__(self):
-        # __init__ 只做本地初始化，禁止网络请求，保证壳子首页秒出 class。
+                                                 
         self.extend = ""
         self.host = "https://www.diekawang.com"
         self.classes = [
@@ -114,6 +112,7 @@ class Spider(BaseSpider):
         self.headers = {
             "User-Agent": "Mozilla/5.0 (Linux; Android 14; 22127RK46C) AppleWebKit/537.36",
             "Referer": self.host + "/",
+            "Accept-Encoding": "gzip, deflate",
         }
 
     def getName(self):
@@ -125,10 +124,9 @@ class Spider(BaseSpider):
     def init(self, extend=""):
         self.extend = extend or ""
 
-    # ==================== 内部工具模块 ====================
+                                                      
 
     def _cleanText(self, text):
-        """清洗 HTML 标签和空白字符"""
         if not text:
             return ""
         text = re.sub(r'<[^>]+>', '', text)
@@ -137,7 +135,6 @@ class Spider(BaseSpider):
         return text.strip()
 
     def _absUrl(self, url):
-        """补全相对 URL"""
         if not url:
             return ""
         if url.startswith("//"):
@@ -147,7 +144,6 @@ class Spider(BaseSpider):
         return urljoin(self.host, url)
 
     def _decodeFile(self, file_str):
-        """解码播放文件 URL: 去掉3字符前缀 -> base64解码 -> URL反编码"""
         if not file_str or len(file_str) <= 3:
             return ""
         try:
@@ -158,21 +154,14 @@ class Spider(BaseSpider):
             return ""
 
     def _makePlayHeader(self, url):
-        """空防盗链头优先: 只保留 UA，避免 EXO 把错误 Referer/Origin 透传给第三方 CDN 分片"""
         return {"User-Agent": self.headers.get("User-Agent", "Mozilla/5.0")}
 
     def _parseListCards(self, html):
-        """
-        解析列表页卡片 (多级兜底)
-        主选择器: div.moon-list-item > a.item.goLinklist
-        语义锚点: href="/vod/player/0/{id}"
-        兜底: 全页扫描 /vod/player/0/ 链接块
-        """
         result = []
         seen_ids = set()
 
-        # 主选择器: 匹配完整的卡片块
-        # Pattern 1: 标准 moon-list-item 结构
+                        
+                                         
         cards = re.findall(
             r'<div[^>]*class="[^"]*moon-list-item[^"]*"[^>]*>\s*'
             r'<a[^>]*href="/vod/player/0/(\d+)"[^>]*>(.*?)</a>',
@@ -181,24 +170,24 @@ class Spider(BaseSpider):
         for vid, block in cards:
             if vid in seen_ids:
                 continue
-            # 提取标题: p.name 或 .item-title
+                                        
             name = re.search(r'class="[^"]*name[^"]*item-title[^"]*"[^>]*>(.*?)</p>', block, re.S)
             if not name:
                 name = re.search(r'class="[^"]*item-title[^"]*"[^>]*>(.*?)</p>', block, re.S)
             name = self._cleanText(name.group(1)) if name else ""
             if not name:
                 continue
-            # 提取图片: data-original > data-src > src
+                                                  
             pic = re.search(r'data-original="([^"]+)"', block)
             if not pic:
                 pic = re.search(r'data-src="([^"]+)"', block)
             if not pic:
                 pic = re.search(r'src="([^"]+)"', block)
             pic = self._absUrl(pic.group(1)) if pic else ""
-            # 提取评分/备注: label.rate
+                                 
             remark = re.search(r'class="[^"]*rate[^"]*"[^>]*>(.*?)</label>', block, re.S)
             remark = self._cleanText(remark.group(1)) if remark else ""
-            # 打包轻量字段到 vod_id
+                            
             vod_id = vid + '|$|' + name + '|$|' + pic + '|$|' + remark
             result.append({
                 "vod_id": vod_id,
@@ -208,7 +197,7 @@ class Spider(BaseSpider):
             })
             seen_ids.add(vid)
 
-        # 兜底: 如果主选择器没匹配到，全页扫描 player 链接
+                                       
         if not result:
             blocks = re.findall(
                 r'<a[^>]*href="/vod/player/0/(\d+)"[^>]*class="[^"]*(?:item|goLinklist)[^"]*"[^>]*>(.*?)</a>',
@@ -239,11 +228,6 @@ class Spider(BaseSpider):
         return result
 
     def _parseSearchCards(self, html):
-        """
-        解析搜索结果卡片
-        主选择器: a.moon-item.seachlist
-        语义锚点: href="/vod/player/0/{id}"
-        """
         result = []
         seen_ids = set()
 
@@ -254,17 +238,17 @@ class Spider(BaseSpider):
         for vid, block in cards:
             if vid in seen_ids:
                 continue
-            # 标题: h2
+                    
             name = re.search(r'<h2[^>]*>(.*?)</h2>', block, re.S)
             name = self._cleanText(name.group(1)) if name else ""
             if not name:
                 continue
-            # 图片
+                
             pic = re.search(r'data-src="([^"]+)"', block)
             if not pic:
                 pic = re.search(r'src="([^"]+)"', block)
             pic = self._absUrl(pic.group(1)) if pic else ""
-            # 信息: label-list 中的 span (年份/类型/地区)
+                                               
             info_spans = re.findall(r'<span[^>]*>(.*?)</span>', block, re.S)
             info_parts = [self._cleanText(s) for s in info_spans if self._cleanText(s)]
             remark = " ".join(info_parts[:3]) if info_parts else ""
@@ -280,8 +264,7 @@ class Spider(BaseSpider):
         return result
 
     def _getPageCount(self, html, default=99):
-        """从"尾页"链接中提取总页数"""
-        # 尾页链接格式: href="/vod/list/{last_page}/{type}/{sub_type}"
+                                                                
         last_page = re.search(r'href="/vod/list/(\d+)/\d+/\d+"[^>]*>[^<]*尾页', html)
         if last_page:
             try:
@@ -291,7 +274,6 @@ class Spider(BaseSpider):
         return default
 
     def _isNoResultPage(self, html):
-        """检测无结果页 (排除 Vue 模板中的暂无数据占位符)"""
         no_result_patterns = [
             r'没有找到您想要的结果',
             r'没有找到.*结果',
@@ -305,41 +287,35 @@ class Spider(BaseSpider):
                 return True
         return False
 
-    # ==================== 核心接口方法 ====================
+                                                      
 
-    def homeContent(self, filter):
-        """首页入口零网络，只返回本地 class/filters"""
-        return {"class": self.classes, "filters": self.filters if filter else {}}
+    def homeContent(self, filter=False):
+        return {"class": self.classes, "filters": self.filters if filter else {}, "list": self.homeVideoContent().get("list", [])}
 
-    def getHomeContent(self, filter):
+    def getHomeContent(self, filter=False):
         return self.homeContent(filter)
 
     def homeVideoContent(self):
-        """首页推荐数据"""
         try:
             url = f"{self.host}/vod/list/1/1/0"
-            res = self.fetch(url, headers=self.headers)
+            res = self.fetch(url, headers=self.headers, timeout=10)
             html = res.text
             return {"list": self._parseListCards(html)}
         except Exception:
             return {"list": []}
 
-    def categoryContent(self, tid, pg, filter, extend):
-        """
-        分类列表: /vod/list/{page}/{parent_type}/{sub_type}
-        动态消费 pg 和 extend.cate
-        """
+    def categoryContent(self, tid, pg=1, filter=False, extend=None):
         page = str(pg) if pg else "1"
         extend = extend or {}
         sub_type = extend.get("cate", "0") or "0"
 
         url = f"{self.host}/vod/list/{page}/{tid}/{sub_type}"
         try:
-            res = self.fetch(url, headers=self.headers)
+            res = self.fetch(url, headers=self.headers, timeout=10)
             html = res.text
 
             items = self._parseListCards(html)
-            # 无结果检测: 仅在卡片为空时检查无结果提示
+                                   
             if not items and self._isNoResultPage(html):
                 return {
                     "list": [],
@@ -366,11 +342,6 @@ class Spider(BaseSpider):
             }
 
     def detailContent(self, ids):
-        """
-        详情页: /vod/player/0/{vod_id}
-        提取 temLineList JSON 构建播放树
-        提取 vod 元信息 (name, pic, year, area, actor, director, score)
-        """
         raw = str(ids[0])
         ps = raw.split('|$|')
         vod_id = ps[0]
@@ -380,10 +351,10 @@ class Spider(BaseSpider):
 
         url = f"{self.host}/vod/player/0/{vod_id}"
         try:
-            res = self.fetch(url, headers=self.headers)
+            res = self.fetch(url, headers=self.headers, timeout=10)
             html = res.text
         except Exception:
-            # 网络失败时返回列表阶段缓存的字段
+                              
             return {"list": [{
                 "vod_id": raw,
                 "vod_name": old_name or "视频",
@@ -393,7 +364,7 @@ class Spider(BaseSpider):
                 "vod_play_url": "播放$" + vod_id,
             }]}
 
-        # 提取 temLineList JSON
+                             
         vod_name = old_name
         vod_pic = old_pic
         vod_year = ""
@@ -404,12 +375,12 @@ class Spider(BaseSpider):
         vod_content = ""
         vod_remarks = old_remark
 
-        # 提取名称: H1 标签 > item变量 > 列表缓存
+                                     
         h1_match = re.search(r'<h1[^>]*>(.*?)</h1>', html, re.S)
         if h1_match:
             vod_name = self._cleanText(h1_match.group(1)) or vod_name
 
-        # 提取图片: item变量 imgUrl > data-original
+                                             
         img_match = re.search(r'imgUrl:\s*["\']([^"\']+)', html)
         if img_match:
             vod_pic = self._absUrl(img_match.group(1).replace('\\/', '/'))
@@ -418,12 +389,12 @@ class Spider(BaseSpider):
             if img_match2:
                 vod_pic = self._absUrl(img_match2.group(1))
 
-        # 提取评分: label-list 中的 din-condensed
+                                           
         score_match = re.search(r'class="[^"]*din-condensed[^"]*"[^>]*>(.*?)</span>', html, re.S)
         if score_match:
             vod_score = self._cleanText(score_match.group(1))
 
-        # 提取年份和地区: label-list 中的 span
+                                     
         label_section = re.search(r'class="label-list"[^>]*>(.*?)</div>', html, re.S)
         if label_section:
             spans = re.findall(r'<span[^>]*>(.*?)</span>', label_section.group(1), re.S)
@@ -435,30 +406,30 @@ class Spider(BaseSpider):
                     if not vod_area:
                         vod_area = txt
 
-        # 提取导演: worker-name 标签后的内容
+                                  
         director_section = re.search(
             r'class="worker-name"[^>]*>\s*导演\s*</a>\s*<div[^>]*>(.*?)</div>', html, re.S
         )
         if director_section:
             vod_director = self._cleanText(director_section.group(1))
 
-        # 提取演员: worker-name 标签后的内容
+                                  
         actor_section = re.search(
             r'class="worker-name"[^>]*>\s*演员\s*</a>\s*<div[^>]*>(.*?)</div>', html, re.S
         )
         if actor_section:
             vod_actor = self._cleanText(actor_section.group(1))
 
-        # 从 meta keywords 提取演员 (兜底)
+                                   
         if not vod_actor:
             meta_kw = re.search(r'<meta\s+name="keywords"\s+content="([^"]+)"', html)
             if meta_kw:
                 kw_parts = meta_kw.group(1).split(',')
-                # keywords 格式: 站名,剧名,类型,子类型,,演员列表
+                                                 
                 if len(kw_parts) >= 6:
                     vod_actor = kw_parts[5]
 
-        # 构建播放树
+               
         play_from_list = []
         play_url_list = []
 
@@ -466,7 +437,7 @@ class Spider(BaseSpider):
         if tem_line_match:
             try:
                 line_data = json.loads(tem_line_match.group(1))
-                # 按 tag 分组 (通常只有一组)
+                                   
                 lines = {}
                 line_order = []
                 for ep in line_data:
@@ -484,7 +455,7 @@ class Spider(BaseSpider):
             except (json.JSONDecodeError, Exception):
                 pass
 
-        # 兜底: 如果没有提取到播放树，返回嗅探
+                             
         if not play_from_list:
             play_from_list.append("播放")
             play_url_list.append(f"播放${vod_id}")
@@ -505,29 +476,20 @@ class Spider(BaseSpider):
         }
         return {"list": [vod]}
 
-    def searchContent(self, key, quick, pg="1"):
-        """
-        搜索: /public/auto/search1.html?keyword={keyword}
-        搜索无分页，全部结果在第一页返回
-        """
+    def searchContent(self, key, quick=False, pg="1"):
         if not key:
             return {"list": [], "page": 1}
         try:
             url = f"{self.host}/public/auto/search1.html?keyword={quote(key)}"
-            res = self.fetch(url, headers=self.headers)
+            res = self.fetch(url, headers=self.headers, timeout=10)
             html = res.text
             items = self._parseSearchCards(html)
             return {"list": items, "page": 1}
         except Exception:
             return {"list": [], "page": 1}
 
-    def playerContent(self, flag, id, vipFlags):
-        """
-        播放解析: 解码 file 值获取 m3u8 直链
-        file 格式: 3字符前缀 + base64(URL编码的m3u8地址)
-        解码后返回 parse:0 直链
-        """
-        # 如果 id 本身是 m3u8/mp4 直链
+    def playerContent(self, flag, id, vipFlags=None):
+                               
         if id.endswith((".m3u8", ".mp4")) or id.startswith("http"):
             return {
                 "parse": 0,
@@ -535,7 +497,7 @@ class Spider(BaseSpider):
                 "header": self._makePlayHeader(id),
             }
 
-        # 纯数字 ID 兜底: 嗅探
+                       
         if id.isdigit():
             return {
                 "parse": 1,
@@ -543,7 +505,7 @@ class Spider(BaseSpider):
                 "header": self.headers,
             }
 
-        # 解码 file 值
+                   
         decoded_url = self._decodeFile(id)
         if decoded_url and decoded_url.startswith("http"):
             return {
@@ -552,15 +514,15 @@ class Spider(BaseSpider):
                 "header": self._makePlayHeader(decoded_url),
             }
 
-        # 解码失败，降级嗅探
+                   
         return {
             "parse": 1,
             "url": id,
             "header": self.headers,
         }
 
-    def localProxy(self, param):
-        pass
+    def localProxy(self, param=None):
+        return [404, "text/plain", {}, ""]
 
     def isVideoFormat(self, url):
         return bool(re.match(r'.*\.(m3u8|mp4)(\?.*)?$', url, re.I))
@@ -570,3 +532,6 @@ class Spider(BaseSpider):
 
     def destroy(self):
         pass
+
+    def getProxyUrl(self):
+        return super().getProxyUrl() if hasattr(super(), "getProxyUrl") else ""

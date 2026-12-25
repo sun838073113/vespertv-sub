@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+                       
 import sys
 import re
 import json
@@ -14,7 +14,7 @@ except ImportError:
         def fetch(self, url, headers=None, **kw):
             import requests as rq
             kw.pop('timeout', None)
-            r = rq.get(url, headers=headers, timeout=15, **kw)
+            r = rq.get(url, headers=headers, timeout=10, **kw)
             r.encoding = 'utf-8'
             return r
 
@@ -30,6 +30,7 @@ except ImportError:
 
 HOST = "https://chabeihuvideo.com"
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+HDR = {"User-Agent": UA, "Accept-Encoding": "gzip, deflate", "Referer": HOST + "/"}
 _KEY = [""]
 _IMG = {}
 
@@ -43,12 +44,11 @@ CATEGORIES = {
     "/dianyingjieshuo/dianyingjieshuojieshuo": "解说",
 }
 
-
 class Spider(Spider):
     def init(self, extend=""):
         global HOST
         try:
-            r = _SES.get(HOST, headers={"User-Agent": UA}, verify=False, timeout=(3050, 15000))
+            r = _SES.get(HOST, headers=HDR, verify=False, timeout=10)
             if hasattr(r, 'url') and r.url and r.url != HOST.rstrip("/"):
                 HOST = r.url.rstrip("/")
         except:
@@ -59,7 +59,7 @@ class Spider(Spider):
         for k, v in CATEGORIES.items():
             r["class"].append({"type_id": k, "type_name": v})
         try:
-            resp = _SES.get(HOST, headers={"User-Agent": UA}, verify=False, timeout=(3050, 15000))
+            resp = _SES.get(HOST, headers=HDR, verify=False, timeout=10)
             html = resp.text if hasattr(resp, 'text') else str(resp)
             r["list"] = self._items(html)
         except:
@@ -68,7 +68,7 @@ class Spider(Spider):
 
     def homeVideoContent(self):
         try:
-            r = _SES.get(HOST, headers={"User-Agent": UA}, verify=False, timeout=(3050, 15000))
+            r = _SES.get(HOST, headers=HDR, verify=False, timeout=10)
             html = r.text if hasattr(r, 'text') else str(r)
             return {"list": self._items(html)}
         except:
@@ -83,7 +83,7 @@ class Spider(Spider):
         cat = str(tid)
         try:
             url = f"{HOST}{cat}" + (f"/page/{pn}" if pn > 1 else "")
-            r = _SES.get(url, headers={"User-Agent": UA}, verify=False, timeout=(3050, 25000))
+            r = _SES.get(url, headers=HDR, verify=False, timeout=10)
             html = r.text if hasattr(r, 'text') else str(r)
             txt = self._rsc(html)
             items = self._items(html, txt)
@@ -113,7 +113,7 @@ class Spider(Spider):
             if _KEY[0]:
                 return _KEY[0]
             try:
-                r = _SES.get(f"{HOST}/fronted/dictionary/by_key?key=img_key", headers={"User-Agent": UA}, verify=False, timeout=10000)
+                r = _SES.get(f"{HOST}/fronted/dictionary/by_key?key=img_key", headers=HDR, verify=False, timeout=10)
                 d = json.loads(r.text)
                 _KEY[0] = d["data"][0]["value"]
             except:
@@ -126,7 +126,7 @@ class Spider(Spider):
         if url in _IMG:
             return _IMG[url]
         try:
-            r = _SES.get(url, headers={"User-Agent": UA}, verify=False, timeout=(3050, 8000))
+            r = _SES.get(url, headers=HDR, verify=False, timeout=10)
             data = r.content
             key = self._img_key()
             dec = b""
@@ -172,7 +172,7 @@ class Spider(Spider):
         vid = unquote(unquote(vid))
         url = vid if vid.startswith("http") else urljoin(HOST, vid)
         try:
-            r = _SES.get(url, headers={"User-Agent": UA}, verify=False, timeout=(3050, 25000))
+            r = _SES.get(url, headers=HDR, verify=False, timeout=10)
             h = r.text if hasattr(r, 'text') else str(r)
         except:
             return {"list": []}
@@ -183,24 +183,24 @@ class Spider(Spider):
             "vod_content": "", "vod_remarks": "", "vod_play_from": "", "vod_play_url": ""
         }
 
-        # 标题
+            
         tn = re.search(r'property="og:title"[^>]*content="([^"]*)"', h)
         if tn:
             d["vod_name"] = tn.group(1).strip()
 
-        # 封面
+            
         p = re.search(r'property="og:image"[^>]*content="([^"]*)"', h)
         if not p:
             p = re.search(r'<img[^>]*(?:src|data-original)="(https?://[^"]+\.(?:jpg|jpeg|png|webp))"', h, re.I)
         if p:
             d["vod_pic"] = self._ppic(p.group(1))
 
-        # 简介
+            
         dm = re.search(r'property="og:description"[^>]*content="([^"]*)"', h)
         if dm:
             d["vod_content"] = dm.group(1).strip()[:500]
 
-        # RSC数据 → project_id/resource_id → detail_list_v2 全集
+                                                            
         pf, pu = [], []
         try:
             txt = self._rsc(h)
@@ -215,7 +215,7 @@ class Spider(Spider):
             eps = []
             if pid and rid:
                 try:
-                    r2 = _SES.get(f"{HOST}/fronted/sys_video_resource/detail_list_v2?project_id={pid}&resource_id={rid}", headers={"User-Agent": UA}, verify=False, timeout=(3050, 15000))
+                    r2 = _SES.get(f"{HOST}/fronted/sys_video_resource/detail_list_v2?project_id={pid}&resource_id={rid}", headers=HDR, verify=False, timeout=10)
                     data = json.loads(r2.text) if hasattr(r2, 'text') else json.loads(str(r2))
                     for ep in data.get("data", {}).get("video_details") or []:
                         u = ep.get("url") or ep.get("preview") or ""
@@ -249,7 +249,7 @@ class Spider(Spider):
             items = []
             for p in (f"{HOST}/search?q={quote(key)}", f"{HOST}/search?wd={quote(key)}"):
                 try:
-                    r = _SES.get(p, headers={"User-Agent": UA}, verify=False, timeout=55000)
+                    r = _SES.get(p, headers=HDR, verify=False, timeout=10)
                     h = r.text if hasattr(r, 'text') else str(r)
                     items = self._items(h)
                     if items:
@@ -266,7 +266,19 @@ class Spider(Spider):
             return {"url": url}
         return {"url": url if url.startswith("http") else urljoin(HOST, url)}
 
-    def localProxy(self, param):
+    def localProxy(self, param=None):
+        return [404, "text/plain", {}, ""]
+
+    def isVideoFormat(self, url):
+        return bool(re.match(r".*\.(m3u8|mp4)(\?.*)?$", url or "", re.I))
+
+    def manualVideoCheck(self):
+        return False
+
+    def getProxyUrl(self):
+        return super().getProxyUrl() if hasattr(super(), "getProxyUrl") else ""
+
+    def destroy(self):
         pass
 
     def _pagecount(self, html, current_page=1, txt=None):

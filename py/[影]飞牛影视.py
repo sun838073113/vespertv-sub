@@ -1,9 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-由「影视py源生成器」自动生成
-站点: https://www.ntmsxy.com
-"""
 import re
 import json
 import base64
@@ -16,24 +10,22 @@ try:
     from base.spider import Spider as _BaseSpider
 except ImportError:
     class _BaseSpider(object):
-        """脱离影视壳独立运行时的占位基类，便于本地自检"""
+        pass
 
 
 class Spider(_BaseSpider):
     name = "飞牛影视"
     base_url = "https://www.ntmsxy.com"
     site_url = "https://www.ntmsxy.com"
-    prefix = ""          # 苹果CMS路径前缀：/index.php 或 空
-    encoding = "utf-8"      # 站点编码（探测结果，仅参考，运行时仍自动探测）
+    prefix = ""
+    encoding = "utf-8"
 
     class_name = ['电影', '预告片', '动画片', '奇幻片', '犯罪片', '悬疑片', '纪录片', '战争片', '剧情片', '恐怖片', '科幻片', '爱情片', '喜剧片', '动作片', '电视剧', '海外剧', '欧美剧', '日韩剧', '港台剧', '国产剧', '综艺', '港台综艺', '欧美综艺', '日韩综艺', '大陆综艺', '动漫', '其他动漫', '欧美动漫', '日韩动漫', '国产动漫', '短剧']
     class_url = ['1', '32', '31', '16', '15', '14', '13', '12', '11', '10', '9', '8', '7', '6', '2', '22', '21', '20', '18', '17', '3', '26', '25', '24', '23', '4', '30', '29', '28', '27', '5']
 
-    # 由样本URL归纳的分页/搜索模式（非苹果CMS路径风格时优先使用）
     cat_pattern = 'https://www.ntmsxy.com/ntmsxytp/{cid}-{pg}.html'
     search_pattern = 'https://www.ntmsxy.com/ntmsxysc/{key}-------------.html'
 
-    # 筛选配置：filter_mode=html(网页筛选路由) / 空(不支持)
     _filter_mode = ''
     _filter_data = {}
     _filter_names = {
@@ -41,12 +33,8 @@ class Spider(_BaseSpider):
         "year": "年份", "letter": "字母", "by": "排序",
     }
 
-    # 详情路由族：maccms(动态) / voddetail(静态飞飞) / seacms(海洋) / detail(通用)
-    #             / pathslug(路径前缀) / custom(自定义重写路由)
     detail_route = "custom"
-    # pathslug 族的内容前缀（如 movie/series），vod_id 形如 prefix/slug
     sections = []
-    # custom 族：自定义重写路由（如 /ntmsxydt/{vid}.html 详情、/ntmsxytp/{cid}-{pg}.html 分类）
     det_tpl = '/ntmsxydt/{vid}.html'
     det_rx = re.compile('/ntmsxydt/(\\d+)\\.html')
 
@@ -57,8 +45,9 @@ class Spider(_BaseSpider):
                   "image/avif,image/webp,*/*;q=0.8",
         "Accept-Language": "zh-CN,zh;q=0.9",
         "Referer": "https://www.ntmsxy.com/",
+        "Accept-Encoding": "gzip, deflate",
     }
-    timeout = 15
+    timeout = 8
     page_size = 20
 
     _session = None
@@ -82,7 +71,6 @@ class Spider(_BaseSpider):
 
     @staticmethod
     def _decode(r):
-        # 编码探测: meta charset -> Content-Type -> apparent -> 逐个回退
         raw = r.content
         head = raw[:4096].decode("ascii", errors="ignore")
         enc = ""
@@ -122,7 +110,7 @@ class Spider(_BaseSpider):
                     return self._decode(r)
                 print(f"[{self.name}] GET {url} 状态码={r.status_code}")
                 if r.status_code == 404:
-                    return ""  # 明确不存在，不重试，节省请求次数（避免触发限频）
+                    return ""
             except Exception as e:
                 print(f"[{self.name}] GET 异常({i + 1}/{retries}): {url} -> {e}")
         return ""
@@ -146,24 +134,21 @@ class Spider(_BaseSpider):
             return urljoin(self.base_url, u)
         return u
 
-    # ---------- 列表卡片提取（兼容多种CMS模板，逐个尝试） ----------
     _DETAIL_RX = [
-        re.compile(r"/vod/detail/id/(\d+)"),          # 动态苹果CMS
-        re.compile(r"/voddetail\d*/(\d+)"),           # 静态飞飞 /voddetail/5.html、/voddetail2/5.html
-        re.compile(r"/voddetail(\d+)\.html"),          # 静态飞飞无斜杠 /voddetail5.html
-        re.compile(r"/detail/id/(\d+)"),               # 海洋CMS
-        re.compile(r"/detail/(\d+)\.html"),            # 通用 /detail/5.html
-        re.compile(r"/detail/\?(\d+)"),                # 通用 /detail/?5
+        re.compile(r"/vod/detail/id/(\d+)"),
+        re.compile(r"/voddetail\d*/(\d+)"),
+        re.compile(r"/voddetail(\d+)\.html"),
+        re.compile(r"/detail/id/(\d+)"),
+        re.compile(r"/detail/(\d+)\.html"),
+        re.compile(r"/detail/\?(\d+)"),
     ]
 
     def _match_detail(self, href):
         href = href or ""
-        # custom 族：自定义重写路由（如 /ntmsxydt/9.html）
         if self.detail_route == "custom" and self.det_rx is not None:
             m = self.det_rx.search(href)
             if m:
                 return m.group(1)
-        # 路径前缀族：/{prefix}/{slug}.html（prefix 属于探测到的内容分区）
         if self.detail_route == "pathslug" and self.sections:
             m = re.match(r"^/([a-z][a-z0-9_-]{1,20})/([^/?#\"]+)\.html?$", href)
             if m and m.group(1) in self.sections:
@@ -172,7 +157,6 @@ class Spider(_BaseSpider):
             m = rx.search(href)
             if m:
                 return m.group(1)
-        # 非动态苹果CMS站点可能是字母slug型详情链接（如 /detail/xxx）
         if self.detail_route and self.detail_route != "maccms":
             m = re.search(
                 r"/(?:voddetail\d*|detail(?:/id)?)/([^/?#\"]{1,160}?)(?:\.html?)?(?:[?#].*)?$",
@@ -210,7 +194,6 @@ class Spider(_BaseSpider):
             if not name and img is not None:
                 name = (img.get("alt") or "").strip()
             if not name or len(name) > 40:
-                # 锚点文本可能带出整段简介，改取锚点内合理长度的标题节点
                 t2 = ""
                 for cand in a.find_all(["h1", "h2", "h3", "h4", "span",
                                         "p", "strong", "em"]):
@@ -245,7 +228,6 @@ class Spider(_BaseSpider):
             if len(items) >= limit:
                 break
         if len(items) < 5:
-            # 苹果CMS特征未命中时，用通用容器启发式兜底
             for it in self._cards_heuristic(soup, limit):
                 if it["vod_id"] not in seen:
                     seen.add(it["vod_id"])
@@ -253,7 +235,7 @@ class Spider(_BaseSpider):
         return items
 
     def _cards_heuristic(self, soup, limit=40):
-        """通用启发式：找 子项含(链接+图片) 最多的容器当列表"""
+        pass
         best, best_score = None, 0
         for tag in soup.find_all(["ul", "div", "section", "dl", "tbody"]):
             children = tag.find_all(recursive=False)
@@ -325,25 +307,29 @@ class Spider(_BaseSpider):
         return items
 
     def homeContent(self, filter=False):
+        import time as _time
+        cached = getattr(self, "_home_cache", None)
+        if cached and _time.time() - cached[0] < 300:
+            return {"class": [{"type_id": t, "type_name": n} for t, n in zip(self.class_url, self.class_name)], "filters": self._build_filters() if self._filter_mode else {}, "list": cached[1]}
         result = {"class": [{"type_id": t, "type_name": n}
                             for t, n in zip(self.class_url, self.class_name)],
                   "filters": self._build_filters() if self._filter_mode else {}, "list": []}
         try:
             html = self._get(self.base_url + "/")
             if not html or len(html) < 500:
-                # 部分站点根路径返回跳转/验证页，真实首页在 /index.php
                 html = self._get(self.base_url + "/index.php")
             if not html:
                 return result
             result["list"] = self._extract_cards(self._soup(html), limit=30)
+            self._home_cache = (_time.time(), result["list"])
         except Exception as e:
             print(f"[{self.name}] 首页异常: {e}")
         return result
 
     def homeVideoContent(self):
-        return self.homeContent()
+        return {"list": self.homeContent().get("list", [])}
 
-    def categoryContent(self, tid, pg, filter=False, extend=None, content=None):
+    def categoryContent(self, tid="1", pg=1, filter=False, extend=None, content=None):
         page = int(pg) if str(pg).isdigit() and int(pg) > 0 else 1
         result = {"list": [], "page": page, "pagecount": 1,
                   "limit": self.page_size, "total": 0}
@@ -354,18 +340,15 @@ class Spider(_BaseSpider):
                    if str(v) and k in (self._filter_data.get(tid_s) or {})}
             cands = []
             if tid_s == "home":
-                # 伪分类：无导航站点用首页推荐当分类
                 cands.append(self.base_url + "/")
             else:
                 if self.detail_route == "pathslug" and tid_s in (self.sections or []):
-                    # 路径前缀族分类：/{prefix}/ 与 /{prefix}/?page=N
                     cands.append(self.base_url + f"/{tid_s}/")
                     if page > 1:
                         cands.append(self.base_url + f"/{tid_s}/?page={page}")
                     cands.append(self.base_url + f"/{tid_s}/index{page}.html" \
                                  if page > 1 else self.base_url + f"/{tid_s}/index.html")
                 if ext and self._filter_mode:
-                    # 筛选请求优先走苹果CMS筛选路由
                     cands.append(self._build_show_url(tid_s, page, ext))
                 if self.cat_pattern:
                     u = (self.cat_pattern
@@ -373,10 +356,8 @@ class Spider(_BaseSpider):
                     if not re.match(r"^https?://", u):
                         u = urljoin(self.base_url, u)
                     if page <= 1:
-                        # 静态CMS首页地址通常是 /vodtype/tid.html 而非 -1 后缀
                         cands.append(re.sub(r"-1\.html$", ".html", u))
                     cands.append(u)
-                # 静态飞飞路由 /vodtype/tid.html、/vodtype/tid-pg.html
                 cands.append(self.base_url + f"/vodtype/{tid_s}.html")
                 if page > 1:
                     cands.append(self.base_url + f"/vodtype/{tid_s}-{page}.html")
@@ -399,7 +380,6 @@ class Spider(_BaseSpider):
             soup = self._soup(html)
             items = self._extract_cards(soup, limit=60)
             if not items and page <= 1:
-                # 所有分类路由都失效时，退化用首页推荐，保证源可用
                 try:
                     home = self._get(self.base_url + "/") or \
                         self._get(self.base_url + "/index.php")
@@ -426,7 +406,6 @@ class Spider(_BaseSpider):
             print(f"[{self.name}] 分类异常: {e}")
         return result
 
-    # ---------- 筛选支持（参考「神仙影视-3.py」） ----------
 
     def _build_filters(self):
         filters = {}
@@ -457,7 +436,7 @@ class Spider(_BaseSpider):
         return ext if isinstance(ext, dict) else {}
 
     def _build_show_url(self, tid, pg, extend):
-        """苹果CMS筛选页路径：{prefix}/vod/show/by/../area/../class/../id/{tid}/lang/../year/../letter/../page/{pg}.html"""
+        pass
         ext = extend or {}
         by = ext.get("by", "")
         area = ext.get("area", "")
@@ -486,7 +465,7 @@ class Spider(_BaseSpider):
         return self.base_url + path
 
     def _detail_urls(self, vid):
-        """按路由族构造详情页候选地址"""
+        pass
         b = self.base_url
         if self.detail_route == "custom" and self.det_tpl:
             return [self.base_url + self.det_tpl.replace("{vid}", str(vid))]
@@ -500,11 +479,9 @@ class Spider(_BaseSpider):
                     f"{b}/detail/?{vid}.html", f"{b}/detail/id/{vid}.html",
                     f"{b}/voddetail/{vid}.html"]
         if self.detail_route == "pathslug":
-            # vod_id 形如 prefix/slug（相对路径）
             return [f"{b}/{vid}", f"{b}/{vid}.html"]
         return [f"{b}{self.prefix}/vod/detail/id/{vid}.html"]
 
-    # 常见错误页特征（详情候选页排除用）
     _ERR_MARKS = ("could not be found", "page not found", "404 not found",
                   "页面不存在", "内容不存在", "您访问的页面", "无法找到",
                   "内容正在审核", "参数错误")
@@ -526,7 +503,6 @@ class Spider(_BaseSpider):
         vid = str(vid)
         try:
             if re.match(r"^https?://", vid):
-                # 启发式模式下列表项直接存详情页URL
                 url = vid
                 html = self._get(url)
             else:
@@ -558,7 +534,6 @@ class Spider(_BaseSpider):
                 vod_pic = (pic_node.get("data-src") or pic_node.get("data-original")
                            or pic_node.get("src") or "")
 
-            # 基础信息：先试常见模板结构，再用整页文本正则兜底
             info = {}
             for row in soup.select(".video-info-items"):
                 t = row.select_one(".video-info-itemtitle")
@@ -584,9 +559,6 @@ class Spider(_BaseSpider):
                     or soup.select_one(".stui-content__desc") or soup.select_one(".vodplayinfo"))
             vod_content = self._clean(desc.get_text(" ", strip=True)) if desc else ""
 
-            # 剧集：按链接特征分线路。动态maccms存 vid-sid-nid 数字引用，
-            # 其余（vodplay/v_play/vplay/简单播放页）直接存完整播放页地址，
-            # 这样 playerContent 无需猜测播放页路由，失败时也能回退嗅探正确 URL
             groups = {}
             for a in soup.select("a[href]"):
                 href = a.get("href", "")
@@ -600,7 +572,6 @@ class Spider(_BaseSpider):
                         sid, nid = m.group(2), m.group(3)
                         ref = urljoin(self.base_url, href)
                     else:
-                        # 自定义前缀族播放页：/{任意前缀}/{vid}-{sid}-{nid}.html
                         m = re.search(r"/[a-z0-9_-]{1,30}/(\d+)-(\d+)-(\d+)\.html?$", href)
                         if m:
                             sid, nid = m.group(2), m.group(3)
@@ -629,7 +600,6 @@ class Spider(_BaseSpider):
                     line_urls.append("#".join(
                         f"{eps[n][0]}${eps[n][1]}" for n in sorted(eps, key=lambda x: int(x))))
             else:
-                # 通用启发式兜底：按播放链接特征聚组，集数直接存完整URL
                 for name, eps in self._play_groups_heuristic(soup):
                     line_names.append(name)
                     line_urls.append("#".join(eps))
@@ -673,10 +643,8 @@ class Spider(_BaseSpider):
             f"{self.base_url}{self.prefix}/vod/search/page/{page}/wd/{kw}.html",
             f"{self.base_url}{self.prefix}/vod/search.html?wd={kw}"
             + (f"&page={page}" if page > 1 else ""),
-            # 苹果CMS静态化搜索路由（dash分段，页码在第11段）
             f"{self.base_url}/vodsearch/{kw}----------{page}---.html",
             f"{self.base_url}/vodsearch/{kw}-------------.html",
-            # 自建模板常见站内搜索路由
             f"{self.base_url}/search/?keyword={kw}&page={page}",
             f"{self.base_url}/search?wd={kw}&page={page}",
         ]
@@ -695,10 +663,9 @@ class Spider(_BaseSpider):
                 print(f"[{self.name}] 搜索异常: {e}")
         return result
 
-    def searchContentPage(self, key, quick, pg):
+    def searchContentPage(self, key="", quick=False, pg="1"):
         return self.searchContent(key, quick, pg)
 
-    # ---------- 通用播放链接启发式（借鉴「小白一键生成器」） ----------
     @staticmethod
     def _is_play_link(a):
         href = (a.get("href") or "").lower()
@@ -709,8 +676,6 @@ class Spider(_BaseSpider):
             return True
         if re.search(r"第\s*\d+\s*[集话期]", text):
             return True
-        # 纯数字文本（集号）：排除筛选/分页链接（如 /movie/?year=2026、
-        # /show/1-----------2026.html 这类路径式筛选）
         if re.match(r"^\d{1,4}$", text) and "?" not in href \
                 and not re.search(r"(?:year|area|class|lang|letter|page|cateid)=", href) \
                 and not re.search(r"/(?:show|vodshow|type|vodtype|label|vtype)/", href):
@@ -771,10 +736,9 @@ class Spider(_BaseSpider):
                 groups.append((self._guess_group_name(tag, idx), eps))
         return groups
 
-    # ---------- 播放页解析 player_aaaa ----------
     @staticmethod
     def _extract_balanced(text, marker):
-        """提取 marker 后第一个配对 {...}，正确处理字符串与嵌套"""
+        pass
         if not text:
             return ""
         idx = text.find(marker)
@@ -807,7 +771,7 @@ class Spider(_BaseSpider):
 
     @staticmethod
     def _extract_play(html):
-        """从播放页提取视频直链：player_aaaa → <source> → og:video → 引号包裹"""
+        pass
         if not html:
             return ""
         raw = Spider._extract_balanced(html, "player_aaaa=")
@@ -828,7 +792,6 @@ class Spider(_BaseSpider):
                         pass
                 if url.startswith("http"):
                     return url
-        # 视频直链常见嵌点：<video><source src=…>、og:video、任意引号包裹
         m = re.search(r'<source[^>]+src="([^"]+\.(?:m3u8|mp4|flv|mkv)[^"]*)"', html, re.I)
         if not m:
             m = re.search(r'og:video"\s*content="([^"]+)"', html, re.I)
@@ -836,7 +799,6 @@ class Spider(_BaseSpider):
             m = re.search(r'"(https?://[^"\']+?\.(?:m3u8|mp4|flv|mkv)[^"\']*)"', html)
         if m:
             return m.group(1).replace("\\/", "/")
-        # iframe 播放器（第三方解析页）：非直链，调用方按 parse=1 嗅探处理
         mi = re.search(r'<iframe[^>]+src="((?:https?:)?//[^"\']+)"', html, re.I)
         if mi:
             u = mi.group(1).replace("\\/", "/")
@@ -847,7 +809,6 @@ class Spider(_BaseSpider):
         try:
             play_url = id
             if play_url and self.isVideoFormat(play_url):
-                # 启发式线路可能直接给出媒体直链
                 return {"parse": 0, "url": play_url,
                         "header": {"User-Agent": self.headers["User-Agent"],
                                    "Referer": self.base_url + "/"}}
@@ -874,11 +835,9 @@ class Spider(_BaseSpider):
                         if "player_aaaa" in got:
                             break
                 if not html:
-                    # 全部失败：回退给壳嗅探第一个候选播放页（不能回裸id）
                     return {"parse": 1, "url": cands[0], "header": {}}
                 real = self._extract_play(html)
                 if not real:
-                    # 服务端拿不到直链（验证码/JS渲染等）：回退给壳嗅探实际播放页
                     return {"parse": 1, "url": got_url or cands[0],
                             "header": {"User-Agent": self.headers["User-Agent"],
                                        "Referer": self.base_url + "/"}}
@@ -891,7 +850,6 @@ class Spider(_BaseSpider):
                 }
 
             if not str(play_url).startswith("http"):
-                # 相对路径播放页（如 /play/xxx-1.html）→ 补全后抓直链
                 if str(play_url).startswith("/"):
                     play_url = self.base_url + play_url
                 else:
@@ -900,8 +858,6 @@ class Spider(_BaseSpider):
             html = self._get(play_url)
             real = self._extract_play(html)
             if not real and html:
-                # 静态改写站的播放路径可能被 WAF 拦截/JS渲染，尝试等价路由：
-                # /vplay|vodplay|v_play/{vid}-{sid}-{nid}.html → 动态 maccms 等
                 m_eq = re.search(r"/(?:vplay|vodplay|v_play)/(\d+)-(\d+)-(\d+)\.html",
                                  str(play_url))
                 if m_eq:
@@ -919,7 +875,6 @@ class Spider(_BaseSpider):
                         if real:
                             break
             if not real:
-                # 抓不到直链时交给壳嗅探（网页播放器 JS 渲染）
                 return {"parse": 1, "url": play_url,
                         "header": {"User-Agent": self.headers["User-Agent"],
                                    "Referer": self.base_url + "/"}}
@@ -935,7 +890,7 @@ class Spider(_BaseSpider):
             return {"parse": 1, "url": self.base_url + "/", "header": {}}
 
     def isVideoFormat(self, url):
-        return any(t in url for t in (".m3u8", ".mp4", ".flv", ".mkv"))
+        return bool(url) and any(t in url for t in (".m3u8", ".mp4", ".flv", ".mkv"))
 
     def manualVideoCheck(self):
         return False
@@ -943,6 +898,6 @@ class Spider(_BaseSpider):
     def destroy(self):
         pass
 
-    def localProxy(self, param):
+    def localProxy(self, param=None):
         return None
 
