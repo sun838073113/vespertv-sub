@@ -1,5 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 
 import sys
 import os
@@ -30,7 +28,8 @@ class Spider(SpiderBase):
         self.cacheKey = "dage_live_host"
         self.defaultHost = "https://dage.one"
         self.baseHost = self.defaultHost
-        self.navUrls = ["https://x99dh.net", "https://x99dh.lat"]
+        self.navUrls = ["https://x99dh.com", "https://x99dh.net", "https://x99dh.lat"]
+        self._nav_tried = False
         self.tgGroup = "https://t.me/+3t5XRPPo9mlkZDRl"
         self.brandActor = "📺TG群: https://t.me/+3t5XRPPo9mlkZDRl"
         self.brandDirector = "📺ZakaTV"
@@ -115,13 +114,15 @@ class Spider(SpiderBase):
             except Exception:
                 self.options = {}
 
-        self._refresh_site_url_from_nav()
+        cached_host = self.getCache(self.cacheKey)
+        if cached_host and str(cached_host).startswith("http"):
+            self.baseHost = str(cached_host).strip().rstrip("/")
         return True
 
     def getName(self):
         return "大哥视频·旗舰版"
 
-    def isVideoFormat(self, url):
+    def isVideoFormat(self, url=""):
         low = (url or "").lower()
         return any(k in low for k in (".m3u8", ".mp4", ".flv", ".mkv", ".avi", ".ts", ".mpd", "index.png"))
 
@@ -147,6 +148,9 @@ class Spider(SpiderBase):
         return raw
 
     def _refresh_site_url_from_nav(self):
+        if self._nav_tried:
+            return False
+        self._nav_tried = True
         headers = {
             "User-Agent": self._ua,
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
@@ -169,7 +173,7 @@ class Spider(SpiderBase):
             enc = ""
             try:
                 req = urllib.request.Request(nav, headers=headers)
-                with self.opener.open(req, timeout=8) as resp:
+                with self.opener.open(req, timeout=4) as resp:
                     raw = resp.read()
                     enc = getattr(resp, "headers", {}).get("Content-Encoding", "")
             except urllib.error.HTTPError as e:
@@ -244,7 +248,7 @@ class Spider(SpiderBase):
         for attempt in range(2):
             try:
                 req = urllib.request.Request(target_url, headers=headers)
-                with self.opener.open(req, timeout=10) as resp:
+                with self.opener.open(req, timeout=8) as resp:
                     code = resp.getcode()
                     final_url = resp.geturl()
                     raw = resp.read()
@@ -310,7 +314,7 @@ class Spider(SpiderBase):
             return raw_url[pos:].strip()
         return raw_url.strip()
 
-    def homeContent(self, filter):
+    def homeContent(self, filter=False):
         classes = []
         ordered_keys = ["z_gaoqing", "z_jisu", "z_san", "z_si"]
         for k in ordered_keys:
@@ -319,7 +323,7 @@ class Spider(SpiderBase):
                 "type_id": k
             })
 
-        result = {"class": classes}
+        result = {"class": classes, "list": self.homeVideoContent().get("list", [])}
 
         if filter:
             filters = {}
@@ -361,7 +365,7 @@ class Spider(SpiderBase):
                 pass
         return {"list": v_list}
 
-    def categoryContent(self, tid, pg, filter, extend):
+    def categoryContent(self, tid="", pg="1", filter=False, extend=None):
         del filter
         zone_slug = str(tid).strip("/")
         page = int(pg) if str(pg).isdigit() else 1
@@ -417,7 +421,9 @@ class Spider(SpiderBase):
             "list": vod_list
         }
 
-    def detailContent(self, ids):
+    def detailContent(self, ids=None):
+        if not ids:
+            return {"list": []}
         raw_id = ids[0] if isinstance(ids, (list, tuple)) else str(ids)
         clean_id = raw_id.strip()
 
@@ -464,11 +470,11 @@ class Spider(SpiderBase):
                 "vod_remarks": "ZakaTV",
                 "vod_content": full_desc.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"),
                 "vod_play_from": "Zaka专线",
-                "vod_play_url": "正片$%s" % play_url
+                "vod_play_url": ("正片$%s" % play_url) if play_url else ""
             }]
         }
 
-    def playerContent(self, flag, id, vipFlags):
+    def playerContent(self, flag="", id="", vipFlags=None):
         del flag, vipFlags
         stream_url = self._clean_stream_url(str(id).strip())
 
@@ -478,11 +484,12 @@ class Spider(SpiderBase):
             "url": stream_url,
             "header": {
                 "User-Agent": self._ua,
-                "Referer": "https://vostrely.com/"
+                "Referer": "https://vostrely.com/",
+                "Accept-Encoding": "gzip, deflate"
             }
         }
 
-    def searchContent(self, key, quick, pg="1"):
+    def searchContent(self, key="", quick=False, pg="1"):
         del quick
         page_int = int(pg) if str(pg).isdigit() else 1
         res = self._fetch("/api/lists/102/1/50.json")
@@ -516,13 +523,13 @@ class Spider(SpiderBase):
             "list": v_list
         }
 
-    def action(self, action):
+    def action(self, action=""):
         return {"msg": "大哥视频自愈蜘蛛运行正常"}
 
     def liveContent(self):
         return ""
 
-    def localProxy(self, params):
+    def localProxy(self, params=None):
         return [404, "text/plain; charset=utf-8", "Proxy not configured"]
 
     def destroy(self):

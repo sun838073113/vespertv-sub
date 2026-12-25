@@ -1,19 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-QQ群：807916734 🐟
-囧次元 (jciyuan.com) 爬虫源
-=========================
-技术路线：MacCMS JSON API（/api.php/provide/vod/）
-
-站点特征：
-  - MacCMS 内核，标准 JSON API
-  - 分类：日本动漫(20) / 国产动漫(21) / 欧美动漫(22) / 剧场版(26)
-  - 详情页：/acgdetail/{id}.html
-  - 播放页：/acgplay/{vod_id}-{line}-{ep}.html（部分需VIP）
-  - API 直链 m3u8 线路（jsm3u8）可直接播放
-"""
-
 import sys
 import re
 import json
@@ -21,16 +5,22 @@ import base64
 import urllib.parse
 
 sys.path.append("..")
-from base.spider import Spider
-
+try:
+    from base.spider import Spider
+except ImportError:
+    import requests as _rq
+    class Spider:
+        def fetch(self, url, headers=None, **kw):
+            timeout = kw.pop("timeout", 10)
+            r = _rq.get(url, headers=headers, timeout=timeout, verify=False, **kw)
+            r.encoding = "utf-8"
+            return r
 
 class Spider(Spider):
-    # ==================== 基础配置 ====================
     host = "https://www.jciyuan.com"
     site_url = "https://www.jciyuan.com"
     api_url = "https://www.jciyuan.com/api.php/provide/vod/"
 
-    # 分类映射
     categories = [
         ("日本动漫", "20"),
         ("国产动漫", "21"),
@@ -38,51 +28,41 @@ class Spider(Spider):
         ("剧场版", "26"),
     ]
 
-    # 请求头
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
                       "AppleWebKit/537.36 (KHTML, like Gecko) "
                       "Chrome/120.0.0.0 Safari/537.36",
         "Referer": "https://www.jciyuan.com/",
         "Accept": "application/json, text/plain, */*",
+        "Accept-Encoding": "gzip, deflate",
     }
 
-    # m3u8 播放时附加的请求头
     play_headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
                       "AppleWebKit/537.36 (KHTML, like Gecko) "
                       "Chrome/120.0.0.0 Safari/537.36",
         "Referer": "https://www.jciyuan.com/",
+        "Accept-Encoding": "gzip, deflate",
     }
 
-    # 广告过滤阈值
-    AD_MIN_GROUP = 3       # 连续 N 个以上短分片判定为广告组
-    AD_MAX_DURATION = 2.0  # 单分片时长 <2s 视为可疑
+    AD_MIN_GROUP = 3
+    AD_MAX_DURATION = 2.0
 
-    # drpy 本地代理 URL 前缀
-    # 框架拦截此格式的 URL，调用 localProxy 方法
     PROXY_PREFIX = "http://127.0.0.1:9978/proxy?do=py&url="
-
-    # ==================== 工具函数层 ====================
 
     def getName(self):
         return "囧次元"
 
     def e64(self, text):
-        """Base64 编码"""
         return base64.b64encode(text.encode("utf-8")).decode("utf-8")
 
     def d64(self, text):
-        """Base64 解码"""
         return base64.b64decode(text.encode("utf-8")).decode("utf-8")
 
     def _fetch_api(self, params):
-        """请求 MacCMS API，返回 JSON dict
-        关键：self.fetch() 返回 Response 对象，用 .json() 取数据
-        """
         try:
             url = self.api_url + "?" + params
-            resp = self.fetch(url, headers=self.headers)
+            resp = self.fetch(url, headers=self.headers, timeout=10)
             if resp:
                 return resp.json()
         except Exception as e:
@@ -90,7 +70,6 @@ class Spider(Spider):
         return None
 
     def _build_vod_item(self, raw):
-        """从 API 原始数据构建标准影片条目"""
         return {
             "vod_id": str(raw.get("vod_id", "")),
             "vod_name": raw.get("vod_name", ""),
@@ -99,7 +78,6 @@ class Spider(Spider):
         }
 
     def _build_full_vod(self, raw):
-        """从 API detail 数据构建完整影片信息"""
         item = self._build_vod_item(raw)
         item.update({
             "vod_year": raw.get("vod_year", ""),
@@ -114,30 +92,17 @@ class Spider(Spider):
 
     @staticmethod
     def _clean_html(text):
-        """去除 HTML 标签"""
         if not text:
             return ""
         return re.sub(r"<[^>]+>", "", text).strip()
 
     @staticmethod
     def _is_direct_url(url):
-        """判断是否为可直链播放的 URL"""
         if not url:
             return False
         return url.startswith("http") and bool(re.search(r"\.(m3u8|mp4|flv|ts)", url, re.IGNORECASE))
 
     def _filter_play_lines(self, play_from, play_url):
-        """
-        过滤播放线路：只保留含直链 m3u8/mp4 的线路，丢弃加密线路
-
-        VIP线路（NBY/Ace/yydm）完全锁在登录墙后面：
-          - 播放页 /acgplay/{id}-{line}-{ep}.html 跳转到 /user/index.html
-          - 所有 MacCMS player URL 路径全部 301 到首页
-          - 加密ID格式 NBY-xxx / Ace_Top-xxx / yydm_xxx 无公开解密接口
-          - yydm 线路集名甚至显示"请升级到最新版本"（已废弃）
-        因此直接丢弃这些线路，只保留 jsm3u8 直链线路。
-        如果所有线路都是加密的（纯VIP视频），全部保留作为 fallback。
-        """
         from_parts = play_from.split("$$$") if play_from else []
         url_parts = play_url.split("$$$") if play_url else []
 
@@ -172,24 +137,8 @@ class Spider(Spider):
         return new_from, new_url
 
     def _filter_ad_segments(self, m3u8_text):
-        """
-        过滤 m3u8 中的广告分片
-
-        广告特征分析（实测）：
-          - 总分片 368 个，广告分片 84 个（23%）
-          - 广告分片时长 0.8-2.0s（正常分片 2.4-10.4s）
-          - 连续出现 3-15 个短分片组成一个广告组
-          - 共 16 个广告组散布在整个视频中
-          - 无 #EXT-X-DISCONTINUITY 标记（广告直接混入）
-          - 所有分片来自同一域名（无法按域名区分）
-
-        过滤策略：
-          1. 连续短分片组（<2s 且≥3个）→ 整组移除
-          2. #EXT-X-DISCONTINUITY 前后的短分片 → 移除（如有）
-        """
         lines = m3u8_text.strip().split("\n")
 
-        # 解析所有分片
         segments = []
         i = 0
         while i < len(lines):
@@ -215,7 +164,6 @@ class Spider(Spider):
         if not segments:
             return m3u8_text
 
-        # 标记要删除的分片（连续短分片组）
         to_remove = set()
         short_streak = []
 
@@ -228,7 +176,6 @@ class Spider(Spider):
                         to_remove.add(s["idx"])
                 short_streak = []
 
-        # 处理末尾
         if len(short_streak) >= self.AD_MIN_GROUP:
             for s in short_streak:
                 to_remove.add(s["idx"])
@@ -236,7 +183,6 @@ class Spider(Spider):
         if not to_remove:
             return m3u8_text
 
-        # 重建 m3u8，跳过广告分片
         result_lines = []
         skip_next = False
         for i, line in enumerate(lines):
@@ -253,7 +199,6 @@ class Spider(Spider):
 
     @staticmethod
     def _fix_relative_url(base, scheme, netloc, path, rel_url):
-        """将相对 URL 补全为完整 URL"""
         if rel_url.startswith("http"):
             return rel_url
         if rel_url.startswith("/"):
@@ -262,20 +207,25 @@ class Spider(Spider):
         return scheme + "://" + netloc + parent + "/" + rel_url
 
     def _build_proxy_url(self, original_url):
-        """构造 localProxy 代理 URL
-
-        将原始 m3u8 URL 编码为 base64，拼接到代理 URL 后面。
-        drpy 框架拦截此格式的 URL，自动调用 localProxy 方法。
-        """
         return self.PROXY_PREFIX + self.e64(original_url)
 
-    # ==================== 五大核心方法 ====================
-
     def init(self, extend=""):
-        pass
+        self.extend = extend or ""
+        return self
 
-    def homeContent(self, filter):
-        """首页：分类列表 + 推荐内容"""
+    def isVideoFormat(self, url=None):
+        return bool(re.search(r"\.(m3u8|mp4|flv|mkv|ts)(\?|$)", str(url or ""), re.I))
+
+    def manualVideoCheck(self):
+        return False
+
+    def action(self, action=None):
+        return None
+
+    def destroy(self):
+        return None
+
+    def homeContent(self, filter=True):
         result = {"class": [], "list": []}
 
         for name, tid in self.categories:
@@ -291,8 +241,16 @@ class Spider(Spider):
 
         return result
 
-    def categoryContent(self, tid, pg, filter, extend):
-        """分类列表 + 分页"""
+    def homeVideoContent(self):
+        try:
+            data = self._fetch_api("ac=detail&pg=1")
+            if data and data.get("code") == 1:
+                return {"list": [self._build_vod_item(r) for r in data.get("list", [])[:20]]}
+        except Exception:
+            pass
+        return {"list": []}
+
+    def categoryContent(self, tid="", pg=1, filter=False, extend=None):
         try:
             page = int(pg) if pg else 1
         except (ValueError, TypeError):
@@ -319,12 +277,11 @@ class Spider(Spider):
 
         return result
 
-    def detailContent(self, ids):
-        """详情 + 播放线路"""
+    def detailContent(self, ids=None):
         result = []
 
         try:
-            vod_id = ids[0] if isinstance(ids, list) else str(ids)
+            vod_id = ids[0] if isinstance(ids, list) and ids else str(ids or "")
             data = self._fetch_api("ac=detail&ids=%s" % vod_id)
             if not data or data.get("code") != 1:
                 return {"list": []}
@@ -351,8 +308,7 @@ class Spider(Spider):
 
         return {"list": result}
 
-    def searchContent(self, key, quick, pg="1"):
-        """搜索"""
+    def searchContent(self, key="", quick=False, pg="1"):
         result = {"list": [], "page": 1, "pagecount": 0, "limit": 21, "total": 0}
 
         if not key:
@@ -377,66 +333,37 @@ class Spider(Spider):
 
         return result
 
-    def playerContent(self, flag, id, vipFlags):
-        """播放地址解析
-
-        v4 关键修复：
-          直链 m3u8 不再返回 parse:0 直链播放（那样广告无法过滤）
-          而是构造 proxy URL 走 localProxy，在代理中过滤广告后返回干净 m3u8
-
-        流程：
-          playerContent 返回 proxy URL
-            → drpy 框架拦截 proxy?do=py 格式
-            → 调用 localProxy(param)
-            → localProxy 解码 URL、获取 m3u8、过滤广告、修复路径
-            → 返回干净的 m3u8 给播放器
-        """
+    def playerContent(self, flag="", id="", vipFlags=None):
         try:
             if self._is_direct_url(id):
-                # 直链 m3u8 → 走 localProxy 过滤广告
                 proxy_url = self._build_proxy_url(id)
                 return {
                     "parse": 0,
                     "url": proxy_url,
-                    "header": "",
+                    "header": dict(self.play_headers),
                 }
 
             if id.startswith("http"):
-                # 播放页 URL → 交解析器嗅探
                 return {
                     "parse": 1,
                     "url": id,
-                    "header": self.headers,
+                    "header": dict(self.headers),
                 }
 
             return {
                 "parse": 1,
                 "url": id,
-                "header": "",
+                "header": dict(self.play_headers),
             }
 
         except Exception as e:
             print(f"[囧次元] 播放解析异常 flag={flag} id={id}: {e}")
             return {"parse": 1, "url": id, "header": ""}
 
-    def localProxy(self, param):
-        """本地代理：过滤广告 + 修复相对路径
-
-        触发方式：playerContent 返回 proxy URL (http://127.0.0.1:9978/proxy?do=py&url=<base64>)
-        drpy 框架拦截此 URL，将 query 参数作为 param 传入。
-
-        处理流程：
-          1. 解码 URL（支持 base64 和 URL 编码）
-          2. 获取 m3u8 内容
-          3. 过滤广告分片（连续短分片组）
-          4. 修复 #EXT-X-KEY:URI 相对路径（enc.key）
-          5. 修复 ts 分片相对路径
-          6. 返回干净的 m3u8
-        """
+    def localProxy(self, param=None):
         try:
             raw_url = param.get("url", "") if isinstance(param, dict) else str(param)
 
-            # 尝试 base64 解码（drpy 标准格式）
             url = None
             try:
                 url = self.d64(raw_url)
@@ -445,23 +372,20 @@ class Spider(Spider):
             except Exception:
                 pass
 
-            # 回退到 URL 解码
             if not url:
                 url = urllib.parse.unquote(raw_url)
 
             if not url or not url.startswith("http"):
                 return [200, "text/plain", ""]
 
-            resp = self.fetch(url, headers=self.play_headers)
+            resp = self.fetch(url, headers=self.play_headers, timeout=10)
             if not resp:
                 return [200, "text/plain", ""]
 
             data = resp.text
 
-            # 1. 过滤广告分片
             data = self._filter_ad_segments(data)
 
-            # 2. 修复相对路径
             parsed = urllib.parse.urlparse(url)
             scheme = parsed.scheme
             netloc = parsed.netloc
@@ -474,7 +398,6 @@ class Spider(Spider):
                 if not stripped:
                     continue
 
-                # 修复 #EXT-X-KEY:URI="enc.key" 相对路径
                 if stripped.startswith("#EXT-X-KEY") and 'URI="' in stripped:
                     uri_match = re.search(r'URI="([^"]+)"', stripped)
                     if uri_match:
@@ -484,11 +407,9 @@ class Spider(Spider):
                             lines[idx] = stripped.replace('URI="%s"' % uri, 'URI="%s"' % full_uri)
                     continue
 
-                # 跳过其他 #EXT 行
                 if stripped.startswith("#"):
                     continue
 
-                # 修复 ts 分片相对路径
                 if not stripped.startswith("http"):
                     lines[idx] = self._fix_relative_url(base, scheme, netloc, path, stripped)
 

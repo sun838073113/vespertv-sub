@@ -1,22 +1,3 @@
-# -*- coding: utf-8 -*-
-"""
-囧次元动漫 Python Spider — 兼容 FongMi/TV (T3) 与 WebHomeTV / PeekPro (T4)
-站点: https://www.jciyuan.com/
-
-特性:
-  - 【全线路解锁】API 完全开放，所有线路（含VIP/会员线路）无需登录即可获取
-    网页端登录仅为展示广告，API 层面无任何限制
-  - 【加密源本地解密】NBY/Ace/YYNB/yydm 等加密源通过 bfq.lggys.com 官方播放器
-    本地 AES-128-CBC 解密出真实 m3u8 直链，parse=0 直接播放
-  - 【秒开直链】极速m3u8（jsm3u8）是直链源，parse=0 秒开播放
-  - 【智能排序】直链源排最前，加密源按质量优先级排序
-  - 【二级分类】各分类有类型子分类筛选（客户端过滤）
-  - 【多级缓存】首页/分类/详情，加载速度提升数千倍
-  - 【连接池】HTTP Session 连接复用，减少 TCP 握手开销
-  - 【完整Header】播放时附带 UA/Referer/Origin/Accept，降低鉴权失败率
-  - 【纯Python AES兜底】无 pycryptodome 时内置纯Python AES-128-CBC 解密
-"""
-
 import sys
 import json
 import re
@@ -26,7 +7,6 @@ from collections import OrderedDict
 
 sys.path.append('..')
 
-# ===== 兼容导入 =====
 try:
     from base.spider import Spider
 except ImportError:
@@ -39,19 +19,16 @@ except ImportError:
 
     class Spider:
         def fetch(self, url, headers=None, **kw):
-            timeout = kw.pop('timeout', 15)
+            timeout = kw.pop('timeout', 10)
             r = _rq.get(url, headers=headers, timeout=timeout, verify=False, **kw)
             r.encoding = 'utf-8'
             return r
 
 from urllib.parse import quote, urlencode
 
-# ===== AES 解密支持 =====
 try:
     from Crypto.Cipher import AES
 except ImportError:
-    # TVBox 内置 Python 运行时默认没有 pycryptodome
-    # 使用内置纯 Python AES-128-CBC 解密兜底
     AES = None
 
 if AES is None:
@@ -182,20 +159,12 @@ if AES is None:
 
     AES = _PureAES
 
-
-# ============================================================
-# 常量
-# ============================================================
-
 HOST = "https://www.jciyuan.com"
 API = HOST + "/api.php/provide/vod/"
 UA = ("Mozilla/5.0 (Linux; Android 13; Pixel 7) "
       "AppleWebKit/537.36 (KHTML, like Gecko) "
       "Chrome/120.0.0.0 Mobile Safari/537.36")
 
-# 线路显示名称映射
-# ⚡ = 直链源（parse=0，秒开）
-# 🔓 = 加密源（可本地解密，parse=0 直链播放）
 LINE_NAMES = {
     "jsm3u8": "⚡极速m3u8",
     "NBY": "🔓纯享(NBY)",
@@ -208,39 +177,32 @@ LINE_NAMES = {
     "dyttm3u8": "⚡TT(dyttm3u8)",
 }
 
-# 线路质量优先级（数字越小越优先）
-# 直链 m3u8 排最前，其余按历史稳定性排序
 LINE_PRIORITY = {
-    "jsm3u8": 0,     # ⚡直链，最快
-    "dyttm3u8": 1,   # ⚡直链
-    "NBY": 10,       # 🔓加密可解密，质量较好
-    "Ace": 11,       # 🔓加密可解密
-    "YYNB": 12,      # 🔓加密可解密
-    "yydm": 13,      # 🔓加密可解密
-    "liangzi": 20,   # 🔓加密可解密
-    "feifan": 21,    # 🔓加密可解密
-    "ATQP2": 22,     # 🔓加密可解密
+    "jsm3u8": 0,
+    "dyttm3u8": 1,
+    "NBY": 10,
+    "Ace": 11,
+    "YYNB": 12,
+    "yydm": 13,
+    "liangzi": 20,
+    "feifan": 21,
+    "ATQP2": 22,
 }
 
-# 直链线路集合（parse=0，直接播放）
 DIRECT_LINES = {"jsm3u8", "dyttm3u8", "m3u8", "mp4"}
 
-# 加密线路前缀（需要 bfq 播放器解密）
 _ENCRYPTED_ROUTE_PREFIXES = (
     "NBY", "Ace_", "Ace-", "yydm_", "yydm-",
     "YYNB_", "YYNB-", "dyttm3u8_", "dyttm3u8-",
 )
 
-# bfq 官方播放器地址（用于解密 NBY/Ace/YYNB 等加密线路）
 BFQ_PARSE_URL = "https://bfq.lggys.com/player?url="
 
-# 公共解析服务（备用，bfq 失败时用）
 PARSE_URLS = [
     "https://jx.playerjy.com/?url=",
     "https://jx.xmflv.com/?url=",
 ]
 
-# 分类列表（type_id 对应苹果CMS分类ID）
 CLASSES = [
     {"type_name": "日本动漫", "type_id": "20"},
     {"type_name": "国产动漫", "type_id": "21"},
@@ -248,7 +210,6 @@ CLASSES = [
     {"type_name": "剧场版", "type_id": "26"},
 ]
 
-# 通用年份/排序筛选器
 _YEAR_FILTER = {"key": "year", "name": "年份", "value": [
     {"n": "全部", "v": ""},
     {"n": "2026", "v": "2026"},
@@ -265,9 +226,7 @@ _BY_FILTER = {"key": "by", "name": "排序", "value": [
     {"n": "评分", "v": "score"},
 ]}
 
-# 各分类的类型子分类（基于 vod_class 字段统计）
 _CLASS_FILTERS = {
-    # 日本动漫 type_id=20
     "20": [
         {"n": "全部", "v": ""},
         {"n": "恋爱", "v": "恋爱"},
@@ -295,7 +254,6 @@ _CLASS_FILTERS = {
         {"n": "原创", "v": "原创"},
         {"n": "续作", "v": "续作"},
     ],
-    # 国产动漫 type_id=21
     "21": [
         {"n": "全部", "v": ""},
         {"n": "奇幻", "v": "奇幻"},
@@ -311,7 +269,6 @@ _CLASS_FILTERS = {
         {"n": "系统", "v": "系统"},
         {"n": "搞笑", "v": "搞笑"},
     ],
-    # 欧美动漫 type_id=22
     "22": [
         {"n": "全部", "v": ""},
         {"n": "奇幻", "v": "奇幻"},
@@ -327,7 +284,6 @@ _CLASS_FILTERS = {
         {"n": "校园", "v": "校园"},
         {"n": "搞笑", "v": "搞笑"},
     ],
-    # 剧场版 type_id=26
     "26": [
         {"n": "全部", "v": ""},
         {"n": "悬疑", "v": "悬疑"},
@@ -344,7 +300,6 @@ _CLASS_FILTERS = {
     ],
 }
 
-# 构建各分类的完整筛选器
 FILTERS = {}
 for c in CLASSES:
     tid = c["type_id"]
@@ -355,16 +310,11 @@ for c in CLASSES:
         _BY_FILTER,
     ]
 
-# ============================================================
-# LRU 缓存工具
-# ============================================================
-
 class _LRUCache:
-    """简单的 LRU 缓存"""
     def __init__(self, maxsize=50, ttl=300):
         self.cache = OrderedDict()
         self.maxsize = maxsize
-        self.ttl = ttl  # 秒
+        self.ttl = ttl
 
     def get(self, key):
         if key not in self.cache:
@@ -384,17 +334,11 @@ class _LRUCache:
         if len(self.cache) > self.maxsize:
             self.cache.popitem(last=False)
 
-
-# ============================================================
-# Spider 主类
-# ============================================================
-
 class Spider(Spider):
 
     def getName(self):
         return "囧次元动漫"
 
-    # ===== 初始化 =====
     def init(self, extend=""):
         if isinstance(extend, list):
             self.extend = ""
@@ -406,16 +350,15 @@ class Spider(Spider):
             "Referer": HOST + "/",
             "Accept": "application/json, text/plain, */*",
             "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+            "Accept-Encoding": "gzip, deflate",
         }
 
-        # 会话连接池（复用连接，提升速度）
         self._session = None
         try:
             import requests
             self._session = requests.Session()
             self._session.verify = False
             self._session.headers.update(self.header)
-            # 禁用自动重试（自己控制）
             from requests.adapters import HTTPAdapter
             adapter = HTTPAdapter(pool_connections=10, pool_maxsize=10)
             self._session.mount("http://", adapter)
@@ -423,20 +366,15 @@ class Spider(Spider):
         except Exception:
             pass
 
-        # 首页缓存（10 分钟）
         self._home_cache = []
         self._home_cache_time = 0
         self._home_cache_ttl = 600
 
-        # 详情页 LRU 缓存（最多 30 条，缓存 5 分钟）
         self._detail_cache = _LRUCache(maxsize=30, ttl=300)
 
-        # 分类页缓存（按URL，最多 20 条，缓存 3 分钟）
         self._category_cache = _LRUCache(maxsize=20, ttl=180)
 
-    # ===== 网络工具（优化版） =====
     def _do_request(self, url, timeout=8):
-        """发送请求，优先使用 session 连接池"""
         try:
             if self._session:
                 rsp = self._session.get(url, timeout=timeout)
@@ -444,14 +382,12 @@ class Spider(Spider):
                 return rsp
         except Exception:
             pass
-        # fallback 到基类 fetch
         try:
             return self.fetch(url, headers=self.header, timeout=timeout)
         except Exception:
             return None
 
     def _get_json(self, url, timeout=8):
-        """GET 请求返回 JSON dict，异常返回 None"""
         try:
             rsp = self._do_request(url, timeout=timeout)
             if rsp is None:
@@ -463,16 +399,13 @@ class Spider(Spider):
         except Exception:
             return None
 
-    # ===== 媒体判断 =====
     def _is_direct_media(self, url):
         url = (url or "").lower()
         return bool(re.search(r'\.(m3u8|mp4|flv|mkv|ts|mov|avi|webm)(\?|$)', url))
 
     def _looks_like_video_url(self, url):
-        """宽松判断 URL 是否可能是视频直链（用于解密结果判断）"""
         if not url or not url.startswith("http"):
             return False
-        # 常见视频 CDN 域名
         video_cdns = [
             "xhscdn.com", "jisuzyv.com", "nbyjson.top",
             "videocdn2.com", "cdn", "video", "play",
@@ -482,13 +415,11 @@ class Spider(Spider):
         for cdn in video_cdns:
             if cdn in low:
                 return True
-        # URL 含视频特征路径
         if "/m3u8/" in low or "/video/" in low or "/play/" in low:
             return True
         return False
 
     def _extract_referer(self, url):
-        """从 URL 提取 origin 作为 Referer"""
         try:
             if "://" in url:
                 scheme = url.split("://")[0]
@@ -498,13 +429,10 @@ class Spider(Spider):
             pass
         return HOST + "/"
 
-    # ===== 内容字段处理 =====
     def _strip_tags(self, s):
         return re.sub(r'<[^>]+>', '', s or '').strip()
 
-    # ===== 卡片格式 =====
     def _card(self, v):
-        """API 视频卡片 -> TVBox 格式"""
         vid = v.get("vod_id", "")
         pic = v.get("vod_pic", "") or ""
         if pic.startswith("//"):
@@ -516,20 +444,13 @@ class Spider(Spider):
             "vod_remarks": v.get("vod_remarks", "") or v.get("vod_year", "") or "HD",
         }
 
-    # ===== 解析 play_url =====
     def _parse_play(self, play_from_raw, play_url_raw):
-        """
-        解析苹果CMS的 play_from 和 play_url
-        按线路质量优先级排序：直链源在前，加密源在后
-        返回 (play_from_list, play_url_list, line_keys_list)
-        """
         if not play_from_raw or not play_url_raw:
             return [], [], []
 
         from_list = play_from_raw.split("$$$")
         url_groups = play_url_raw.split("$$$")
 
-        # 收集所有线路 (原始key, 显示名, url组字符串)
         lines = []
         for i, from_name in enumerate(from_list):
             if i >= len(url_groups):
@@ -541,23 +462,18 @@ class Spider(Spider):
             display = LINE_NAMES.get(key, key)
             lines.append((key, display, url_group))
 
-        # 排序：直链源排最前，再按线路优先级
         def _sort_key(item):
             key, display, url_group = item
-            # 判断是否直链
             is_direct = key in DIRECT_LINES
-            # 如果不在已知列表中，通过URL判断
             if not is_direct:
                 first_ep = url_group.split("#")[0]
                 first_url = first_ep.split("$", 1)[1] if "$" in first_ep else ""
                 is_direct = self._is_direct_media(first_url)
             priority = LINE_PRIORITY.get(key, 99)
-            # 直链排最前（用 0 前缀），非直链用 1 前缀
             return (0 if is_direct else 1, priority)
 
         lines.sort(key=_sort_key)
 
-        # 重新组装
         play_from = []
         play_url = []
         line_keys = []
@@ -580,18 +496,14 @@ class Spider(Spider):
 
         return play_from, play_url, line_keys
 
-    # ============================================================
-    # 首页
-    # ============================================================
-
-    def homeContent(self, filter):
+    def homeContent(self, filter=True):
         return {
             "class": CLASSES,
             "filters": FILTERS,
+            "list": self.homeVideoContent().get("list", []),
         }
 
     def homeVideoContent(self):
-        """首页推荐：带缓存，命中直接返回"""
         now = int(time.time())
         if self._home_cache and now - self._home_cache_time < self._home_cache_ttl:
             return {"list": self._home_cache[:72]}
@@ -607,17 +519,12 @@ class Spider(Spider):
         self._home_cache_time = now
         return {"list": self._home_cache}
 
-    # ============================================================
-    # 分类列表
-    # ============================================================
-
-    def categoryContent(self, tid, pg, filter, extend):
+    def categoryContent(self, tid="", pg=1, filter=False, extend=None):
         try:
             page = int(pg or 1)
             if page < 1:
                 page = 1
 
-            # 解析 extend
             ext = {}
             if extend:
                 if isinstance(extend, dict):
@@ -631,7 +538,6 @@ class Spider(Spider):
             need_class_filter = bool(ext.get("class"))
             need_year_filter = bool(ext.get("year"))
 
-            # 构建缓存 key
             cache_key = "cat_%s_p%d_%s_%s_%s" % (
                 tid, page,
                 ext.get("class", ""),
@@ -639,13 +545,10 @@ class Spider(Spider):
                 ext.get("by", "")
             )
 
-            # 尝试从缓存读取（仅当无客户端筛选时缓存才有意义，
-            # 但为了简单起见，全部缓存，筛选后也缓存）
             cached = self._category_cache.get(cache_key)
             if cached:
                 return cached
 
-            # 构建API参数
             params = {
                 "ac": "videolist",
                 "t": str(tid),
@@ -658,16 +561,13 @@ class Spider(Spider):
             data = self._get_json(url, timeout=8)
 
             if not data or data.get("code") != 1:
-                result = {"page": page, "pagecount": 1,
-                          "limit": 20, "total": 0, "list": []}
-                self._category_cache.set(cache_key, result)
-                return result
+                return {"page": page, "pagecount": 1,
+                        "limit": 20, "total": 0, "list": []}
 
             raw_list = data.get("list", [])
             pagecount = int(data.get("pagecount", 1))
             total = int(data.get("total", len(raw_list)))
 
-            # 客户端筛选
             if need_class_filter or need_year_filter:
                 class_kw = ext.get("class", "")
                 year_kw = ext.get("year", "")
@@ -697,23 +597,19 @@ class Spider(Spider):
             return {"page": 1, "pagecount": 1,
                     "limit": 20, "total": 0, "list": []}
 
-    # ============================================================
-    # 详情页
-    # ============================================================
-
-    def detailContent(self, ids):
+    def detailContent(self, ids=None):
         if isinstance(ids, str):
             ids = [ids]
+        if not ids:
+            return {"list": []}
         vod_id = str(ids[0])
 
-        # 尝试缓存
         cached = self._detail_cache.get(vod_id)
         if cached:
             return cached
 
         url = API + "?ac=detail&ids=" + vod_id
 
-        # 2次重试（减少等待，提升速度）
         data = None
         for attempt in range(2):
             data = self._get_json(url, timeout=8)
@@ -722,15 +618,11 @@ class Spider(Spider):
             time.sleep(0.3)
 
         if not data or data.get("code") != 1:
-            result = {"list": []}
-            self._detail_cache.set(vod_id, result)
-            return result
+            return {"list": []}
 
         lst = data.get("list", [])
         if not lst:
-            result = {"list": []}
-            self._detail_cache.set(vod_id, result)
-            return result
+            return {"list": []}
 
         d = lst[0]
         play_from_raw = d.get("vod_play_from", "") or ""
@@ -739,11 +631,8 @@ class Spider(Spider):
         play_from, play_url, line_keys = self._parse_play(play_from_raw, play_url_raw)
 
         if not play_url:
-            result = {"list": []}
-            self._detail_cache.set(vod_id, result)
-            return result
+            return {"list": []}
 
-        # 详情内容
         content = self._strip_tags(d.get("vod_content", ""))[:500]
 
         vod = {
@@ -760,23 +649,19 @@ class Spider(Spider):
             "vod_play_from": "$$$".join(play_from) if play_from else "囧次元动漫",
             "vod_play_url": "$$$".join(play_url) if play_url else "",
         }
-        # 保存线路key映射（供 playerContent 使用）
         self._line_keys = line_keys
         result = {"list": [vod]}
         self._detail_cache.set(vod_id, result)
         return result
 
-    # ============================================================
-    # 搜索
-    # ============================================================
-
-    def searchContent(self, key, quick, pg="1"):
+    def searchContent(self, key="", quick=False, pg="1"):
         try:
             page = int(pg or 1)
             if page < 1:
                 page = 1
 
             params = {
+                "ac": "detail",
                 "wd": key,
                 "pg": str(page),
             }
@@ -792,17 +677,12 @@ class Spider(Spider):
         except Exception:
             return {"list": []}
 
-    # ============================================================
-    # 播放解析（增强版：直链秒开 + 加密源解析配置）
-    # ============================================================
-
-    def playerContent(self, flag, id, vipFlags):
+    def playerContent(self, flag="", id="", vipFlags=None):
         if not id:
             return {"parse": 0, "playUrl": "", "url": ""}
 
         play_url = str(id).replace("\\/", "/")
 
-        # 1. 直链媒体（m3u8/mp4）→ 直接播放，附带完整 header
         if self._is_direct_media(play_url):
             is_m3u8 = ".m3u8" in play_url.lower()
             media_referer = self._extract_referer(play_url)
@@ -815,15 +695,13 @@ class Spider(Spider):
                     "Referer": media_referer,
                     "Accept": "*/*",
                     "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+                    "Accept-Encoding": "gzip, deflate",
                     "Origin": media_referer.rstrip("/"),
                 },
                 "format": "application/x-mpegURL" if is_m3u8 else "",
                 "contentType": "application/x-mpegURL" if is_m3u8 else "",
             }
 
-        # 2. 加密源（NBY/Ace/YYNB/yydm 等）→ 通过 bfq.lggys.com 本地解密
-        #    解密成功得到真实 m3u8/mp4 直链，parse=0 直接播放
-        #    解密失败则 parse=1 交由壳子解析兜底
         if self._is_encrypted_route_url(play_url):
             ok, direct_url = self._resolve_encrypted_direct(play_url)
             if ok and direct_url and direct_url.startswith("http"):
@@ -838,11 +716,11 @@ class Spider(Spider):
                         "Referer": media_referer,
                         "Accept": "*/*",
                         "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+                        "Accept-Encoding": "gzip, deflate",
                     },
                     "format": "application/x-mpegURL" if is_m3u8 else "",
                     "contentType": "application/x-mpegURL" if is_m3u8 else "",
                 }
-            # 本地解密失败 → 退化到 parse=1 公共解析
             parse_url = PARSE_URLS[0] + quote(play_url, safe="")
             return {
                 "parse": 1,
@@ -853,10 +731,10 @@ class Spider(Spider):
                     "Referer": HOST + "/",
                     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
                     "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+                    "Accept-Encoding": "gzip, deflate",
                 },
             }
 
-        # 3. 其他情况 → 直接交由播放器
         return {
             "parse": 0,
             "playUrl": "",
@@ -866,12 +744,11 @@ class Spider(Spider):
                 "Referer": HOST + "/",
                 "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
                 "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+                "Accept-Encoding": "gzip, deflate",
             },
         }
 
-    # ===== 加密源本地解密 =====
     def _is_encrypted_route_url(self, play_url):
-        """判断是否为加密线路的播放串（非 http 开头，且匹配已知加密前缀）"""
         if not play_url or play_url.startswith("http"):
             return False
         if play_url.startswith("NBY") or "XMYAES" in play_url:
@@ -882,12 +759,6 @@ class Spider(Spider):
         return False
 
     def _resolve_encrypted_direct(self, enc_url):
-        """
-        请求 bfq.lggys.com 官方播放器，解密其 result 变量，
-        提取真实播放直链(m3u8 或 mp4)。
-        成功返回 (True, direct_url)；失败返回 (False, None)。
-        失败后自动重试 2 次。
-        """
         for attempt in range(3):
             try:
                 parse_url = BFQ_PARSE_URL + quote(enc_url, safe="")
@@ -897,8 +768,9 @@ class Spider(Spider):
                         "User-Agent": UA,
                         "Referer": HOST + "/",
                         "Accept": "text/html,application/xhtml+xml,*/*;q=0.8",
+                        "Accept-Encoding": "gzip, deflate",
                     },
-                    timeout=20,
+                    timeout=10,
                     verify=False,
                 )
                 if r.status_code == 200 and r.text:
@@ -914,15 +786,6 @@ class Spider(Spider):
         return False, None
 
     def _decrypt_bfq_result(self, result_str):
-        """
-        解密 bfq.lggys.com 播放器 result 变量，提取真实播放地址。
-
-        result 结构:
-          - 前段: AES-128-CBC 密文的 base64 编码
-          - 末尾 32 字符: Key 材料(取前 16 字符的 UTF-8 字节作为 AES Key)
-          - IV: 16 字节零
-        解密后的明文为播放器配置 JSON，其中 "url" 字段即真实播放地址。
-        """
         if AES is None:
             return None
         try:
@@ -931,7 +794,6 @@ class Spider(Spider):
             key_str = result_str[-32:]
             enc_b64 = result_str[:-32]
             enc_bytes = base64.b64decode(enc_b64)
-            # 对齐到 16 字节边界
             if len(enc_bytes) % 16 != 0:
                 enc_bytes = enc_bytes[: len(enc_bytes) - (len(enc_bytes) % 16)]
             if not enc_bytes:
@@ -939,16 +801,13 @@ class Spider(Spider):
             key = key_str[:16].encode("utf-8")
             cipher = AES.new(key, AES.MODE_CBC, b"\x00" * 16)
             plain = cipher.decrypt(enc_bytes)
-            # PKCS7 去填充
             pad = plain[-1]
             if 1 <= pad <= 16:
                 plain = plain[:-pad]
             text = plain.decode("utf-8", errors="ignore")
-            # 优先找 "url" 字段
             m = re.search(r'"url"\s*:\s*"([^"]+)"', text)
             if m:
                 return m.group(1)
-            # 兜底: 直接搜索 http 链接
             m2 = re.search(r'(https?://[^\s"\'<>]+)', text)
             if m2:
                 return m2.group(1)
@@ -956,11 +815,18 @@ class Spider(Spider):
         except Exception:
             return None
 
-    # ===== 本地代理 =====
-    def localProxy(self, param):
+    def localProxy(self, param=None):
         return [200, "video/MP2T", b"", ""]
 
-    # ===== 清理 =====
+    def isVideoFormat(self, url=None):
+        return self._is_direct_media(str(url or ""))
+
+    def manualVideoCheck(self):
+        return False
+
+    def action(self, action=None):
+        return None
+
     def destroy(self):
         if self._session:
             try:

@@ -1,5 +1,4 @@
-# -*- coding: utf-8 -*-
-
+                       
 
 import sys
 import re
@@ -16,7 +15,7 @@ except ImportError:
     class Spider:
         def fetch(self, url, headers=None, **kw):
             kw.pop('timeout', None)
-            r = rq.get(url, headers=headers, timeout=15, **kw)
+            r = rq.get(url, headers=headers, timeout=10, **kw)
             r.encoding = 'utf-8'
             return r
 
@@ -44,7 +43,6 @@ GROUP_KEY = {
 }
 SORT_VALUE = {"按时间": "time", "按人气": "hits", "按评分": "score"}
 
-
 class Spider(Spider):
 
     def init(self, extend=""):
@@ -53,10 +51,9 @@ class Spider(Spider):
             "User-Agent": UA,
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
             "Accept-Language": "zh-CN,zh;q=0.9",
-            "Referer": HOST + "/",
+            "Referer": HOST + "/", "Accept-Encoding": "gzip, deflate",
         }
         self._session = rq.Session()
-        self._session.trust_env = False
         self._session.headers.update(self.headers)
         self._cache = {}
         self._cache_ts = 0
@@ -65,7 +62,7 @@ class Spider(Spider):
     def getName(self):
         return "动漫巴士"
 
-    def isVideoFormat(self, url):
+    def isVideoFormat(self, url=''):
         return bool(re.search(r'\.(m3u8|mp4|flv|mkv|avi|ts)(\?|$)', str(url), re.I))
 
     def manualVideoCheck(self):
@@ -77,10 +74,10 @@ class Spider(Spider):
     def destroy(self):
         pass
 
-    def localProxy(self, param):
-        pass
+    def localProxy(self, param=None):
+        return None
 
-    def _get(self, url, timeout=15):
+    def _get(self, url, timeout=10):
         try:
             r = self._session.get(url, headers=self.headers, timeout=timeout, verify=False)
             r.encoding = 'utf-8'
@@ -204,7 +201,6 @@ class Spider(Spider):
         return max(nums) if nums else default
 
     def _load_home(self, force=False):
-        """抓取导航分类 + 每个父分类下的子分类（筛选器）"""
         if self._cache and not force and (time.time() - self._cache_ts) < 1800:
             return self._cache
 
@@ -228,7 +224,10 @@ class Spider(Spider):
 
         filters = {}
         for c in classes:
-            f = self._parse_filters(c["type_id"])
+            try:
+                f = self._parse_filters(c["type_id"])
+            except Exception:
+                f = []
             if f:
                 filters[c["type_id"]] = f
 
@@ -328,7 +327,7 @@ class Spider(Spider):
         except Exception:
             return {"list": [], "page": pg, "pagecount": 1, "limit": 36, "total": 0}
 
-    def detailContent(self, ids):
+    def detailContent(self, ids=None):
         try:
             vid = str(ids[0]) if isinstance(ids, list) else str(ids)
             vid = re.sub(r'\D', '', vid)
@@ -338,7 +337,7 @@ class Spider(Spider):
             if not html:
                 return {"list": []}
 
-            name = self._clean(self._s(html, r'<h1 class="v_title">\s*<a[^>]*>([\s\S]*?)</a>')) \
+            name = self._clean(self._s(html, r'<h1 class="v_title">\s*<a[^>]*>([\s\S]*?)</a>'))\
                 or self._clean(self._s(html, r'<h1[^>]*>([\s\S]*?)</h1>'))
             pic = self._abs(self._s(html, r'<div class="cover">\s*<img[^>]+src="([^"]+)"')
                             or self._s(html, r'<meta property="og:image" content="([^"]+)"'))
@@ -362,7 +361,7 @@ class Spider(Spider):
                     if ',' in p and not tags:
                         tags = p
 
-            intro_blk = self._s(html, r'<div id="intro">([\s\S]*?)<div class="show_more"') \
+            intro_blk = self._s(html, r'<div id="intro">([\s\S]*?)<div class="show_more"')\
                 or self._s(html, r'<div id="intro">([\s\S]*?)</div>')
             content, alias = "", ""
             for p in re.findall(r'<p>([\s\S]*?)</p>', intro_blk or ''):
@@ -374,7 +373,6 @@ class Spider(Spider):
             content = re.sub(r'^剧情[:：]\s*', '', content)
             if alias:
                 content = (alias + '\n' + content).strip()
-
 
             tab = self._s(html, r'<ul class="tab_control play_from">([\s\S]*?)</ul>')
             from_names = [self._clean(re.sub(r'\(\d+\)\s*$', '', x))
@@ -414,7 +412,7 @@ class Spider(Spider):
         except Exception:
             return {"list": []}
 
-    def searchContent(self, key, quick=False, pg=1):
+    def searchContent(self, key='', quick=False, pg=1):
         try:
             pn = max(int(str(pg) or 1), 1)
             html = self._get(self.build_search(key, pn))
@@ -434,8 +432,8 @@ class Spider(Spider):
         except Exception:
             return {"list": [], "page": pg}
 
-    def playerContent(self, flag, id, vipFlags=None):
-        headers = {"User-Agent": UA, "Referer": HOST + "/"}
+    def playerContent(self, flag='', id='', vipFlags=None):
+        headers = {"User-Agent": UA, "Referer": HOST + "/", "Accept-Encoding": "gzip, deflate"}
         try:
             pid = str(id or "")
             if '$' in pid:
@@ -466,43 +464,3 @@ class Spider(Spider):
             return {"parse": parse, "playUrl": "", "url": real, "header": headers}
         except Exception:
             return {"parse": 1, "playUrl": "", "url": str(id), "header": headers}
-if __name__ == '__main__':
-    import urllib3
-    urllib3.disable_warnings()
-    s = Spider()
-    s.init()
-    print("=" * 60)
-    home = s.homeContent(True)
-    print("分类:", [c['type_name'] + '/' + c['type_id'] for c in home['class']])
-    for tid, fl in home['filters'].items():
-        print("  筛选[%s]:" % tid, [(f['name'], len(f['value'])) for f in fl])
-    print("首页推荐:", len(home['list']), home['list'][:2])
-    print("=" * 60)
-    cat = s.categoryContent('30', 2)
-    print("分类页2:", len(cat['list']), "共%s页" % cat['pagecount'], cat['list'][:2])
-    print("=" * 60)
-    for tid, ext in [('30', {"class": "奇幻"}),
-                     ('30', {"class": "奇幻", "by": "hits"}),
-                     ('33', {"class": "科幻", "year": "2024"}),
-                     ('28', {"class": "玄幻", "by": "score"})]:
-        c = s.categoryContent(tid, 2, True, ext)
-        print("筛选 tid=%s %s 第2页:" % (tid, ext), len(c['list']),
-              "共%s页" % c['pagecount'], [i['vod_name'] for i in c['list'][:4]])
-
-    print("=" * 60)
-    vid = (cat['list'] or [{}])[0].get('vod_id', '108620')
-    det = s.detailContent([vid])['list'][0]
-    print("详情:", det['vod_name'], '|', det['vod_year'], det['vod_area'],
-          '|', det['vod_remarks'], '|', det['type_name'])
-    print("封面:", det['vod_pic'])
-    print("简介:", det['vod_content'][:80])
-    print("线路:", det['vod_play_from'])
-    print("首线路集数:", len(det['vod_play_url'].split('$$$')[0].split('#')))
-    print("=" * 60)
-    sr = s.searchContent('海贼', pg=1)
-    print("搜索:", len(sr['list']), "共%s页" % sr.get('pagecount'),
-          [i['vod_name'] for i in sr['list'][:5]])
-    print("=" * 60)
-    ep = det['vod_play_url'].split('$$$')[0].split('#')[0]
-    print("播放测试:", ep)
-    print(s.playerContent(det['vod_play_from'].split('$$$')[0], ep.split('$')[-1]))

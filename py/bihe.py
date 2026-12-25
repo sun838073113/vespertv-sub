@@ -1,12 +1,3 @@
-"""
-@header({
-  searchable: 1,
-  filterable: 0,
-  quickSearch: 1,
-  title: '笔盒',
-  lang: 'hipy',
-})
-"""
 
 import re
 import json
@@ -28,7 +19,6 @@ except Exception:
 
 from base.spider import Spider
 
-
 class Spider(Spider):
     host = 'https://bh3009.top'
     ua = 'Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36'
@@ -43,6 +33,7 @@ class Spider(Spider):
                 'User-Agent': self.ua,
                 'Referer': self.host + '/home',
                 'Accept': 'application/json,text/plain,*/*',
+                'Accept-Encoding': 'gzip, deflate',
             })
 
     def init(self, extend=''):
@@ -52,7 +43,7 @@ class Spider(Spider):
     def getName(self):
         return '笔盒'
 
-    def isVideoFormat(self, url):
+    def isVideoFormat(self, url=''):
         return False
 
     def manualVideoCheck(self):
@@ -73,12 +64,12 @@ class Spider(Spider):
 
     def _request(self, path):
         url = path if str(path).startswith('http') else self.host + path
-        headers = {'User-Agent': self.ua, 'Referer': self.host + '/home', 'Accept': 'application/json'}
+        headers = {'User-Agent': self.ua, 'Referer': self.host + '/home', 'Accept': 'application/json', 'Accept-Encoding': 'gzip, deflate'}
         if self.s:
-            r = self.s.get(url, headers=headers, timeout=20)
+            r = self.s.get(url, headers=headers, timeout=10)
         else:
             import requests as _rq
-            r = _rq.get(url, headers=headers, timeout=20)
+            r = _rq.get(url, headers=headers, timeout=10)
         r.raise_for_status()
         return r
 
@@ -112,11 +103,11 @@ class Spider(Spider):
     def _pic_proxy(self, url):
         if not url:
             return ''
-        # 该站图片 .txt 是前 4096 字节 XOR 18 后得到 data:image/*;base64,...
+                                                                 
         if not str(url).lower().split('?')[0].endswith('.txt'):
             return url
         try:
-            proxy = self.getProxyUrl()
+            proxy = self.getProxyUrl() if hasattr(self, 'getProxyUrl') else ''
             if not proxy:
                 return url
             sep = '&' if '?' in proxy else '?'
@@ -216,17 +207,23 @@ class Spider(Spider):
             self._log('topic folder error %r' % e)
             return [], 0, pg
 
-
     def homeContent(self, filter=None):
         cats = [
             {'type_id': 'latest', 'type_name': '最新视频'},
             {'type_id': 'folder_topic_root', 'type_name': '专题合集', 'vod_tag': 'folder'},
             {'type_id': 'folder_tag_root', 'type_name': '热搜标签', 'vod_tag': 'folder'},
         ]
-        return {'class': cats, 'filters': {}}
+        try:
+            lst = self.categoryContent('latest', 1, False, {}).get('list', [])
+        except Exception:
+            lst = []
+        return {'class': cats, 'filters': {}, 'list': lst}
 
     def homeVideoContent(self):
-        return {'list': []}
+        try:
+            return {'list': self.categoryContent('latest', 1, False, {}).get('list', [])}
+        except Exception:
+            return {'list': []}
 
     def categoryContent(self, tid, pg=1, filter=None, extend=None):
         pg = int(pg or 1)
@@ -292,7 +289,9 @@ class Spider(Spider):
             self._log('search error %r' % e)
             return {'page': pg, 'pagecount': 1, 'limit': 0, 'total': 0, 'list': []}
 
-    def detailContent(self, ids):
+    def detailContent(self, ids=None):
+        if not ids:
+            return {'list': []}
         vid = ids[0] if isinstance(ids, (list, tuple)) else str(ids)
         try:
             v = self._api('/vod/detail/' + quote(str(vid)))
@@ -330,7 +329,7 @@ class Spider(Spider):
             self._log('detail error %r' % e)
             return {'list': [{'vod_id': vid, 'vod_name': str(vid), 'vod_play_from': '笔盒', 'vod_play_url': '正片$' + str(vid)}]}
 
-    def playerContent(self, flag, id, vipFlags=None):
+    def playerContent(self, flag='', id='', vipFlags=None):
         url = str(id or '').strip()
         if not re.search(r'\.(?:m3u8|mp4|flv|m4v)(?:$|[?#])', url, re.I) and url:
             try:
@@ -344,7 +343,7 @@ class Spider(Spider):
                 pass
         return {'parse': 0 if re.search(r'\.(?:m3u8|mp4|flv|m4v)(?:$|[?#])', url, re.I) else 1,
                 'jx': 0, 'playUrl': '', 'url': url,
-                'header': 'User-Agent: %s\r\nReferer: %s/home' % (self.ua, self.host)}
+                'header': {'User-Agent': self.ua, 'Referer': self.host + '/home', 'Accept-Encoding': 'gzip, deflate'}}
 
     def _decode_txt_image(self, content):
         buf = bytearray(content or b'')
@@ -357,7 +356,7 @@ class Spider(Spider):
             return base64.b64decode(m.group(2)), m.group(1)
         return bytes(buf), 'image/jpeg'
 
-    def localProxy(self, param):
+    def localProxy(self, param=None):
         try:
             p = param or {}
             ptype = str(p.get('type') or p.get('ptype') or '').lower()
@@ -371,12 +370,12 @@ class Spider(Spider):
                 url = encoded
             if not url.startswith('http'):
                 return [400, 'text/plain', b'']
-            headers = {'User-Agent': self.ua, 'Referer': self.host + '/home'}
+            headers = {'User-Agent': self.ua, 'Referer': self.host + '/home', 'Accept-Encoding': 'gzip, deflate'}
             if self.s:
-                r = self.s.get(url, headers=headers, timeout=20)
+                r = self.s.get(url, headers=headers, timeout=10)
             else:
                 import requests as _rq
-                r = _rq.get(url, headers=headers, timeout=20)
+                r = _rq.get(url, headers=headers, timeout=10)
             if r.status_code != 200 or not r.content:
                 return [r.status_code or 404, 'text/plain', b'']
             data, mime = self._decode_txt_image(r.content) if url.lower().split('?')[0].endswith('.txt') else (r.content, (r.headers.get('Content-Type') or 'image/jpeg').split(';')[0])

@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+                       
 import sys
 import re
 import json
@@ -114,17 +114,21 @@ class Spider(Spider):
         r = {"class": [], "list": []}
         for k, v in CATEGORIES.items():
             r["class"].append({"type_id": k, "type_name": v})
+        try:
+            r["list"] = self.homeVideoContent().get("list", [])
+        except Exception:
+            r["list"] = []
         return r
 
     def homeVideoContent(self):
         try:
-            r = self.fetch(HOST, headers={"User-Agent": UA}, timeout=15000)
+            r = self.fetch(HOST, headers={"User-Agent": UA, "Accept-Encoding": "gzip, deflate"}, timeout=10)
             h = r.text if hasattr(r, 'text') else str(r)
             return {"list": self._items(h)}
         except:
             return {"list": []}
 
-    def categoryContent(self, tid, pg=1, filter=False, extend=""):
+    def categoryContent(self, tid="", pg=1, filter=False, extend=""):
         pn = 1
         try:
             pn = max(int(str(pg)), 1)
@@ -132,7 +136,7 @@ class Spider(Spider):
             pass
         try:
             url = f"{HOST}/fenlei/{tid}" + (f"-{pn}.html" if pn > 1 else ".html")
-            r = self.fetch(url, headers={"User-Agent": UA}, timeout=30000)
+            r = self.fetch(url, headers={"User-Agent": UA, "Accept-Encoding": "gzip, deflate"}, timeout=10)
             h = r.text if hasattr(r, 'text') else str(r)
             items = self._items(h)
             return {
@@ -145,7 +149,7 @@ class Spider(Spider):
         except:
             return {"page": pn, "pagecount": 1, "limit": 30, "total": 0, "list": []}
 
-    def detailContent(self, ids):
+    def detailContent(self, ids=None):
         if isinstance(ids, list):
             vid = ids[0] if ids else ""
         else:
@@ -155,7 +159,7 @@ class Spider(Spider):
         if not vid:
             return {"list": []}
         try:
-            r = self.fetch(f"{HOST}/xiangqing/{vid}.html", headers={"User-Agent": UA}, timeout=30000)
+            r = self.fetch(f"{HOST}/xiangqing/{vid}.html", headers={"User-Agent": UA, "Accept-Encoding": "gzip, deflate"}, timeout=10)
             h = r.text if hasattr(r, 'text') else str(r)
         except:
             return {"list": []}
@@ -210,25 +214,24 @@ class Spider(Spider):
 
         return {"list": [d]}
 
-    def searchContent(self, key, quick=False, pg="1"):
+    def searchContent(self, key="", quick=False, pg="1"):
         try:
             url = f"{HOST}/sousuo/-------------.html?wd={quote(key)}"
-            r = self.fetch(url, headers={"User-Agent": UA}, timeout=30000)
+            r = self.fetch(url, headers={"User-Agent": UA, "Accept-Encoding": "gzip, deflate"}, timeout=10)
             h = r.text if hasattr(r, 'text') else str(r)
             return {"list": self._items(h)}
         except:
             return {"list": []}
 
-    def playerContent(self, flag, id, vipFlags=None):
+    def playerContent(self, flag="", id="", vipFlags=None):
         u = str(id)
         if not u.startswith('http'):
             return {"parse": 0, "url": ""}
         try:
             import requests as _rq
             _s = _rq.Session()
-            _s.headers.update({'User-Agent': UA})
-            _s.get(u, timeout=15000)
-            r = _s.get(u, timeout=15000)
+            _s.headers.update({'User-Agent': UA, 'Accept-Encoding': 'gzip, deflate'})
+            r = _s.get(u, timeout=10)
             h = r.text
             i = h.find('player_aaaa')
             if i >= 0:
@@ -248,7 +251,7 @@ class Spider(Spider):
                         return {"parse": 0, "url": pu}
         except:
             pass
-        return {"parse": 0, "url": u}
+        return {"parse": 1, "url": u, "header": {"User-Agent": UA, "Accept-Encoding": "gzip, deflate"}}
 
     def _pe(self, enc, u):
         try:
@@ -278,12 +281,12 @@ class Spider(Spider):
             _data = 'url=' + quote(uv, safe='') + '&key=' + quote(_ep(_m5(uv + 'stray').encode()), safe='') + '&vkey=' + quote(_ep((str(_ts) + _m5(_ck + 'stray')).encode()), safe='') + '&ckey=' + quote(_ep(_m5('xn--2p1a.bfapi.cyou' + 'stray').encode()), safe='')
             _hd = {
                 'User-Agent': UA,
-                'X-Requested-With': 'XMLHttpRequest',
+                'X-Requested-With': 'XMLHttpRequest', 'Accept-Encoding': 'gzip, deflate',
                 'Accept': 'application/json, text/javascript, */*; q=0.01',
                 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
                 'Referer': 'https://xn--2p1a.bfapi.cyou/player/?url=' + quote(enc) + '&next=//' + nu.split('//', 1)[1]
             }
-            _j = _rq.post('https://xn--2p1a.bfapi.cyou/player/api.php', data=_data, headers=_hd, timeout=15000).json()
+            _j = _rq.post('https://xn--2p1a.bfapi.cyou/player/api.php', data=_data, headers=_hd, timeout=10).json()
             if _j.get('code') == 200 and _j.get('url'):
                 _pt = _dec(_j['url'])
                 if _pt and (b'.m3u8' in _pt or b'.mp4' in _pt):
@@ -292,8 +295,12 @@ class Spider(Spider):
             pass
         return ""
 
-    def localProxy(self, param):
-        pass
+    def localProxy(self, param=None):
+        return None
+    def isVideoFormat(self, url=""):
+        return bool(re.search(r'\.(m3u8|mp4|flv|mkv)(\?|$)', str(url or ''), re.I))
+    def manualVideoCheck(self):
+        return False
 
     def _pagecount(self, html, current_page=1):
         mp = current_page

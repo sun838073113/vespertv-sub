@@ -1,7 +1,8 @@
-# -*- coding: utf-8 -*-
+                       
 import re
+import html as _html
+from urllib.parse import quote
 from base.spider import Spider
-
 
 class Spider(Spider):
 
@@ -12,7 +13,8 @@ class Spider(Spider):
             'User-Agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36',
             'Referer': self.host + '/',
             'Origin': self.host,
-            'Accept-Language': 'zh-CN,zh;q=0.9'
+            'Accept-Language': 'zh-CN,zh;q=0.9',
+            'Accept-Encoding': 'gzip, deflate'
         }
 
     def getName(self):
@@ -21,13 +23,19 @@ class Spider(Spider):
     def init(self, extend=""):
         pass
 
-    # =========================
-    # 首页分类
-    # =========================
-    def homeContent(self, filter):
+                               
+          
+                               
+    def homeContent(self, filter=False):
+        try:
+            lst=self.homeVideoContent().get('list',[])
+        except Exception:
+            lst=[]
         return {
+            'list': lst,
+            'filters': {},
             'class': [
-                {'type_id': '', 'type_name': '新出品'},
+                {'type_id': '/', 'type_name': '新出品'},
                 {'type_id': '/dm', 'type_name': 'H动漫'},
                 {'type_id': '/av/release', 'type_name': '日本AV'},
                 {'type_id': '/tag/long-porn', 'type_name': '长视频'}
@@ -35,42 +43,42 @@ class Spider(Spider):
         }
 
     def homeVideoContent(self):
-        return self.categoryContent('', '1', False, {})
+        return self.categoryContent('/', '1', False, {})
 
-    # =========================
-    # 列表解析
-    # =========================
+                               
+          
+                               
     def parse_list(self, html):
         videos = []
-        # 定义黑名单关键词
+                  
         black_list = ['热点', '招聘', '20k', '工作制', '双休', '远程', '月薪']
 
-        # 1. 解析瀑布流 (p1)
+                       
         p1 = re.findall(
             r'href="([^"]+)"[^>]*title="([^"]+)"[^>]*(?:data-echo-background|poster)="([^"]+)"',
             html, re.S
         )
         for path, title, pic in p1:
-            # 过滤逻辑：检查标题是否包含黑名单中的任何词
+                                   
             if any(word in title for word in black_list):
                 continue
                 
             if path.startswith('/'):
                 videos.append({
                     'vod_id': path,
-                    'vod_name': title.strip(),
-                    'vod_pic': pic.split('?')[0],
+                    'vod_name': _html.unescape(re.sub('<[^>]+>','',title)).strip(),
+                    'vod_pic': ('https:'+pic if pic.startswith('//') else pic).split('?')[0],
                     'vod_remarks': ''
                 })
 
-        # 2. 解析 table 信息流 (p2)
+                              
         p2 = re.findall(r'<table.*?>(.*?)</table>', html, re.S)
         for block in p2:
-            # 先提取标题进行预校验
+                        
             title_m = re.search(r'<h3.*?>(.*?)</h3>', block, re.S)
             raw_title = re.sub('<[^>]+>', '', title_m.group(1)).strip() if title_m else ''
             
-            # 如果标题为空或者是黑名单广告，直接跳过
+                                 
             if not raw_title or any(word in raw_title for word in black_list):
                 continue
 
@@ -93,27 +101,42 @@ class Spider(Spider):
 
         return videos
         
-    # =========================
-    # 分类
-    # =========================
-    def categoryContent(self, tid, pg, filter, extend):
-        pg = int(pg)
-        url = f'{self.host}{tid}/page-{pg}' if tid else (self.host if pg == 1 else f'{self.host}/page-{pg}')
-        res = self.fetch(url, headers=self.headers)
-        return {'list': self.parse_list(res.text), 'page': pg, 'pagecount': 999}
+                               
+        
+                               
+    def categoryContent(self, tid='/', pg=1, filter=False, extend=None):
+        try:
+            pg = int(pg or 1)
+        except Exception:
+            pg = 1
+        tid = str(tid or '/')
+        if tid in ('/', ''):
+            url = self.host + '/' if pg == 1 else f'{self.host}/page-{pg}'
+        else:
+            url = f'{self.host}{tid}' if pg == 1 else f'{self.host}{tid}/page-{pg}'
+        try:
+            res = self.fetch(url, headers=self.headers, timeout=10)
+            return {'list': self.parse_list(res.text), 'page': pg, 'pagecount': 9999, 'limit': 30, 'total': 99999}
+        except Exception:
+            return {'list': [], 'page': pg, 'pagecount': 1, 'limit': 0, 'total': 0}
 
-    # =========================
-    # 详情页（HTML + DM 分流）
-    # =========================
-    def detailContent(self, ids):
-        path = ids[0]
-        url = self.host + path
-        html = self.fetch(url, headers=self.headers).text
+                               
+                       
+                               
+    def detailContent(self, ids=None):
+        if not ids:
+            return {'list': []}
+        path = str(ids[0])
+        url = path if path.startswith('http') else self.host + path
+        try:
+            html = self.fetch(url, headers=self.headers, timeout=10).text
+        except Exception:
+            return {'list': []}
 
         title_m = re.search(r'<title>(.*?)</title>', html)
         title = title_m.group(1).split('-')[0].strip() if title_m else 'Bad.news'
 
-        # ===== DM（H动漫）=========
+                                
         if path.startswith('/dm'):
             iframe = re.search(r'<iframe[^>]+src="([^"]+)"', html)
             play_url = iframe.group(1) if iframe else url
@@ -127,7 +150,7 @@ class Spider(Spider):
                 'vod_play_url': f'播放${play_url}'
             }]}
 
-        # ===== 普通 HTML 视频 =====
+                                
         m = re.search(r'<video[^>]+data-source="([^"]+)"', html)
         if m:
             return {'list': [{
@@ -137,20 +160,33 @@ class Spider(Spider):
                 'vod_play_url': f'播放${m.group(1)}'
             }]}
 
-        return {'list': []}
+        m2 = re.search(r'(https?://[^\s"\'<>]+\.(?:m3u8|mp4)[^\s"\'<>]*)', html)
+        if m2:
+            return {'list': [{'vod_id': path, 'vod_name': title, 'vod_pic': '', 'vod_play_from': 'HTML', 'vod_play_url': f'播放${m2.group(1)}'}]}
+        return {'list': [{'vod_id': path, 'vod_name': title, 'vod_pic': '', 'vod_play_from': 'HTML', 'vod_play_url': f'播放${url}'}]}
 
-    # =========================
-    # 播放器
-    # =========================
-    def playerContent(self, flag, id, vipFlags):
+    def isVideoFormat(self, url=''):
+        return bool(re.search(r'\.(m3u8|mp4|flv|m4v)(?:$|[?#])', str(url or ''), re.I))
+
+    def manualVideoCheck(self):
+        return False
+
+    def localProxy(self, param=None):
+        return [404, 'text/plain', b'']
+
+    def destroy(self):
+        pass
+                               
+    def playerContent(self, flag='', id='', vipFlags=None):
         headers = {
             'User-Agent': self.headers['User-Agent'],
             'Referer': self.host + '/',
             'Origin': self.host,
-            'Range': 'bytes=0-'
+            'Range': 'bytes=0-',
+            'Accept-Encoding': 'gzip, deflate'
         }
 
-        # DM 用 WebView 嗅探
+                         
         if flag == 'DM-Web':
             return {
                 'parse': 1,
@@ -167,13 +203,17 @@ class Spider(Spider):
                 ]
             }
 
-        # HTML 直连
-        return {'parse': 0, 'url': id}
+                 
+        direct = bool(re.search(r'\.(m3u8|mp4|flv|m4v)(?:$|[?#])', str(id or ''), re.I))
+        return {'parse': 0 if direct else 1, 'url': id, 'header': headers}
 
-    # =========================
-    # 搜索
-    # =========================
-    def searchContent(self, key, quick, pg="1"):
-        url = f'{self.host}/search/q-{key}'
-        res = self.fetch(url, headers=self.headers)
-        return {'list': self.parse_list(res.text)}
+                               
+        
+                               
+    def searchContent(self, key='', quick=False, pg='1'):
+        url = f'{self.host}/search/q-{quote(str(key))}'
+        try:
+            res = self.fetch(url, headers=self.headers, timeout=10)
+            return {'list': self.parse_list(res.text), 'page': pg}
+        except Exception:
+            return {'list': [], 'page': pg}

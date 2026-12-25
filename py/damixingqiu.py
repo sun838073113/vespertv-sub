@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 import gzip
 import html
 import io
@@ -88,7 +87,7 @@ class Spider(BaseSpider):
         except Exception as e:
             return 500, url, str(e)
 
-    def homeContent(self, filter):
+    def homeContent(self, filter=False):
         result = {}
         classes = [
             {"type_id": "today", "type_name": "今日更新"},
@@ -292,6 +291,10 @@ class Spider(BaseSpider):
 
         result["class"] = classes
         result["filters"] = filters
+        try:
+            result["list"] = self.homeVideoContent().get("list", [])
+        except Exception:
+            result["list"] = []
         return result
 
     def homeVideoContent(self):
@@ -320,9 +323,27 @@ class Spider(BaseSpider):
 
         return final_url
 
-    def categoryContent(self, tid, pg, filter, extend):
-        result = {"list": [], "page": int(pg) if pg else 1, "pagecount": 999, "limit": 20, "total": 9999}
-        if not extend:
+    def _parse_cards(self, html_text):
+        cards = []
+        seen = set()
+        for m in re.finditer(r'href=[\'"][^\'"]*voddetail/(\d+)\.html[\'"][^>]*>([\s\S]{0,600}?)</a>', html_text or "", re.I):
+            vid = m.group(1)
+            if vid in seen:
+                continue
+            inner = m.group(2)
+            tm = re.search(r'title=[\'"]([^\'"]+)[\'"]', m.group(0)) or re.search(r'alt=[\'"]([^\'"]+)[\'"]', inner)
+            name = tm.group(1).strip() if tm else re.sub(r'<[^>]+>', '', inner).strip()
+            if not name or name == "大米星球":
+                continue
+            pm = re.search(r'(?:data-original|data-src|src)=[\'"]([^\'"]+)[\'"]', inner)
+            pic = self._clean_img_url(pm.group(1)) if pm and not any(x in pm.group(1).lower() for x in ["loading", "logo", "icon.png"]) else ""
+            seen.add(vid)
+            cards.append({"vod_id": vid, "vod_name": name, "vod_pic": pic, "vod_remarks": "ZakaTV"})
+        return cards
+
+    def categoryContent(self, tid="", pg="1", filter=False, extend=None):
+        result = {"list": [], "page": int(pg) if str(pg).isdigit() else 1, "pagecount": 999, "limit": 20, "total": 9999}
+        if not isinstance(extend, dict):
             extend = {}
 
         c_page = str(pg) if pg else "1"
@@ -399,11 +420,18 @@ class Spider(BaseSpider):
                 seen.add(item["vod_id"])
                 clean_list.append(item)
 
-        result["list"] = clean_list
+        result["list"] = clean_list if clean_list else self._parse_cards(html_text)
+        if not result["list"]:
+            fb_url = "%s/vodshow/20--------%s---.html" % (self.HOST, c_page)
+            if fb_url != req_url:
+                fb_code, fb_final, fb_html = self._fetch_html(fb_url)
+                result["list"] = self._parse_cards(fb_html)
         return result
 
-    def detailContent(self, ids):
-        vod_id = ids[0] if isinstance(ids, list) else ids
+    def detailContent(self, ids=None):
+        if not ids:
+            return {"list": []}
+        vod_id = ids[0] if isinstance(ids, (list, tuple)) else ids
         detail_url = "%s/voddetail/%s.html" % (self.HOST, vod_id)
         code, final_url, html_text = self._fetch_html(detail_url)
 
@@ -464,18 +492,18 @@ class Spider(BaseSpider):
         }
         return {"list": [vod]}
 
-    def playerContent(self, flag, id, vipFlags):
+    def playerContent(self, flag="", id="", vipFlags=None):
+        if str(id or "").startswith(("http://", "https://")) and any(x in str(id).lower() for x in [".m3u8", ".mp4", ".flv"]):
+            return {"parse": 0, "playUrl": "", "url": str(id), "header": {"User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148", "Referer": self.HOST + "/", "Accept-Encoding": "gzip, deflate"}}
         play_page_url = "%s/vodplay/%s.html" % (self.HOST, id)
         code, final_url, html_text = self._fetch_html(play_page_url)
 
         real_url = ""
         parse_flag = 0
 
-        # 精准正则闭合匹配：杜绝 Extra data 导致 json.loads 崩溃
         url_match = re.search(r'var\s+player_aaaa\s*=\s*\{[\s\S]*?["\']url["\']\s*:\s*["\']([^"\']+)["\']', html_text)
         if url_match:
             real_url = url_match.group(1).strip()
-            # 兼容去除 JSON 转义斜杠
             real_url = real_url.replace("\\/", "/")
             encrypt_m = re.search(r'["\']encrypt["\']\s*:\s*(\d+)', html_text)
             if encrypt_m:
@@ -499,7 +527,6 @@ class Spider(BaseSpider):
 
         if real_url and any(x in real_url.lower() for x in [".m3u8", ".mp4", ".flv"]):
             parse_flag = 0
-            # 协议降级：针对自签名/证书过期的切片 CDN 降级为 HTTP，避开 iOS TLS SecTrust 拦截
             bad_ssl_domains = ["rrcdnbf2.com", "ifznedy1.com", "m3u8.tv"]
             if any(dom in real_url.lower() for dom in bad_ssl_domains):
                 if real_url.startswith("https://"):
@@ -517,11 +544,12 @@ class Spider(BaseSpider):
             "url": real_url if real_url else play_page_url,
             "header": {
                 "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
-                "Referer": self.HOST + "/"
+                "Referer": self.HOST + "/",
+                "Accept-Encoding": "gzip, deflate"
             }
         }
 
-    def searchContent(self, key, quick, pg="1"):
+    def searchContent(self, key="", quick=False, pg="1"):
         result = {"list": []}
         c_page = str(pg) if pg else "1"
         enc_key = urllib.parse.quote(key)
@@ -579,23 +607,23 @@ class Spider(BaseSpider):
                 seen.add(item["vod_id"])
                 clean_list.append(item)
 
-        result["list"] = clean_list
+        result["list"] = clean_list if clean_list else self._parse_cards(html_text)
         return result
 
-    def action(self, action):
+    def action(self, action=""):
         return None
 
     def liveContent(self):
         return {}
 
-    def localProxy(self, params):
+    def localProxy(self, params=None):
         return [200, "text/plain", ""]
 
     def manualVideoCheck(self):
         return False
 
-    def isVideoFormat(self, url):
-        return False
+    def isVideoFormat(self, url=""):
+        return any(x in str(url or "").lower() for x in (".m3u8", ".mp4", ".m4v", ".mpd", ".flv", ".webm", ".ts"))
 
     def destroy(self):
         pass

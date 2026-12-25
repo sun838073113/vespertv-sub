@@ -3290,17 +3290,6 @@
    "playerType": 2
   },
   {
-   "key": "_检测脚本",
-   "name": "影视｜_检测脚本",
-   "type": 3,
-   "api": "./py/_%E6%A3%80%E6%B5%8B%E8%84%9A%E6%9C%AC.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
    "key": "actor",
    "name": "影视｜actor",
    "type": 3,
