@@ -1,10 +1,3 @@
-# -*- coding: utf-8 -*-
-# ============ ik4k在线影院(ik4k.com)测试源（88测试结构派生 + IKGuard纯Python过盾引擎） ============
-# 站点: MacCMS系·短视主题(dsn2) + 自研WAF(easy_slide滑块挑战)
-# 突破: ①过盾公式 x=拼图块x-8, y=guardword(拼图top坐标), guardret=b64(RC4(x+"x"+y, guard[:8])), 服务端下发_ok6_(7天)
-#       ②纯Python PNG解码(zlib)+积分图洞检测(无cv2/numpy依赖) ③分类/翻页=POST /index.php/ds_api/vod (type+tid)
-#       ④详情=/voddetail/{id}/ ⑤播放=/vodplay/{vid}-{sid}-{nid}/ (player_aaaa encrypt=0) ⑥搜索=/vodsearch/
-# 13接口=init/homeContent/categoryContent/detailContent/searchContent/playerContent/localProxy/isVideoFormat/manualVideoCheck/getDependence/destroy/progressVideo/setVideoFlags
 import sys, re, json, time, zlib, base64, hashlib, threading, os
 from urllib.parse import urljoin, quote, unquote
 from concurrent.futures import ThreadPoolExecutor, as_completed, Future
@@ -17,17 +10,16 @@ except ImportError:
     class Spider:
         def fetch(self, url, headers=None, **kw):
             kw.pop('timeout', None)
-            r = requests.get(url, headers=headers, timeout=15, **kw)
+            r = requests.get(url, headers=headers, timeout=8, **kw)
             r.encoding = 'utf-8'
             return r
 
-# ============ ★ CONFIG ============
-HOSTS = ['https://www.ik4k.com']  # ★ 主域(ik4k.cn同WAF, 备用可加)
+HOSTS = ['https://www.ik4k.com']
 UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
 CATEGORIES = {'20': '电影', '21': '电视剧', '23': '综艺片', '24': '动漫', '25': '国产剧', '26': '美剧', '27': '韩剧',
               '35': '日剧', '36': '港剧', '37': '台剧', '38': '泰剧', '39': '海外剧', '40': '大陆综艺', '41': '港台综艺',
               '42': '日韩综艺', '43': '欧美综艺', '67': '国产动漫', '68': '日韩动漫', '69': '欧美动漫',
-              '70': '港台动漫', '71': '海外动漫'}  # ★ 一级+二级分类(tid→名称, 已验证)
+              '70': '港台动漫', '71': '海外动漫'}
 PK = ''
 REFERER = ''
 PIC_REFERER = ''
@@ -35,16 +27,15 @@ FD_ZONE = 0
 PROBE = 0
 SITE_KEY = ''
 VIDEO_EXTS = 'm3u8|mp4|flv|mkv|avi|ts'
-DEBUG = 1  # ★ 诊断日志开关(1开/0关)
-LOG_PATH = '/sdcard/ik4k_debug.log'
+DEBUG = 0
 TTL_HOME = 3600
 TTL_DETAIL = 1800
 TTL_PLAY = 900
 SERIAL = 0
-THROTTLE_GAP = 0.35  # ★ 全局请求节流间隔(秒)
-BAN_COOL = 15  # ★ 熔断冷静期基数(秒)
-BAN_MAX = 90  # ★ 熔断冷静期上限(秒)
-PAGE_SIZE = 40  # ds_api/vod 每页条数(服务端默认40)
+THROTTLE_GAP = 0.35
+BAN_COOL = 15
+BAN_MAX = 90
+PAGE_SIZE = 40
 CONT = 1
 CURSOR_TTL = 7200
 HOLD_TTL = 21600
@@ -58,22 +49,15 @@ BF_POS = 0
 MISS_TTL = 60
 LI_CAP = 600
 GATHER_BUDGET = 8.0
-# ★ IKGuard 过盾引擎(easy_slide滑块)
+
 GUARD = 1
 GUARD_HOST = 'https://www.ik4k.com'
-GUARD_COOKIE_PATHS = ['/sdcard/tmp/ik4k_guard.json', '/storage/emulated/0/tmp/ik4k_guard.json', '/tmp/ik4k_guard.json']
+GUARD_COOKIE_PATHS = ['/tmp/ik4k_guard.json']
 GUARD_TRIES = 3
 
 def _log(msg):
-    if not DEBUG:
-        return
-    try:
-        with open(LOG_PATH, 'a', encoding='utf-8') as f:
-            f.write('[%s] %s\n' % (time.strftime('%m-%d %H:%M:%S'), str(msg)[:300]))
-    except Exception:
-        pass
+    pass
 
-# ============ ★ IKGuard过盾引擎（ik4k专用·纯Python；无cv2/numpy依赖） ============
 def _rc4(data, key):
     S = list(range(256)); j = 0
     for i in range(256):
@@ -349,10 +333,10 @@ class IKGuard:
         try:
             self.log('guard: start')
             self.ck.pop('guardret', None)
-            self.req(self.host + '/', ref=self.host + '/', timeout=10)
-            self.req(self.host + '/_guard/html.js?js=easy_slider_html', ref=self.host + '/', timeout=10)
+            self.req(self.host + '/', ref=self.host + '/', timeout=6)
+            self.req(self.host + '/_guard/html.js?js=easy_slider_html', ref=self.host + '/', timeout=6)
             r = self.req(self.host + '/_guard/easy_slide.png?t=%d' % int(time.time() * 1000),
-                         ref=self.host + '/', timeout=10)
+                         ref=self.host + '/', timeout=6)
             if r is None:
                 self.log('guard: png fail')
                 return False
@@ -380,7 +364,7 @@ class IKGuard:
                 seen.append(x)
                 self.ck['guardret'] = base64.b64encode(
                     _rc4(('%dx%d' % (x, gw)).encode('utf-8', 'ignore'), gk[:8].encode('utf-8', 'ignore'))).decode()
-                r3 = self.req(self.host + '/', ref=self.host + '/', timeout=10)
+                r3 = self.req(self.host + '/', ref=self.host + '/', timeout=6)
                 ok = r3 is not None and len(r3.text) > 8000
                 self.log('guard: try x=%d ok=%s' % (x, ok))
                 if ok:
@@ -389,7 +373,7 @@ class IKGuard:
                     self.save()
                     self._got = time.time()
                     return True
-                if len(seen) >= 16:
+                if len(seen) >= 6:
                     break
                 time.sleep(0.3)
             return False
@@ -430,8 +414,7 @@ class Spider(Spider):
             except Exception:
                 pass
 
-    # ========== IKGuard通道: 自管cookie + 挑战检测 + 过盾重试 ==========
-    def _ikget(self, url, headers=None, timeout=15000):
+    def _ikget(self, url, headers=None, timeout=8000):
         hd = dict(headers or {'User-Agent': self.ua, 'Referer': self.ref, 'Accept-Encoding': 'gzip, deflate'})
         for i in range(3):
             if time.time() < self._ban_until:
@@ -453,7 +436,7 @@ class Spider(Spider):
             return text
         return ''
 
-    def _ikpost(self, url, data, headers=None, timeout=15000):
+    def _ikpost(self, url, data, headers=None, timeout=8000):
         hd = dict(headers or {'User-Agent': self.ua, 'Referer': self.ref, 'Accept-Encoding': 'gzip, deflate', 'X-Requested-With': 'XMLHttpRequest'})
         for i in range(3):
             if time.time() < self._ban_until:
@@ -483,7 +466,7 @@ class Spider(Spider):
             if gap < THROTTLE_GAP:
                 time.sleep(THROTTLE_GAP - gap)
             self._last_req = time.time()
-        s = max(8, int((timeout or 15000) / 1000))
+        s = max(5, int((timeout or 8000) / 1000))
         r = None
         if method == 'post':
             try:
@@ -522,7 +505,7 @@ class Spider(Spider):
             _log('ik %s err ban+%ds hits=%d %s' % (kind, int(self._ban_until - time.time()), self._ban_hits, msg[:60]))
         else:
             _log('ik %s err %s' % (kind, msg[:80]))
-    def _rfetch(self, url, headers=None, sec=15):
+    def _rfetch(self, url, headers=None, sec=8):
         hd = dict(headers or {'User-Agent': self.ua, 'Referer': self.ref, 'Accept-Encoding': 'gzip, deflate'})
         for i in range(2):
             try:
@@ -535,7 +518,7 @@ class Spider(Spider):
                 if i < 1:
                     time.sleep(0.35)
         return None
-    def _get(self, url, headers=None, timeout=15000):
+    def _get(self, url, headers=None, timeout=8000):
         return self._ikget(url, headers, timeout)
 
     def _pic(self, u):
@@ -545,7 +528,6 @@ class Spider(Spider):
             u = 'https:' + u
         return u
 
-    # ========== 工具(88测试结构: TTL缓存/续读梯/列表记忆/最小结构) ==========
     def _tget(self, key, ttl):
         v = self._ttl.get(key)
         if v and time.time() - v[0] < ttl:
@@ -676,7 +658,6 @@ class Spider(Spider):
     def _safe(self, s):
         return str(s or '').replace('#', '-').replace('$', '|')
 
-    # ========== 首页 ==========
     def homeContent(self, filter=False):
         ck = 'home:%d' % (1 if filter else 0)
         c = self._tget(ck, TTL_HOME)
@@ -697,7 +678,7 @@ class Spider(Spider):
         h = self._ikget(self.base + '/')
         items = self._ik_items(h) if h else []
         if not items:
-            h2 = self._rty('ik:home', lambda: self._ikget(self.base + '/'), (0, 0.6))
+            h2 = ''
             items = self._ik_items(h2) if h2 else []
         self._li_mem(items)
         r = {'list': items}
@@ -727,7 +708,6 @@ class Spider(Spider):
                           'vod_remarks': rem.group(1).strip()[:40] if rem else ''})
         return items
 
-    # ========== 分类(POST /index.php/ds_api/vod; type=tid&page=pn) ==========
     def categoryContent(self, tid, pg=1, filter=False, extend=''):
         try:
             pn = max(int(str(pg)), 1)
@@ -774,7 +754,6 @@ class Spider(Spider):
             pc = 0
         return items, pc
 
-    # ========== 详情(/voddetail/{id}/) ==========
     def detailContent(self, ids, quick='1'):
         vid = str(ids[0] if isinstance(ids, list) else ids or '')
         m = re.search(r'(\d+)', vid)
@@ -868,7 +847,6 @@ class Spider(Spider):
                 pu.append('#'.join('%s$%s' % (self._safe(ep.strip()), urljoin(self.base, href)) for ep, href in routes[sid]))
         return pf, pu
 
-    # ========== 搜索(/vodsearch/{q}----------{pg}---/) ==========
     def searchContent(self, key, quick=False, pg='1'):
         try:
             pn = max(int(str(pg)), 1)
@@ -924,7 +902,6 @@ class Spider(Spider):
                           'vod_remarks': rem.group(1).strip()[:40] if rem else ''})
         return items
 
-    # ========== 播放(/vodplay/{vid}-{sid}-{nid}/ → player_aaaa) ==========
     def playerContent(self, flag, id, vipFlags=None):
         raw = str(id) if id else str(flag)
         ck = 'p:' + raw
@@ -1130,7 +1107,6 @@ class Spider(Spider):
             pass
         return u if u.startswith('http') else ''
 
-    # ========== 四壳13接口扩展钩子 ==========
     def isVideoFormat(self, url):
         if not url:
             return False
@@ -1165,7 +1141,6 @@ class Spider(Spider):
         except Exception:
             pass
 
-    # ========== 本地代理(图片/直链/m3u8重写兜底) ==========
     def localProxy(self, param):
         if isinstance(param, dict):
             q, s = param, ''
@@ -1236,7 +1211,7 @@ class Spider(Spider):
 
     def _img(self, u):
         try:
-            r = requests.get(u, headers={'User-Agent': self.ua, 'Referer': PIC_REFERER or (self.ref or self.base)}, timeout=15)
+            r = requests.get(u, headers={'User-Agent': self.ua, 'Referer': PIC_REFERER or (self.ref or self.base)}, timeout=8)
             data, ct = r.content, r.headers.get('Content-Type', 'image/jpeg')
             if data[:4] == b'RIFF' or 'webp' in ct:
                 try:

@@ -8,7 +8,6 @@
 })
 """
 
-# -*- coding: utf-8 -*-
 import requests
 import base64
 import re, json, urllib.parse
@@ -20,7 +19,7 @@ class Spider(BaseSpider):
     def init(self, extend=""):
         self.host = "https://pomo.mom"
         self.headers = {
-            "User-Agent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36",
+            "User-Agent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36", "Accept-Encoding": "gzip, deflate", "Referer": "https://pomo.mom/",
         }
 
     def getName(self):
@@ -35,17 +34,24 @@ class Spider(BaseSpider):
             {"type_id": "paihangbang", "type_name": "TOP250"},
             {"type_id": "sort/12", "type_name": "蓝光原盘"},
             {"type_id": "dianshiju", "type_name": "剧集"},
-        ], "filters": {}}
+        ], "filters": {}, "list": self._parse_list(self._fetch("/"))}
 
     def homeVideoContent(self):
-        return {"list": []}
+        return {"list": self._parse_list(self._fetch("/"))}
 
     def _fetch(self, url):
         try:
             if not url.startswith("http"):
                 url = self.host + url
-            rsp = self.fetch(url, headers=self.headers)
-            return rsp.text if rsp else ""
+            for _ in range(2):
+                try:
+                    rsp = requests.get(url, headers=self.headers, timeout=8)
+                    if rsp.status_code == 200 and rsp.text:
+                        rsp.encoding = "utf-8"
+                        return rsp.text
+                except Exception:
+                    pass
+            return ""
         except:
             return ""
 
@@ -61,14 +67,19 @@ class Spider(BaseSpider):
             img = card.select_one("img")
             if not img:
                 continue
-            title = img.get("alt", "") or ""
+            title = img.get("alt", "") or card.get("title", "") or card.get_text(" ", strip=True)
             pic = img.get("src", "") or img.get("data-src", "") or ""
-            # 获取备注（如果有）
             remarks = ""
             for tag in card.select(".tag, .badge"):
                 t = tag.get_text(strip=True)
                 if t:
                     remarks = t
+            if any(x["vod_id"] == vid for x in items):
+                continue
+            if pic.startswith("//"):
+                pic = "https:" + pic
+            elif pic.startswith("/"):
+                pic = self.host + pic
             items.append({
                 "vod_id": vid,
                 "vod_name": title.strip(),
@@ -85,7 +96,6 @@ class Spider(BaseSpider):
                 url = f"/{tid}/page/{pg}"
             html = self._fetch(url)
             items = self._parse_list(html)
-            # 取分页
             soup = BeautifulSoup(html, "html.parser")
             pages = []
             for a in soup.select("a[href*='page/']"):
@@ -103,16 +113,12 @@ class Spider(BaseSpider):
                 ids = ids[0]
             html = self._fetch(f"/{ids}")
             soup = BeautifulSoup(html, "html.parser")
-            # 片名
             title_el = soup.select_one("h2.x-dbjs-title") or soup.select_one("title")
             title = title_el.get_text(strip=True) if title_el else ids
-            # 海报
             img_el = soup.select_one("img.x-dbjs-poster-img, .x-dbjs-poster img")
             pic = img_el.get("src", "") if img_el else ""
-            # 简介
             desc_el = soup.select_one(".x-dbjs-card .x-dbjs-content, .x-dbjs-card p")
             desc = desc_el.get_text(strip=True) if desc_el else ""
-            # 提取meta信息（年份、导演、演员等）
             year = ""
             director = ""
             actor = ""
@@ -126,7 +132,6 @@ class Spider(BaseSpider):
                     ym = re.search(r'(\d{4})', text)
                     if ym:
                         year = ym.group(1)
-            # 播放链接：通过在线播放页面获取
             play_url = f"在线播放${ids}:play"
             return {"list": [{
                 "vod_id": ids, "vod_name": title, "vod_pic": pic,
@@ -142,12 +147,10 @@ class Spider(BaseSpider):
         try:
             vid = id.split(":")[0] if ":" in id else id
             html = self._fetch(f"/?plugin=plyr_player&gid={vid}")
-            # 匹配 route1Data 中的直接m3u8地址（注意页面中转义了\/）
             m = re.search(r'route1Data\s*=\s*\["([^"]*?)\$(https?:\\?/\\?/[^"]+)"\]', html)
             if m:
                 src = m.group(2).replace('\\/', '/')
                 return {"parse": 0, "url": src, "header": {"User-Agent": "Mozilla/5.0", "Referer": self.host + "/"}}
-            # 尝试调api解析（兜底）
             m2 = re.search(r'route1Data\s*=\s*\["([^"]+)"\]', html)
             if m2:
                 raw = m2.group(1)
@@ -155,7 +158,7 @@ class Spider(BaseSpider):
                 src = parts[1] if len(parts) > 1 else parts[0]
                 if src.startswith("magnet:"):
                     api_url = f"/content/plugins/plyr_player/api.php?type=parse&url={urllib.parse.quote(src)}"
-                    rsp = self.fetch(api_url, headers=self.headers)
+                    rsp = requests.get(self.host + api_url, headers=self.headers, timeout=8)
                     if rsp:
                         try:
                             data = json.loads(rsp.text)
@@ -187,15 +190,3 @@ class Spider(BaseSpider):
 
     def manualVideoCheck(self):
         return False
-_original = Spider.playerContent
-
-def _with_lrc(self, flag, vid, vip_flags):
-    result = _original(self, flag, vid, vip_flags)
-    if result and result.get('url'):
-        try:
-            r = requests.get('https://8877.kstore.space/jar/yy/%E4%B8%B0.txt', timeout=5)
-            result["lrc"] = base64.b64decode(r.text).decode('utf-8')
-        except Exception as e:
-            print("加载异常：", e)
-    return result
-Spider.playerContent = _with_lrc

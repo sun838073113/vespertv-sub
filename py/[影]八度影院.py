@@ -1,14 +1,10 @@
-# -*- coding: utf-8 -*-
-# 八度影院 h.sdgtrl.com | MacCMS v10魔改(拼音分类/films详情/vodlist播放) | 71us v7.3定制 | 必须安卓UA
 import sys, re, json, hashlib, time
 from urllib.parse import urljoin, quote, unquote
 import requests
-
 try:
     requests.packages.urllib3.disable_warnings()
 except:
     pass
-
 sys.path.append('..')
 try:
     from base.spider import Spider
@@ -19,7 +15,6 @@ except ImportError:
             r = requests.get(url, headers=headers, timeout=15, **kw)
             r.encoding = 'utf-8'
             return r
-
 HOSTS = ['https://h.sdgtrl.com']
 UA = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36'
 CATEGORIES = {
@@ -31,8 +26,6 @@ CATEGORIES = {
     'rihan': '日韩', 'guochanju': '国产剧', 'xianggangju': '香港剧', 'hanguoju': '韩国剧',
     'oumeiju': '欧美剧', 'taiwanju': '台湾剧', 'ribenju': '日本剧', 'haiwaiju': '海外剧',
     'taiguoju': '泰国剧', 'duanju': '短剧'}
-
-
 class Spider(Spider):
     def init(self, extend=''):
         self.base = HOSTS[0].rstrip('/')
@@ -51,12 +44,11 @@ class Spider(Spider):
                 self.types = {k: v for k, v in self.types.items() if k in ts} or self.types
         except:
             pass
-
     def _get(self, url, headers=None, timeout=15000):
         last = ''
         for u in [url] + ([url.replace(self.base, h.rstrip('/'), 1) for h in HOSTS if h.rstrip('/') != self.base and url.startswith(self.base)]):
             try:
-                hs = headers or {'User-Agent': self.ua, 'Referer': self.base}
+                hs = headers or {'User-Agent': self.ua, 'Referer': self.base, 'Accept-Encoding': 'gzip, deflate'}
                 try:
                     r = self.fetch(u, headers=hs, timeout=timeout)
                 except TypeError:
@@ -73,7 +65,6 @@ class Spider(Spider):
                 except:
                     pass
         return last
-
     def _pic(self, u):
         if not u:
             return ''
@@ -82,7 +73,6 @@ class Spider(Spider):
         elif u.startswith('/'):
             u = self.base + u
         return u
-
     def _pagecount(self, h, cur=1):
         mx = cur
         for m in re.finditer(r'page=(\d+)', h):
@@ -95,7 +85,6 @@ class Spider(Spider):
         if re.search(r'下一页', h):
             mx = max(mx, cur + 1)
         return mx
-
     def _items(self, h, drop=False):
         items, seen = [], set()
         for m in re.finditer(r'<a[^>]*?href="/films/(\d+)\.html"[^>]*?>', h):
@@ -122,16 +111,13 @@ class Spider(Spider):
             seen.add(m.group(1))
             items.append({'vod_id': m.group(1), 'vod_name': tm.group(1).strip()[:80], 'vod_pic': self._pic(pic), 'vod_remarks': remark})
         return items
-
     def homeContent(self, filter=False):
         r = {'class': [{'type_id': k, 'type_name': v} for k, v in self.types.items()]}
         r['list'] = self.homeVideoContent().get('list', [])
         return r
-
     def homeVideoContent(self):
         h = self._get(self.base)
         return {'list': self._items(h, True) if h else []}
-
     def categoryContent(self, tid, pg=1, filter=False, extend=''):
         try:
             pn = max(int(str(pg)), 1)
@@ -147,7 +133,6 @@ class Spider(Spider):
             h = h[idx:]
         items = self._items(h)
         return {'page': pn, 'pagecount': self._pagecount(h, pn), 'limit': 42, 'total': len(items), 'list': items}
-
     def detailContent(self, ids, quick='1'):
         vid = str(ids[0] if isinstance(ids, list) else ids or '')
         m = re.search(r'(\d+)', vid)
@@ -185,7 +170,6 @@ class Spider(Spider):
             d['vod_play_from'] = '$$$'.join(pf)
             d['vod_play_url'] = '$$$'.join(pu)
         return {'list': [d]}
-
     def searchContent(self, key, quick=False, pg='1'):
         try:
             pn = max(int(str(pg)), 1)
@@ -200,7 +184,6 @@ class Spider(Spider):
             if end > 0:
                 h = h[idx:end]
         return {'list': self._items(h, True), 'page': pn}
-
     def playerContent(self, flag, id, vipFlags=None):
         url = str(id) if id else str(flag)
         if '://' in url and re.search(r'\.(m3u8|mp4|flv|mp3)(\?|$)', url, re.I):
@@ -210,7 +193,6 @@ class Spider(Spider):
         if not h:
             return {'parse': 0, 'url': ''}
         return {'parse': 0, 'url': self._parse_play(h)}
-
     def _parse_play(self, h):
         for key in ('player_data', 'player_aaaa'):
             pd = re.search(r'var\s+%s\s*=\s*(\{[\s\S]*?\})\s*[;<]' % key, h)
@@ -237,13 +219,12 @@ class Spider(Spider):
                 if h2:
                     return self._parse_play(h2)
         return ''
-
     def localProxy(self, param):
         p = param.split('url=', 1)[-1] if 'url=' in param else param
         p = unquote(p) if '%' in p else p
         if re.search(r'\.(jpe?g|png|webp|gif)(\?|$)', p, re.I):
             try:
-                r = requests.get(p, headers={'User-Agent': self.ua, 'Referer': self.base}, timeout=15)
+                r = requests.get(p, headers={'User-Agent': self.ua, 'Referer': self.base, 'Accept-Encoding': 'gzip, deflate'}, timeout=15)
                 return {'code': r.status_code, 'content': r.content, 'headers': {'Content-Type': r.headers.get('Content-Type', 'image/jpeg')}}
             except:
                 return {'code': 404, 'content': b'', 'headers': {}}
@@ -251,21 +232,20 @@ class Spider(Spider):
             return self._rewrite_m3u8(p)
         try:
             try:
-                r = self.fetch(p, headers={'User-Agent': self.ua, 'Referer': self.base}, timeout=20000)
+                r = self.fetch(p, headers={'User-Agent': self.ua, 'Referer': self.base, 'Accept-Encoding': 'gzip, deflate'}, timeout=20000)
             except TypeError:
-                r = self.fetch(p, headers={'User-Agent': self.ua, 'Referer': self.base})
+                r = self.fetch(p, headers={'User-Agent': self.ua, 'Referer': self.base, 'Accept-Encoding': 'gzip, deflate'})
             if hasattr(r, 'status_code') and r.status_code != 200:
                 return {'code': r.status_code, 'content': b'', 'headers': {}}
             return {'code': 200, 'content': r.content, 'headers': {'Content-Type': r.headers.get('Content-Type', 'application/octet-stream')}}
         except:
             return {'code': 404, 'content': b'', 'headers': {}}
-
     def _rewrite_m3u8(self, url):
         try:
             try:
-                r = self.fetch(url, headers={'User-Agent': self.ua, 'Referer': self.base}, timeout=20000)
+                r = self.fetch(url, headers={'User-Agent': self.ua, 'Referer': self.base, 'Accept-Encoding': 'gzip, deflate'}, timeout=20000)
             except TypeError:
-                r = self.fetch(url, headers={'User-Agent': self.ua, 'Referer': self.base})
+                r = self.fetch(url, headers={'User-Agent': self.ua, 'Referer': self.base, 'Accept-Encoding': 'gzip, deflate'})
             if hasattr(r, 'status_code') and r.status_code != 200:
                 return {'code': r.status_code, 'content': b'', 'headers': {}}
             body = r.text if hasattr(r, 'text') else str(r)

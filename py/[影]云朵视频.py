@@ -1,32 +1,3 @@
-# -*- coding: utf-8 -*-
-r"""
-云朵视频 (egradiomarketing.com) - TVBox 爬虫源
-================================================
-接口：homeContent / categoryContent(二级分类 + 筛选) / detailContent(多线路+懒加载)
-      / playerContent(直链解析 + 自动预取) / searchContent
-
-站点实测结构 (2026-09 验证)：
-1. 首页：/ 卡片 (.ys-name6 / /egrafb/{id}.html)
-2. 分类页：/egrafbtype/{tid}.html（tid: 1电影 2电视剧 3综艺 4动漫 9短视频 51即将上映）
-   翻页：/egrafbtype/{tid}-{n}.html
-3. 筛选列表（12 段式）：/egrafbshow/{tid}-{地区}-{}-{}-{年份}-{字母}-{}-{}-{}-{}-{}-{页码}.html
-   二级分类 = 第 1 段 tid 切换（35喜剧片/36动作片/42国产剧/48国内动漫…）
-   地区=第2段(中文) / 年份=第5段 / 字母=第6段(A-Z) / 页码=第12段
-4. 详情页：/egrafb/{id}.html
-   多线路（线路1/2/3），集链接 /egrafbplay/{id}-{sid}-{nid}.html
-   注意：简介区被注入形似"网友评论"的广告段落，需在第一个 <p/<div 处截断
-5. 播放页：player_aaaa JSON 内嵌 m3u8 直链（encrypt:0），含 link_next
-6. 搜索：GET /search/-------------.html?wd={kw}
-   翻页：/search/{kw}--{n}-----------.html
-7. 域名可变：主插件支持从同目录 .yunduo_domain 文件读取当前可用域名（配合域名跟踪工具）
-
-速度优化：
-- 全正则解析，零 bs4 依赖
-- 详情页懒加载：不预解析所有集数 m3u8，秒开
-- playerContent 按需解析 + 15 分钟缓存 + 后台预取（详情后预取首集，播放时预取下一集）
-- 多级缓存：首页10分钟 / 分类5分钟 / 详情5分钟(失败30秒) / 搜索3分钟 / 播放15分钟
-- 连接池复用(HTTPAdapter) + 短超时 + 快速重试 + 多域名容灾
-"""
 
 import re
 import os
@@ -57,15 +28,9 @@ try:
 except ImportError:
     _BaseSpider = None
 
-
-# ============================================================
-# 常量
-# ============================================================
 DEFAULT_HOST = "https://egradiomarketing.com"
 
-
 def _load_host():
-    """支持从同目录 .yunduo_domain 文件读取可用域名（域名跟踪工具写入）"""
     try:
         base = os.path.dirname(os.path.abspath(__file__))
         fp = os.path.join(base, '.yunduo_domain')
@@ -78,7 +43,6 @@ def _load_host():
         pass
     return DEFAULT_HOST
 
-
 HOST = _load_host()
 
 UA = (
@@ -87,12 +51,10 @@ UA = (
     "Mobile/15E148 Safari/604.1"
 )
 
-# 超时（秒）
-TIMEOUT_PAGE = 8
+TIMEOUT_PAGE = 6
 TIMEOUT_API = 6
 TIMEOUT_PLAY = 5
 
-# 缓存 TTL（秒）
 TTL_HOME = 600
 TTL_CAT = 300
 TTL_DETAIL_OK = 300
@@ -100,10 +62,6 @@ TTL_DETAIL_EMPTY = 30
 TTL_SEARCH = 180
 TTL_PLAY = 900
 
-
-# ============================================================
-# 分类与筛选项（站点实测）
-# ============================================================
 CLASSES = [
     {"type_id": "1", "type_name": "电影"},
     {"type_id": "2", "type_name": "电视剧"},
@@ -113,7 +71,6 @@ CLASSES = [
     {"type_id": "51", "type_name": "即将上映"},
 ]
 
-# 二级分类（切换到筛选列表的第 1 段 tid）
 SUBS = {
     "1": [
         ("35", "喜剧片"), ("36", "动作片"), ("37", "爱情片"), ("38", "科幻片"),
@@ -134,22 +91,17 @@ SUBS = {
     "51": [],
 }
 
-# 地区筛选
 AREAS = [
     "大陆", "香港", "台湾", "美国", "法国", "英国", "日本", "韩国",
     "德国", "泰国", "印度", "新加坡", "荷兰", "其他",
 ]
 
-# 年份筛选
 YEARS = [str(y) for y in range(2026, 2015, -1)]
 
-# 字母筛选
 LETTERS = [chr(c) for c in range(ord('A'), ord('Z') + 1)]
-
 
 def _nvs(names):
     return [{"n": "全部", "v": ""}] + [{"n": n, "v": n} for n in names]
-
 
 def _build_filters(tid):
     tid = str(tid)
@@ -171,20 +123,13 @@ def _build_filters(tid):
     })
     return f
 
-
-# 全部筛选器
 ALL_FILTERS = {tid: _build_filters(tid) for tid in ("1", "2", "3", "4", "9", "51")}
 for _parent, _subs in SUBS.items():
     for _stid, _name in _subs:
         if _stid not in ALL_FILTERS:
             ALL_FILTERS[_stid] = [x for x in ALL_FILTERS[_parent] if x["key"] != "type"]
 
-
-# ============================================================
-# Spider 主类
-# ============================================================
 _Base = _BaseSpider if _BaseSpider is not None else object
-
 
 class Spider(_Base):
     siteUrl = HOST
@@ -214,7 +159,6 @@ class Spider(_Base):
         self.session.mount('http://', adapter)
         self.session.mount('https://', adapter)
 
-        # 缓存容器 + 锁
         self._lock = threading.Lock()
         self._home_cache = []
         self._home_cache_time = 0
@@ -224,7 +168,6 @@ class Spider(_Base):
         self._play_cache = {}
         self._prefetching = set()
 
-        # 域名容灾：当前可用 host（可被动态更新）
         self._host = HOST
 
     def getName(self):
@@ -233,7 +176,6 @@ class Spider(_Base):
     def init(self, extend=""):
         self.extend = extend or ""
 
-    # ===== 网络工具 =====
     def _base(self):
         return self._host.rstrip('/')
 
@@ -241,23 +183,25 @@ class Spider(_Base):
         headers = {'Connection': 'keep-alive'}
         if referer:
             headers['Referer'] = referer
-        for attempt in range(3):
+        for attempt in range(2):
             try:
                 r = self.session.get(url, timeout=timeout, headers=headers)
                 if r.status_code == 429:
                     time.sleep(1.5)
                     continue
                 if r.status_code >= 500:
-                    if attempt < 2:
+                    if attempt < 1:
                         time.sleep(0.4)
                         continue
+                if r.status_code in (403, 456) or '/_guard/' in (r.text or '')[:200]:
+                    return r if False else None
                 r.raise_for_status()
                 enc = (r.encoding or '').lower()
                 if 'utf' not in enc:
                     r.encoding = r.apparent_encoding or 'utf-8'
                 return r
             except Exception:
-                if attempt < 2:
+                if attempt < 1:
                     time.sleep(0.35)
                 else:
                     return None
@@ -267,7 +211,6 @@ class Spider(_Base):
         r = self._get(url, referer, timeout)
         return r.text if r is not None else ""
 
-    # ===== 缓存 =====
     @staticmethod
     def _cache_get(cache, key):
         item = cache.get(key)
@@ -281,7 +224,6 @@ class Spider(_Base):
             cache.clear()
         cache[key] = (time.time(), value, ttl)
 
-    # ===== 工具 =====
     def _abs(self, u):
         u = (u or '').strip()
         if not u:
@@ -314,10 +256,8 @@ class Spider(_Base):
                .replace('&quot;', '"'))
         return re.sub(r'\s*[（(]\s*\d{4}\s*[）)]\s*$', '', raw.strip())
 
-    # ===== URL 构造 =====
     @staticmethod
     def _show_url(tid, area='', year='', letter='', page=1):
-        """12 段式筛选列表 URL（固定 11 个连字符）"""
         fields = [
             str(tid), area, '', '', year, letter, '', '', '', '', '',
             '' if page <= 1 else str(page),
@@ -326,17 +266,15 @@ class Spider(_Base):
 
     @staticmethod
     def _search_url(kw, page=1):
-        """搜索 URL：首页用 ?wd=，翻页用 {kw}--{n}-----------.html"""
         if page <= 1:
             return '/search/-------------.html?wd=' + kw
         return f'/search/{kw}--{page}-----------.html'
 
-    # ===== 卡片解析 =====
     def _parse_cards(self, html, limit=36):
         if not html:
             return []
         items = {}
-        # 逐 anchor 扫描（兼容 img 在任意包裹层内 / 属性顺序不定）
+
         for m in re.finditer(r'<a\s+href="(/egrafb/(\d+)\.html)"[^>]*>', html):
             vid = m.group(2)
             if vid in items:
@@ -386,9 +324,6 @@ class Spider(_Base):
             return max(1, int(m.group(1)))
         return 1
 
-    # ============================================================
-    # 首页
-    # ============================================================
     def homeContent(self, filter=False):
         return {
             "class": CLASSES,
@@ -415,9 +350,6 @@ class Spider(_Base):
         except Exception:
             return []
 
-    # ============================================================
-    # 分类列表
-    # ============================================================
     def _empty_category(self, page=1):
         return {"list": [], "page": page, "pagecount": 1, "limit": 36, "total": 0}
 
@@ -445,7 +377,6 @@ class Spider(_Base):
             if cached is not None:
                 return cached
 
-            # 无筛选时用清爽的分类页（更快），有筛选时用 show 页
             if not area and not year and not letter:
                 if page <= 1:
                     url = f"{self._base()}/egrafbtype/{base}.html"
@@ -472,9 +403,6 @@ class Spider(_Base):
         except Exception:
             return self._empty_category(page)
 
-    # ============================================================
-    # 详情页（多线路 + 懒加载）
-    # ============================================================
     def detailContent(self, ids):
         if isinstance(ids, str):
             ids = [ids]
@@ -499,7 +427,6 @@ class Spider(_Base):
         if not html:
             return {"list": []}
 
-        # --- 名称 ---
         name = ''
         m = re.search(r'<title>《([^》]+)》', html)
         if m:
@@ -509,7 +436,6 @@ class Spider(_Base):
             if m:
                 name = self._clean_name(self._clean(m.group(1)))
 
-        # --- 封面 ---
         pic = ''
         m = re.search(r'class="poster\d*"\s*>\s*<img[^>]*data-src="([^"]+)"', html)
         if not m:
@@ -517,7 +443,6 @@ class Spider(_Base):
         if m:
             pic = self._abs(m.group(1))
 
-        # --- 导演 / 主演 ---
         def _actors(label):
             m2 = re.search(
                 r'<div class="main-actors\d*">\s*%s：?(.*?)</div>' % re.escape(label),
@@ -526,14 +451,13 @@ class Spider(_Base):
                 return ''
             names = re.findall(r'<a[^>]*>([^<]*)</a>', m2.group(1))
             names = [self._clean(n) for n in names if self._clean(n)]
-            # 去掉空项和"更多..."
+
             names = [n for n in names if n and n != '更多...' and len(n) < 40]
             return ','.join(names[:10])
 
         actor = _actors('主演')
         director = _actors('导演')
 
-        # --- 类型 / 地区 ---
         def _style(label):
             m2 = re.search(
                 r'<div class="ys-style\d*">\s*%s：?(.*?)</div>' % re.escape(label),
@@ -547,7 +471,6 @@ class Spider(_Base):
         type_name = _style('类型')
         area = _style('地区')
 
-        # --- 年份（从详情或标题提取） ---
         year = ''
         ym = re.search(r'[（(](\d{4})[）)]', name or '')
         if not ym:
@@ -555,7 +478,6 @@ class Spider(_Base):
         if ym:
             year = ym.group(1)
 
-        # --- 简介（截断注入的"网友评论"广告段） ---
         content = ''
         m = re.search(
             r'<div class="Synopsis-word"[^>]*>(.*?)(?:<p\s|<div\s|</div>)',
@@ -571,14 +493,11 @@ class Spider(_Base):
         content = re.sub(r'^剧情简介\s*', '', content)
         content = re.sub(r'^简介\s*[:：]?\s*', '', content)
 
-        # --- 播放线路与集数（多线路） ---
         play_groups = []
         seen_ep = set()
-        # 线路名:   <div class="name17">线路N</div>
-        # 集数区:   <div class="list-number1"> ... /egrafbplay/{vid}-{sid}-{nid}.html
-        # 结构上线路名和集数区交替出现，按序配对
+
         parts = re.split(r'<div class="name17">([^<]*)</div>', html)
-        # parts: [before, name1, seg1, name2, seg2, ...]
+
         for i in range(1, len(parts) - 1, 2):
             src_name = (parts[i] or '').strip()
             seg = parts[i + 1]
@@ -595,7 +514,6 @@ class Spider(_Base):
             if eps:
                 play_groups.append((src_name or f'线路{len(play_groups) + 1}', eps))
 
-        # 兜底：全页找播放链接
         if not play_groups:
             eps = []
             for em in re.finditer(
@@ -632,11 +550,7 @@ class Spider(_Base):
         }
         return {"list": [detail]}
 
-    # ============================================================
-    # 播放解析（直链 + 缓存 + 预取）
-    # ============================================================
     def _resolve_play(self, play_url):
-        """解析播放页 → {'url': m3u8直链, 'next': 下一集播放页URL}"""
         cached = self._cache_get(self._play_cache, play_url)
         if cached:
             return cached
@@ -742,9 +656,6 @@ class Spider(_Base):
             "header": {"User-Agent": UA, "Referer": self._base() + "/"},
         }
 
-    # ============================================================
-    # 搜索
-    # ============================================================
     def _search_site(self, kw_enc, page):
         try:
             url = self._base() + self._search_url(kw_enc, page)
@@ -791,7 +702,6 @@ class Spider(_Base):
         return matched[:limit]
 
     def _search_scrape(self, raw):
-        """分类爬取兜底（并行抓各分类第 1-2 页）"""
         pages = (1, 2)
         if len(raw) >= 3:
             pages = (1, 2, 3)
@@ -858,9 +768,6 @@ class Spider(_Base):
         self._cache_set(self._search_cache, ckey, result, TTL_SEARCH)
         return result
 
-    # ============================================================
-    # 代理 & 清理
-    # ============================================================
     def localProxy(self, param):
         return [200, "video/MP2T", b"", ""]
 
@@ -873,51 +780,3 @@ class Spider(_Base):
     def close(self):
         self.destroy()
 
-
-# ============================================================
-# 本地测试
-#   python3 云朵视频.py home
-#   python3 云朵视频.py category 1 1 type=35 area=大陆
-#   python3 云朵视频.py category 1 2
-#   python3 云朵视频.py detail 198822
-#   python3 云朵视频.py play https://egradiomarketing.com/egrafbplay/198822-1-1.html
-#   python3 云朵视频.py search 爱情 1
-# ============================================================
-if __name__ == '__main__':
-    import sys as _sys
-    s = Spider()
-    action = _sys.argv[1] if len(_sys.argv) > 1 else 'home'
-    if action == 'home':
-        r = s.homeContent()
-        print("classes:", len(r['class']), "| filters:", len(r['filters']),
-              "| list:", len(r['list']))
-        print(json.dumps(r['list'][:3], ensure_ascii=False))
-    elif action == 'category':
-        tid = _sys.argv[2] if len(_sys.argv) > 2 else '1'
-        pg = _sys.argv[3] if len(_sys.argv) > 3 else '1'
-        ext = {}
-        for pair in _sys.argv[4:]:
-            if '=' in pair:
-                k, v = pair.split('=', 1)
-                ext[k] = v
-        r = s.categoryContent(tid, pg, False, ext)
-        print("page:", r['page'], "| pagecount:", r['pagecount'],
-              "| items:", len(r['list']))
-        print(json.dumps(r['list'][:3], ensure_ascii=False))
-    elif action == 'detail':
-        vid = _sys.argv[2] if len(_sys.argv) > 2 else '198822'
-        r = s.detailContent(vid)
-        d = r['list'][0] if r.get('list') else {}
-        out = dict(d)
-        out['vod_play_url'] = (out.get('vod_play_url') or '')[:250]
-        print(json.dumps(out, ensure_ascii=False))
-    elif action == 'play':
-        pid = _sys.argv[2] if len(_sys.argv) > 2 else ''
-        print(json.dumps(s.playerContent('', pid, []), ensure_ascii=False))
-    elif action == 'search':
-        kw = _sys.argv[2] if len(_sys.argv) > 2 else '爱情'
-        pg = _sys.argv[3] if len(_sys.argv) > 3 else '1'
-        r = s.searchContent(kw, False, pg)
-        print("items:", len(r.get('list', [])), "| msg:", r.get('msg', ''))
-        print(json.dumps(r['list'][:3], ensure_ascii=False))
-    s.close()

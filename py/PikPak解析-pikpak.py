@@ -1,25 +1,3 @@
-#!/usr/bin/python
-# coding=utf-8
-# PikPak解析-pikpak - PikPak 网盘（登录）+ 分享链接解析
-# v1.1.0 - 2026-12-12
-# 导入即用，不用先填 ext：
-#   1. 首页点「点这里填分享链接/登录」：贴分享链接直接出列表，
-#      或分开填账号密码登录看自己网盘；填完存本机，下次打开还在。
-#   2. 也可以去搜索框直接粘贴分享链接（带提取码一起贴，或贴含
-#      「提取码: xxxx」的分享文案），搜出来就是文件列表。
-# ext 只是备用（源设置里分开填分享链接/账号/密码，宿主组装）：
-#   分享链接字符串，或 JSON {"username","password","share"}；
-#   ext 非空时以 ext 为准，清空 ext 后用脚本内保存的那份。
-# 接口（网页客户端官方接口，沙箱实探 captcha 签名与分享状态）：
-#   shield/captcha/init 换匿名/登录 captcha_token（md5 盐链签名）；
-#   auth/signin 登录拿 access_token；drive/v1/files 列网盘；
-#   drive/v1/files/<id>?usage=FETCH 取网盘文件直链；
-#   drive/v1/share + share/detail 列分享；share/file_info 取分享直链。
-# 免登录实情：分享只给视频直链，音频往往不给——拿不到明说，
-# 不假装能播；登录网盘里的音频有直链，进音乐播放器续播。
-# 文件夹条目 vod_tag=folder，宿主点开走 categoryContent 逐层展开。
-# 凭据与 token 只在内存里用，绝不打印、不进日志；失败只说原因，
-# 不回显密码。
 import hashlib
 import json
 import re
@@ -120,12 +98,11 @@ class Spider(Spider):
         self.device_id = _md5("rocket-pikpak-device")
         self._session = None
         self._login_error = ""
-        self._cache = {}  # (scope,parent) -> entries
+        self._cache = {}
 
     def getName(self):
         return self.name
 
-    # ---------- 状态：脚本内输入保存 / ext 备用 ----------
     def _store_get(self, key):
         try:
             local = getattr(self, "local", None)
@@ -152,8 +129,6 @@ class Spider(Spider):
             pass
 
     def _save_state(self):
-        # 只存本机（宿主每源独立 local KV，删源连目录一起清）；
-        # 凭据不打印、不进日志。
         self._store_set("pikpak_share", self.share_raw)
         self._store_set("pikpak_username", self.username)
         self._store_set("pikpak_password", self.password)
@@ -205,7 +180,6 @@ class Spider(Spider):
             self.share_id, self.share_parent, self.pass_code = _parse_share(ext)
             self.share_raw = ext
         else:
-            # 没填 ext：用脚本内输入保存的那份（导入即用、关掉重开还在）
             self.username = str(self._store_get("pikpak_username") or "").strip()
             self.password = str(self._store_get("pikpak_password") or "")
             raw = str(self._store_get("pikpak_share") or "")
@@ -213,7 +187,6 @@ class Spider(Spider):
                 self.share_id, self.share_parent, self.pass_code = _parse_share(raw)
                 self.share_raw = raw
         if self.username:
-            # 设备号跟账号走（只取 md5，不落明文）
             self.device_id = _md5("rocket-pikpak-" + self.username)
         return True
 
@@ -224,7 +197,6 @@ class Spider(Spider):
     def manualVideoCheck(self):
         return False
 
-    # ---------- HTTP 基础 ----------
     def _sess(self):
         if self._session is None:
             self._session = requests.Session()
@@ -247,7 +219,7 @@ class Spider(Spider):
         try:
             resp = self._sess().request(
                 method, url, json=body, headers=self._headers(auth),
-                timeout=25)
+                timeout=15)
         except Exception as e:
             return None, "连不上 PikPak（%s），开 VPN 或选个节点再试" % type(e).__name__
         try:
@@ -299,7 +271,6 @@ class Spider(Spider):
             return "未知原因"
         text = str(data.get("error_description") or data.get("error")
                    or "未知原因")
-        # 服务端错误可能回显账号标识，一律脱敏，凭据不进界面与日志
         for secret in (self.username, self.password):
             if secret:
                 text = text.replace(secret, "***")
@@ -329,7 +300,6 @@ class Spider(Spider):
             return None, "PikPak 拒绝了这次请求：" + self._err_text(data)
         return data, ""
 
-    # ---------- 登录 ----------
     def _login(self):
         if self.access_token:
             return ""
@@ -339,7 +309,6 @@ class Spider(Spider):
             self._login_error = ("还没登录：点「点这里填分享链接/登录」"
                                  "填账号密码，或贴分享链接看分享")
             return self._login_error
-        # 登录 captcha 的 meta 带账号标识（邮箱/手机号/用户名三选一）
         if re.fullmatch(r"\w+([-+.]\w+)*@\w+([-.]\w+)*\.\w+([-.]\w+)*",
                         self.username):
             meta = {"email": self.username}
@@ -372,8 +341,6 @@ class Spider(Spider):
             self._login_error = err
             return err
         if (data or {}).get("error_code"):
-            # 只说归类后的原因：服务端原文是调试转储且可能回显账号，
-            # 不原样上屏、不回显密码
             raw = self._err_text(data).lower()
             if "review" in raw or "captcha" in raw or "verify" in raw:
                 why = "PikPak 要求人机验证或触发风控，换个节点/网络或稍后再试"
@@ -416,7 +383,6 @@ class Spider(Spider):
         self.user_id = str((data or {}).get("sub") or self.user_id)
         return "" if self.access_token else "登录令牌刷新失败"
 
-    # ---------- 列表 ----------
     @staticmethod
     def _entries(files):
         out = []
@@ -562,9 +528,7 @@ class Spider(Spider):
             self._cache[key] = entries
         return entries, err
 
-    # ---------- 宿主契约 ----------
     def _tid(self, scope, parent_id):
-        # 分类 id 带状态指纹：换了分享/账号，宿主列表缓存不会串旧的
         return "%s|%s|%s" % (scope, self._scope_fp(scope), parent_id or "")
 
     def _root_parent(self, scope):
@@ -583,7 +547,7 @@ class Spider(Spider):
         else:
             classes.append({"type_id": "input|",
                             "type_name": "点这里填分享链接/登录"})
-        return {"class": classes}
+        return {"class": classes, "list": self.homeVideoContent().get("list", [])}
 
     def homeVideoContent(self):
         if not self.username and not self.share_id:
@@ -709,11 +673,9 @@ class Spider(Spider):
             scope = "drive" if self.username else "share"
             parent_id = ""
         elif len(parts) >= 3:
-            # 新格式 scope|指纹|parent；指纹对不上（换过链接/账号）
-            # 就回当前根目录，不拿旧 parent 串新状态
             parent_id = parts[2] if parts[1] == self._scope_fp(scope) else ""
         elif len(parts) == 2:
-            parent_id = parts[1]  # 旧格式 scope|parent
+            parent_id = parts[1]
         else:
             parent_id = ""
         return self._scope_page(scope, parent_id)
@@ -802,7 +764,6 @@ class Spider(Spider):
                    "vod_content": err, "vod_play_from": "PikPak解析",
                    "vod_play_url": ""}
             return {"list": [vod]}
-        # 同文件夹同类文件做选集/队列（音乐续播、视频连播）
         siblings = [e for e in entries if e["kind"] == kind]
         current = next((e for e in siblings if e["id"] == file_id), None)
         if current is None:
@@ -813,7 +774,6 @@ class Spider(Spider):
                    "vod_content": "这个文件可能已被删除或移动",
                    "vod_play_from": "PikPak解析", "vod_play_url": ""}
             return {"list": [vod]}
-        # 点选的那条排第一，队列从它开始续播
         siblings.sort(key=lambda e: 0 if e["id"] == file_id else 1)
         eps = []
         for e in siblings:
@@ -841,7 +801,6 @@ class Spider(Spider):
         raw = str(key or "").strip()
         if not raw:
             return self._page([])
-        # 搜索框直接粘贴分享链接：认出就保存并出文件列表（导入即用）
         if "/s/" in raw and _parse_share(raw)[0]:
             if self._apply_share(raw):
                 self._save_state()
@@ -864,7 +823,6 @@ class Spider(Spider):
             items.extend(self._items(scope, parent_id, matched))
         return self._page(items)
 
-    # ---------- 取链播放 ----------
     @staticmethod
     def _pick_link(info):
         direct = str((info or {}).get("web_content_link") or "")
@@ -922,7 +880,6 @@ class Spider(Spider):
         _, scope, file_id, kind = parts
         link, err = self._file_link(scope, file_id, kind)
         if not link:
-            # 取不到直链不假装：url 空，原因进 msg（宿主不认也不影响）
             return {"parse": 0, "url": "", "header": "", "msg": err}
         return {
             "parse": 0,

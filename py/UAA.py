@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """https://www.uaa001.com/"""
 import json
 import sys
@@ -21,8 +20,6 @@ _UA = "Dart/3.11 (dart:io)"
 _LOGIN_NAME = bytes([50,56,53,56,56,54,55,53,49,64,113,113,46,99,111,109]).decode()
 _PASSWORD = bytes([113,119,101,114,52,51,50,49]).decode()
 
-# Only the user-selected major studios. The values match the API's `author`
-# parameter, confirmed against the live authors list and search responses.
 _AUTHORS = (
     ("FC2", "FC2"),
     ("MOODYZ", "MOODYZ(Moody's)"),
@@ -36,10 +33,9 @@ _AUTHORS = (
 class Spider(_BaseSpider):
     def init(self, extend=""):
         self.session = requests.Session()
-        self.session.headers.update({"user-agent": _UA, "accept-encoding": "gzip"})
+        self.session.headers.update({"user-agent": _UA, "accept-encoding": "gzip, deflate"})
         self.token = ""
         self.items = {}
-        # `extend` may override the embedded authorized account.
         try:
             config = json.loads(extend) if extend else {}
         except Exception:
@@ -65,7 +61,7 @@ class Spider(_BaseSpider):
             response = self.session.post(
                 _API + "/console/app/login",
                 params={"loginName": self.login_name, "password": self.password, "platform": "app"},
-                timeout=25,
+                timeout=10,
             )
             data = response.json()
             model = data.get("model") or {}
@@ -83,7 +79,7 @@ class Spider(_BaseSpider):
                 _API + path,
                 params=params or {},
                 headers={"token": self.token},
-                timeout=25,
+                timeout=10,
             )
             data = response.json()
             if data.get("code") == 0:
@@ -113,7 +109,7 @@ class Spider(_BaseSpider):
         classes = [{"type_id": "video", "type_name": "视频"}]
         classes.extend({"type_id": "author:%d" % index, "type_name": name}
                        for index, (name, _) in enumerate(_AUTHORS))
-        return {"class": classes}
+        return {"class": classes, "list": self.homeVideoContent().get("list", [])}
 
     def homeVideoContent(self):
         return self.categoryContent("video", 1)
@@ -143,8 +139,6 @@ class Spider(_BaseSpider):
 
     def detailContent(self, ids):
         video_id = str(ids[0]) if ids else ""
-        # categoryContent caches the exact list object; avoid guessing an unverified
-        # detail endpoint. A direct id from a fresh Spider instance cannot be resolved.
         item = self.items.get(video_id)
         if not item:
             return {"list": []}

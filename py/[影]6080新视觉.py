@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+
 import sys, re, time
 from html import unescape
 from urllib.parse import urljoin, quote, urlsplit, urlunsplit
@@ -36,7 +36,8 @@ class Spider(Spider):
             pass
 
     def _fetch(self, url, headers=None, t=15000):
-        hd = headers or {'User-Agent': self.ua, 'Referer': self.base}
+        hd = dict(headers) if headers else {'User-Agent': self.ua, 'Referer': self.base}
+        hd.setdefault('Accept-Encoding', 'gzip, deflate')
         try:
             return self.fetch(url, headers=hd, timeout=t)
         except TypeError:

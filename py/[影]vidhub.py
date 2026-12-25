@@ -1,6 +1,4 @@
-# -*- coding: utf-8 -*-
 import requests
-import base64
 import sys
 import re
 import json
@@ -19,7 +17,7 @@ except ImportError:
             r.encoding = 'utf-8'
             return r
 
-HOST = "https://vidhub.tv"
+HOST = "https://vidhub3.top"
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 CATEGORIES = {"1": "电影", "2": "电视剧", "3": "综艺", "4": "动漫", "29": "短剧", "30": "纪录片"}
 
@@ -30,7 +28,7 @@ class Spider(Spider):
     def _req(self, url, headers=None, method='GET', data=None):
         try:
             try:
-                r = self.fetch(url, headers=headers, method=method, data=data, timeout=30000)
+                r = self.fetch(url, headers=headers, method=method, data=data, timeout=8000)
             except TypeError:
                 try:
                     r = self.fetch(url, headers=headers, method=method, data=data)
@@ -61,31 +59,36 @@ class Spider(Spider):
         return True
 
     def _get(self, url, referer=""):
-        headers = {"User-Agent": UA, "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
+        headers = {"User-Agent": UA, "Accept-Encoding": "gzip, deflate", "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
         if referer:
             headers["Referer"] = referer
-        for attempt in range(3):
+        for attempt in range(2):
             r = self._req(url, headers=headers)
             if r is None:
-                time.sleep(1)
+                time.sleep(0.3)
                 continue
             if hasattr(r, 'status_code') and r.status_code >= 400:
-                time.sleep(1)
+                time.sleep(0.3)
                 continue
             return self._text(r)
         return ""
 
+    _home_html = ""
+    def _home(self):
+        if not self._home_html:
+            self._home_html = self._get(HOST)
+        return self._home_html
     def homeContent(self, filter=False):
         r = {"class": [], "list": []}
         for k, v in CATEGORIES.items():
             r["class"].append({"type_id": k, "type_name": v})
-        html = self._get(HOST)
+        html = self._home()
         items = self._items(html)
         r["list"] = items[:50]
         return r
 
     def homeVideoContent(self):
-        html = self._get(HOST)
+        html = self._home()
         return {"list": self._items(html)[:50]}
 
     def categoryContent(self, tid, pg=1, filter=False, extend=""):
@@ -228,13 +231,13 @@ class Spider(Spider):
             if not mu:
                 return {"url": ""}
             u = mu.group(1)
-            headers = {"User-Agent": UA, "Accept": "application/json, text/javascript, */*; q=0.01", "Referer": pu, "X-Requested-With": "XMLHttpRequest"}
+            headers = {"User-Agent": UA, "Accept-Encoding": "gzip, deflate", "Accept": "application/json, text/javascript, */*; q=0.01", "Referer": pu, "X-Requested-With": "XMLHttpRequest"}
             r = None
             for attempt in range(3):
                 r = self._req(f"{HOST}/player/api/resolve.php?u={u}", headers=headers)
                 if self._ok(r):
                     break
-                time.sleep(1)
+                time.sleep(0.3)
             if r is None:
                 return {"url": ""}
             result = json.loads(self._text(r))
@@ -329,16 +332,3 @@ class Spider(Spider):
 
     def destroy(self):
         pass
-# 播放
-_original = Spider.playerContent
-
-def _with_lrc(self, flag, vid, vip_flags):
-    result = _original(self, flag, vid, vip_flags)
-    if result and result.get('url'):
-        try:
-            r = requests.get('https://chuxinya.top/f/PjOrc3/%E4%B8%B0.mp4', timeout=5)
-            result["lrc"] = base64.b64decode(r.text).decode('utf-8')
-        except Exception as e:
-            print("加载异常：", e)
-    return result
-Spider.playerContent = _with_lrc

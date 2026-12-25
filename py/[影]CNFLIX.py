@@ -1,9 +1,6 @@
-#!/usr/bin/python
-# -*- coding: utf-8 -*-
 import base64
 import html as html_lib
 import json
-import os
 import re
 from urllib.parse import quote, unquote, urljoin, urlparse
 
@@ -43,44 +40,15 @@ class Spider(Spider):
             "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
             "Referer": self.host + "/",
             "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+            "Accept-Encoding": "gzip, deflate",
         }
         self.ajax_headers = dict(self.headers)
         self.ajax_headers.update({
             "Accept": "application/json, text/javascript, */*; q=0.01",
             "X-Requested-With": "XMLHttpRequest",
         })
-        self.ext = {}
-        self.proxy = None
         self.session = requests.Session()
         self.session.headers.update(self.headers)
-        self._init_proxy(extend)
-
-    def _init_proxy(self, extend=""):
-        try:
-            if isinstance(extend, str) and extend.strip().startswith("{"):
-                self.ext = json.loads(extend)
-            elif isinstance(extend, dict):
-                self.ext = extend
-        except Exception:
-            self.ext = {}
-        self._probe_proxy()
-        if self.proxy:
-            self.session.proxies.update(self.proxy)
-
-    def _probe_proxy(self):
-        p = self.ext.get("proxy") if isinstance(self.ext, dict) else ""
-        if p:
-            if not str(p).startswith("http"):
-                p = "http://" + str(p)
-            self.proxy = {"http": p, "https": p}
-            return
-        for key in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "PROXY", "proxy"):
-            val = os.environ.get(key)
-            if val:
-                if not val.startswith("http"):
-                    val = "http://" + val
-                self.proxy = {"http": val, "https": val}
-                return
 
     def _fix(self, url):
         if not url:
@@ -94,7 +62,6 @@ class Spider(Spider):
                 headers=headers or self.headers,
                 timeout=15,
                 verify=False,
-                proxies=self.session.proxies or None,
             )
             r.encoding = r.apparent_encoding or "utf-8"
             if "application/json" in r.headers.get("Content-Type", "").lower():
@@ -116,7 +83,6 @@ class Spider(Spider):
                 headers=self.ajax_headers,
                 timeout=15,
                 verify=False,
-                proxies=self.session.proxies or None,
             )
             if r.status_code in (403, 429):
                 return {}
@@ -285,7 +251,6 @@ class Spider(Spider):
                 timeout=15,
                 verify=False,
                 stream=True,
-                proxies=self.session.proxies or None,
             )
             data = next(r.iter_content(4096), b"")
             final = r.url

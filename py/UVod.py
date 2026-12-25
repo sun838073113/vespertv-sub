@@ -1,5 +1,4 @@
-# -*- coding: utf-8 -*-
-import sys,json,time,base64,random,string,hashlib
+import sys,json,time,base64,random,string,hashlib,requests
 from urllib.parse import urlencode,quote
 from base.spider import Spider
 from Crypto.Cipher import AES,PKCS1_v1_5
@@ -48,7 +47,6 @@ fEOzPz7hb/vItV43vBJV2FcM72Hdcv3DccIFuEV9LQ8vcmuetld98eksja9vQ1Ol
         try: cfg = json.loads(extend) if isinstance(extend, str) and extend.strip().startswith('{') else extend if isinstance(extend, dict) else {}
         except Exception: cfg = {}
         self.base_url = cfg.get('base_url', self.base_url); self.token = cfg.get('token', self.token)
-        return self.homeContent(False)
 
     def isVideoFormat(self, url): return any(x in url.lower() for x in ['.m3u8', '.mp4']) if url else False
     def manualVideoCheck(self): return False
@@ -88,13 +86,13 @@ fEOzPz7hb/vItV43vBJV2FcM72Hdcv3DccIFuEV9LQ8vcmuetld98eksja9vQ1Ol
         elif path == '/video/source': quality = payload.get('quality', ''); fragment_id = payload.get('video_fragment_id', ''); video_id = payload.get('video_id', ''); text = f"-quality={quality}&video_fragment_id={fragment_id}&video_id={video_id}-{ts}"
         else: filtered = {k: v for k, v in (payload or {}).items() if v not in (0, '0', '', False, None)}; query = urlencode(sorted(filtered.items()), doseq=True).lower(); text = f"{token}-{query}-{ts}"
         sig = hashlib.md5(text.encode('utf-8')).hexdigest()
-        return {'Content-Type': 'application/json', 'X-TOKEN': token, 'X-TIMESTAMP': ts, 'X-SIGNATURE': sig, 'Origin': self.web_url, 'Referer': self.web_url + '/', 'Accept': '*/*', 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36'}
+        return {'Content-Type': 'application/json', 'X-TOKEN': token, 'X-TIMESTAMP': ts, 'X-SIGNATURE': sig, 'Origin': self.web_url, 'Referer': self.web_url + '/', 'Accept': '*/*', 'Accept-Encoding': 'gzip, deflate', 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36'}
 
     def _post_api(self, path: str, payload: dict):
         url = self.base_url.rstrip('/') + path
         try:
             body = self._encrypt(json.dumps(payload, ensure_ascii=False)); headers = self._build_headers(path, payload)
-            rsp = self.post(url, data=body, headers=headers, timeout=15)
+            rsp = requests.post(url, data=body.encode('utf-8'), headers=headers, timeout=8)
             if rsp.status_code != 200 or not rsp.text: return None
             txt = rsp.text.strip(); obj = None
             try: dec = self._decrypt(txt); obj = json.loads(dec)
@@ -111,7 +109,7 @@ fEOzPz7hb/vItV43vBJV2FcM72Hdcv3DccIFuEV9LQ8vcmuetld98eksja9vQ1Ol
             cid = it.get('id') or it.get('category_id') or it.get('value'); name = it.get('name') or it.get('label') or it.get('title')
             if cid and name: classes.append({'type_name': str(name), 'type_id': str(cid)})
         if not classes: classes = [{'type_name': '电影', 'type_id': '100'}, {'type_name': '电视剧', 'type_id': '101'}, {'type_name': '综艺', 'type_id': '102'}, {'type_name': '动漫', 'type_id': '103'}, {'type_name': '体育', 'type_id': '104'}, {'type_name': '纪录片', 'type_id': '105'}, {'type_name': '粤台专区', 'type_id': '106'}]
-        return {'class': classes}
+        return {'class': classes, 'list': self.homeVideoContent().get('list', [])}
 
     def homeVideoContent(self):
         data = self._post_api('/video/latest', {'parent_category_id': 101})

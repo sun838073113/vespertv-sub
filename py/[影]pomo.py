@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 import sys
 import re
 import json
@@ -28,7 +27,7 @@ class Spider(Spider):
     def _req(self, url, headers=None, method='GET', data=None):
         try:
             try:
-                r = self.fetch(url, headers=headers, method=method, data=data, timeout=30000)
+                r = self.fetch(url, headers=headers, method=method, data=data, timeout=8000)
             except TypeError:
                 try:
                     r = self.fetch(url, headers=headers, method=method, data=data)
@@ -59,16 +58,16 @@ class Spider(Spider):
         return True
 
     def _get(self, url, referer=""):
-        headers = {"User-Agent": UA, "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
+        headers = {"User-Agent": UA, "Accept-Encoding": "gzip, deflate", "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
         if referer:
             headers["Referer"] = referer
-        for attempt in range(3):
+        for attempt in range(2):
             r = self._req(url, headers=headers)
             if r is None:
-                time.sleep(1)
+                time.sleep(0.3)
                 continue
             if hasattr(r, 'status_code') and r.status_code >= 400:
-                time.sleep(1)
+                time.sleep(0.3)
                 continue
             return self._text(r)
         return ""
@@ -122,9 +121,14 @@ class Spider(Spider):
             items.append({"vod_id": vid, "vod_name": m.group(2).strip()[:80], "vod_pic": im.group(1) if im else "", "vod_remarks": ""})
         return items
 
+    _home_html = ""
+    def _home(self):
+        if not self._home_html:
+            self._home_html = self._get(HOST)
+        return self._home_html
     def homeContent(self, filter=False):
         r = {"class": [{"type_id": k, "type_name": v} for k, v in CATEGORIES.items()], "list": []}
-        html = self._get(HOST)
+        html = self._home()
         r["list"] = self._items(html)[:50]
         return r
 
@@ -145,16 +149,40 @@ class Spider(Spider):
         return {"page": pn, "pagecount": self._pagecount(html, pn), "limit": 24, "total": len(items), "list": items}
 
     def _routes(self, html):
-        routes = re.findall(r'const\s+route(\d+)Data\s*=\s*(\[[^\]]*\])', html)
-        has = dict(re.findall(r'const\s+hasRoute(\d+)\s*=\s*(true|false)', html))
         out = []
-        for num, data in routes:
-            n = int(num)
+        if not html:
+            return out
+        has = dict(re.findall(r'const\s+hasRoute(\d+)\s*=\s*(true|false)', html))
+        for m in re.finditer(r'const\s+route(\d+)Data\s*=\s*\[', html):
+            n = int(m.group(1))
             if n > 1 and has.get(str(n), 'true') != 'true':
                 continue
+            i = m.end() - 1
+            depth = 0
+            in_str = False
+            esc = False
+            j = i
+            while j < len(html):
+                c = html[j]
+                if in_str:
+                    if esc:
+                        esc = False
+                    elif c == '\\':
+                        esc = True
+                    elif c == '"':
+                        in_str = False
+                elif c == '"':
+                    in_str = True
+                elif c == '[':
+                    depth += 1
+                elif c == ']':
+                    depth -= 1
+                    if depth == 0:
+                        break
+                j += 1
             try:
-                out.append((n, json.loads(data.replace('\\/', '/'))))
-            except:
+                out.append((n, json.loads(html[i:j + 1].replace('\\/', '/'))))
+            except Exception:
                 pass
         return out
 
@@ -193,8 +221,10 @@ class Spider(Spider):
         mags = re.findall(r'data-url="(magnet:[^"]+)"', html)
         if mags:
             d["vod_remarks"] = f"{len(mags)}个磁力源"
-        ph = self._get(f"{HOST}/?plugin=plyr_player&gid={vid}")
-        routes = self._routes(ph)
+        routes = self._routes(html)
+        if not routes:
+            ph = self._get(f"{HOST}/?plugin=plyr_player&gid={vid}", referer=f"{HOST}/{vid}")
+            routes = self._routes(ph)
         if routes:
             pf, pu = [], []
             for n, arr in routes:
@@ -221,8 +251,10 @@ class Spider(Spider):
             if not m:
                 return {"url": ""}
             vid, rn, ei = m.group(1), int(m.group(2)), int(m.group(3))
-            ph = self._get(f"{HOST}/?plugin=plyr_player&gid={vid}")
+            ph = self._get(f"{HOST}/?plugin=plyr_player&gid={vid}", referer=f"{HOST}/{vid}")
             routes = self._routes(ph)
+            if not routes:
+                routes = self._routes(self._get(f"{HOST}/{vid}"))
             for n, arr in routes:
                 if n == rn:
                     if ei >= len(arr):
