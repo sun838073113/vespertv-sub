@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-# 官网:https://www.fulleroticmovies.net/
 import base64
 import hashlib
 import html
@@ -52,19 +50,18 @@ _FEATURED_STUDIOS = (
     ("VCX", "/studio/vcx/"),
 )
 
-
 class Spider(_BaseSpider):
     def init(self, extend=""):
         self.session = requests.Session()
-        self.session.headers.update({"User-Agent": _UA, "Accept-Language": "en-US,en;q=0.9"})
+        self.session.headers.update({"User-Agent": _UA, "Accept-Language": "en-US,en;q=0.9", "Accept-Encoding": "gzip, deflate"})
         self.cache = {}
         self.cache_signing_args = None
 
     def getName(self):
         return "Full Erotic Movies"
 
-    def isVideoFormat(self, url):
-        return ".mp4" in url or ".m3u8" in url
+    def isVideoFormat(self, url=""):
+        return bool(url) and (".mp4" in str(url) or ".m3u8" in str(url))
 
     def manualVideoCheck(self):
         return False
@@ -72,7 +69,7 @@ class Spider(_BaseSpider):
     def _get(self, path):
         try:
             url = path if path.startswith("http") else urljoin(_H, path)
-            response = self.session.get(url, timeout=30)
+            response = self.session.get(url, timeout=10)
             response.encoding = "utf-8"
             return response.text if response.status_code == 200 else ""
         except Exception as exc:
@@ -87,7 +84,7 @@ class Spider(_BaseSpider):
         return classes
 
     def homeContent(self, filter=False):
-        return {"class": self._classes()}
+        return {"class": self._classes(), "list": self.homeVideoContent().get("list", [])}
 
     def homeVideoContent(self):
         return self.categoryContent("root:0", 1)
@@ -132,8 +129,8 @@ class Spider(_BaseSpider):
         pages = [int(x) for x in re.findall(r'href="[^"]+/(\d+)/"[^>]*>\s*\1\s*<', source)]
         return max(pages or [1])
 
-    def categoryContent(self, tid, pg=1, filter=False, extend=None):
-        page = max(1, int(pg))
+    def categoryContent(self, tid="", pg=1, filter=False, extend=None):
+        page = max(1, int(pg or 1))
         source = self._get(self._page_url(self._route(tid), page))
         cards = self._cards(source) if source else []
         for card in cards:
@@ -156,7 +153,7 @@ class Spider(_BaseSpider):
             response = self.session.get(_OK_API, params={
                 "application_key": "CBAFJIICABABABABA", "fields": fields,
                 "method": "video.get", "session_key": session_key, "vids": ok_video_id,
-            }, timeout=30)
+            }, timeout=10)
             video = response.json().get("videos", [{}])[0]
             quality = ("url_ultrahd", "url_fullhd", "url_quadhd", "url_high", "url_medium", "url_low", "url_mobile", "url_tiny")
             return [(key[4:], video[key]) for key in quality if video.get(key)]
@@ -164,7 +161,7 @@ class Spider(_BaseSpider):
             print("[FEM] resolve:", exc)
             return []
 
-    def detailContent(self, ids):
+    def detailContent(self, ids=None):
         detail_url = str(ids[0]) if ids else ""
         source = self._get(detail_url)
         args = self._source_args(source)
@@ -174,7 +171,8 @@ class Spider(_BaseSpider):
         self.cache_signing_args = (encrypted, password, ok_video_id)
         streams = self._ok_urls(encrypted, password, ok_video_id)
         cached = self.cache.get(detail_url, {})
-        title = cached.get("vod_name") or html.unescape(re.search(r'<h1[^>]*>(.*?)</h1>', source, re.S).group(1)).strip()
+        title_match = re.search(r'<h1[^>]*>(.*?)</h1>', source, re.S)
+        title = cached.get("vod_name") or (html.unescape(title_match.group(1)).strip() if title_match else "")
         cover = cached.get("vod_pic")
         if not cover:
             image = re.search(r"preview_url:\s*'([^']+)'", source)
@@ -188,25 +186,33 @@ class Spider(_BaseSpider):
             "vod_play_url": "#".join(plays),
         }]}
 
-    def playerContent(self, flag, id, vipFlags=None):
+    def playerContent(self, flag="", id="", vipFlags=None):
         if id and id.startswith("http"):
-            return {"url": id, "header": json.dumps({"User-Agent": _UA, "Referer": _H + "/"})}
-        # quality label passed as flag; lookup the fresh CDN URL from the OK API
+            return {"parse": 0, "playUrl": "", "url": id, "header": {"User-Agent": _UA, "Referer": _H + "/", "Accept-Encoding": "gzip, deflate"}}
         if flag and self.cache_signing_args:
             try:
                 enc, pwd, ok_vid = self.cache_signing_args
                 urls = dict(self._ok_urls(enc, pwd, ok_vid))
                 url = urls.get(flag)
                 if url:
-                    return {"url": url, "header": json.dumps({"User-Agent": _UA, "Referer": _H + "/"})}
+                    return {"parse": 0, "playUrl": "", "url": url, "header": {"User-Agent": _UA, "Referer": _H + "/", "Accept-Encoding": "gzip, deflate"}}
             except Exception as exc:
                 print("[FEM] player:", exc)
-        return {"url": ""}
+        return {"parse": 0, "playUrl": "", "url": "", "header": {}}
 
-    def searchContent(self, key, quick=False, pg=1):
-        return {"list": []}
+    def searchContent(self, key="", quick=False, pg=1):
+        from urllib.parse import quote
+        page = max(1, int(pg or 1))
+        path = "/search/" + quote(str(key or "").strip()) + "/"
+        if page > 1:
+            path += str(page) + "/"
+        source = self._get(path)
+        cards = self._cards(source) if source else []
+        for card in cards:
+            self.cache[card["vod_id"]] = card
+        return {"list": cards, "page": page, "pagecount": self._page_count(source), "limit": len(cards), "total": len(cards)}
 
-    def localProxy(self, param):
+    def localProxy(self, param=None):
         try:
             url = (param or {}).get("url", "")
             if not url.startswith("http"):
@@ -214,7 +220,7 @@ class Spider(_BaseSpider):
             headers = {"User-Agent": _UA, "Referer": _H + "/"}
             if "vkuser.net" in url or "mycdn.me" in url:
                 headers.pop("Referer", None)
-            response = self.session.get(url, headers=headers, stream=True, timeout=30)
+            response = self.session.get(url, headers=headers, stream=True, timeout=10)
             if response.status_code != 200:
                 return [response.status_code, "text/plain", b""]
             content_type = response.headers.get("Content-Type", "video/mp4")

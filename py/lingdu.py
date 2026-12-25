@@ -1,220 +1,211 @@
-# -*- coding: utf-8 -*-
-# by @嗷呜
 import json
 import random
 import sys
 from base64 import b64encode, b64decode
 from concurrent.futures import ThreadPoolExecutor
 sys.path.append('..')
-from base.spider import Spider
+try:
+    from base.spider import Spider as _Base
+except Exception:
+    class _Base:
+        def getCache(self, k):
+            return None
+        def setCache(self, k, v):
+            pass
+try:
+    import requests
+    import urllib3
+    urllib3.disable_warnings()
+except Exception:
+    requests = None
 
-class Spider(Spider):
-
+class Spider(_Base):
+    host = 'https://ldys.sq1005.top'
+    headers = {'User-Agent': 'okhttp/4.12.0', 'client': 'app', 'deviceType': 'Android', 'Accept-Encoding': 'gzip, deflate'}
     def init(self, extend=""):
-        did=self.getdid()
-        self.headers.update({'deviceId': did})
-        token=self.gettk()
-        self.headers.update({'token': token})
-        pass
-
+        self.headers = dict(self.headers)
+        try:
+            self.headers.update({'deviceId': self.getdid()})
+        except Exception:
+            self.headers.update({'deviceId': ''.join(random.choice('0123456789abcdef') for _ in range(16))})
+        token = self.gettk()
+        if token:
+            self.headers.update({'token': token})
     def getName(self):
-        pass
-
-    def isVideoFormat(self, url):
-        pass
-
+        return '灵度影视'
+    def isVideoFormat(self, url=""):
+        return bool(url) and any(x in str(url) for x in ('.m3u8', '.mp4', '.mkv', '.flv'))
     def manualVideoCheck(self):
-        pass
-
+        return False
     def destroy(self):
-        pass
-
-    host='http://ldys.sq1005.top'
-
-    headers = {
-        'User-Agent': 'okhttp/4.12.0',
-        'client': 'app',
-        'deviceType': 'Android'
-    }
-
-    def homeContent(self, filter):
-        data=self.post(f"{self.host}/api/v1/app/screen/screenType", headers=self.headers).json()
-        result = {}
-        cate = {
-            "类型": "classify",
-            "地区": "region",
-            "年份": "year"
-        }
-        sort={
-            'key':'sreecnTypeEnum',
-            'name': '排序',
-            'value':[{'n':'最新','v':'NEWEST'},{'n':'人气','v':'POPULARITY'},{'n':'评分','v':'COLLECT'},{'n':'热搜','v':'HOT'}]
-        }
+        return None
+    def localProxy(self, param=None):
+        return None
+    def liveContent(self, url=""):
+        return {'list': []}
+    def _req(self, method, path, jdata=None, params=None):
+        if requests is None:
+            return {}
+        try:
+            r = requests.request(method, self.host + path, headers=self.headers, json=jdata, params=params, timeout=10, verify=False)
+            if r.status_code != 200:
+                return {}
+            data = r.json()
+            return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+    def _records(self, data):
+        try:
+            rec = data.get('data', {}).get('records', [])
+            return rec if isinstance(rec, list) else []
+        except Exception:
+            return []
+    def homeContent(self, filter=False):
+        data = self._req('POST', '/api/v1/app/screen/screenType', {})
+        cate = {'类型': 'classify', '地区': 'region', '年份': 'year'}
+        sort = {'key': 'sreecnTypeEnum', 'name': '排序', 'value': [{'n': '最新', 'v': 'NEWEST'}, {'n': '人气', 'v': 'POPULARITY'}, {'n': '评分', 'v': 'COLLECT'}, {'n': '热搜', 'v': 'HOT'}]}
         classes = []
         filters = {}
-        for k in data['data']:
-            classes.append({
-                'type_name': k['name'],
-                'type_id': k['id']
-            })
-            filters[k['id']] = []
-            for v in k['children']:
-                filters[k['id']].append({
-                    'name': v['name'],
-                    'key': cate[v['name']],
-                    'value':[{'n':i['name'],'v':i['name']} for i in v['children']]
-                })
-            filters[k['id']].append(sort)
-        result['class'] = classes
-        result['filters'] = filters
-        return result
-
+        rows = data.get('data') if isinstance(data.get('data'), list) else []
+        for k in rows:
+            if not isinstance(k, dict) or k.get('id') is None:
+                continue
+            classes.append({'type_name': str(k.get('name') or ''), 'type_id': str(k.get('id'))})
+            filters[str(k.get('id'))] = []
+            for v in k.get('children') or []:
+                if not isinstance(v, dict) or v.get('name') not in cate:
+                    continue
+                filters[str(k.get('id'))].append({'name': v.get('name'), 'key': cate[v.get('name')], 'value': [{'n': i.get('name'), 'v': i.get('name')} for i in (v.get('children') or []) if isinstance(i, dict)]})
+            filters[str(k.get('id'))].append(sort)
+        lst = []
+        try:
+            lst = self.homeVideoContent().get('list', [])
+        except Exception:
+            lst = []
+        return {'class': classes, 'filters': filters, 'list': lst}
     def homeVideoContent(self):
-        jdata={"condition":64,"pageNum":1,"pageSize":40}
-        data=self.post(f"{self.host}/api/v1/app/recommend/recommendSubList", headers=self.headers, json=jdata).json()
-        return {'list':self.getlist(data['data']['records'])}
-
-    def categoryContent(self, tid, pg, filter, extend):
-        jdata = {
-            'condition': {
-                'sreecnTypeEnum': 'NEWEST',
-                'typeId': tid,
-            },
-            'pageNum': int(pg),
-            'pageSize': 40,
-        }
-        jdata['condition'].update(extend)
-        data = self.post(f"{self.host}/api/v1/app/screen/screenMovie", headers=self.headers, json=jdata).json()
-        result = {}
-        result['list'] = self.getlist(data['data']['records'])
-        result['page'] = pg
-        result['pagecount'] = 9999
-        result['limit'] = 90
-        result['total'] = 999999
-        return result
-
-    def detailContent(self, ids):
-        ids = ids[0].split('@@')
-        jdata = {"id": int(ids[0]), "typeId": ids[-1]}
-        v = self.post(f"{self.host}/api/v1/app/play/movieDesc", headers=self.headers, json=jdata).json()
-        v = v['data']
-        vod = {
-            'type_name': v.get('classify'),
-            'vod_year': v.get('year'),
-            'vod_area': v.get('area'),
-            'vod_actor': v.get('star'),
-            'vod_director': v.get('director'),
-            'vod_content': v.get('introduce'),
-            'vod_play_from': '',
-            'vod_play_url': ''
-        }
-        c = self.post(f"{self.host}/api/v1/app/play/movieDetails", headers=self.headers, json=jdata).json()
-        l = c['data']['moviePlayerList']
-        n = {str(i['id']): i['moviePlayerName'] for i in l}
-        m = jdata.copy()
-        m.update({'playerId': str(l[0]['id'])})
-        pd = self.getv(m, c['data']['episodeList'])
-        if len(l)-1:
-            with ThreadPoolExecutor(max_workers=len(l)-1) as executor:
-                future_to_player = {executor.submit(self.getd, jdata, player): player for player in l[1:]}
-                for future in future_to_player:
+        data = self._req('POST', '/api/v1/app/recommend/recommendSubList', {'condition': 64, 'pageNum': 1, 'pageSize': 40})
+        return {'list': self.getlist(self._records(data))}
+    def categoryContent(self, tid="", pg=1, filter=False, extend=None):
+        try:
+            page = int(pg or 1)
+        except Exception:
+            page = 1
+        cond = {'sreecnTypeEnum': 'NEWEST', 'typeId': tid}
+        if isinstance(extend, dict):
+            cond.update({k: v for k, v in extend.items() if v})
+        if isinstance(filter, dict):
+            cond.update({k: v for k, v in filter.items() if v})
+        data = self._req('POST', '/api/v1/app/screen/screenMovie', {'condition': cond, 'pageNum': page, 'pageSize': 40})
+        lst = self.getlist(self._records(data))
+        return {'list': lst, 'page': page, 'pagecount': page + 1 if lst else page, 'limit': 40, 'total': len(lst)}
+    def detailContent(self, ids=None):
+        try:
+            raw = ids[0] if isinstance(ids, (list, tuple)) else ids
+            parts = str(raw).split('@@')
+            jdata = {'id': int(parts[0]), 'typeId': parts[-1]}
+        except Exception:
+            return {'list': []}
+        v = self._req('POST', '/api/v1/app/play/movieDesc', jdata).get('data') or {}
+        if not isinstance(v, dict):
+            v = {}
+        vod = {'vod_id': str(raw), 'vod_name': v.get('name') or '', 'vod_pic': v.get('cover') or '', 'type_name': v.get('classify') or '', 'vod_year': str(v.get('year') or ''), 'vod_area': v.get('area') or '', 'vod_actor': v.get('star') or '', 'vod_director': v.get('director') or '', 'vod_content': v.get('introduce') or '', 'vod_play_from': '', 'vod_play_url': ''}
+        c = self._req('POST', '/api/v1/app/play/movieDetails', jdata).get('data') or {}
+        if not isinstance(c, dict):
+            c = {}
+        lines = c.get('moviePlayerList') or []
+        if not lines:
+            return {'list': [vod]} if vod['vod_name'] else {'list': []}
+        names = {str(i.get('id')): str(i.get('moviePlayerName') or '线路') for i in lines if isinstance(i, dict)}
+        first = dict(jdata)
+        first.update({'playerId': str(lines[0].get('id'))})
+        pd = self.getv(first, c.get('episodeList') or [])
+        rest = [i for i in lines[1:] if isinstance(i, dict)]
+        if rest:
+            with ThreadPoolExecutor(max_workers=min(len(rest), 4)) as executor:
+                futures = [executor.submit(self.getd, jdata, player) for player in rest]
+                for fut in futures:
                     try:
-                        o,p = future.result()
-                        pd.update(self.getv(o,p))
-                    except Exception as e:
-                        print(f"请求失败: {e}")
-        w, e = [],[]
+                        o, p = fut.result(timeout=12)
+                        pd.update(self.getv(o, p))
+                    except Exception:
+                        pass
+        w = []
+        e = []
         for i, x in pd.items():
             if x:
-                w.append(n[i])
+                w.append(names.get(i, '线路'))
                 e.append(x)
         vod['vod_play_from'] = '$$$'.join(w)
         vod['vod_play_url'] = '$$$'.join(e)
         return {'list': [vod]}
-
-    def searchContent(self, key, quick, pg="1"):
-        jdata={
-          "condition": {
-            "value": key
-          },
-          "pageNum": int(pg),
-          "pageSize": 40
-        }
-        data=self.post(f"{self.host}/api/v1/app/search/searchMovie", headers=self.headers, json=jdata).json()
-        return {'list':self.getlist(data['data']['records']),'page':pg}
-
-    def playerContent(self, flag, id, vipFlags):
-        jdata=json.loads(self.d64(id))
-        data = self.post(f"{self.host}/api/v1/app/play/movieDetails", headers=self.headers, json=jdata).json()
+    def searchContent(self, key="", quick=False, pg="1"):
         try:
-            params={'playerUrl':data['data']['url'],'playerId':jdata['playerId']}
-            pd=self.fetch(f"{self.host}/api/v1/app/play/analysisMovieUrl", headers=self.headers, params=params).json()
-            url,p=pd['data'],0
-        except Exception as e:
-            print(f"请求失败: {e}")
-            url,p=data['data']['url'],0
-        return  {'parse': p, 'url': url, 'header': {'User-Agent': 'okhttp/4.12.0'}}
-
-    def localProxy(self, param):
-        pass
-
-    def liveContent(self, url):
-        pass
-
+            page = int(pg or 1)
+        except Exception:
+            page = 1
+        data = self._req('POST', '/api/v1/app/search/searchMovie', {'condition': {'value': key}, 'pageNum': page, 'pageSize': 40})
+        return {'list': self.getlist(self._records(data)), 'page': page, 'pagecount': page, 'limit': 40, 'total': len(self._records(data))}
+    def playerContent(self, flag="", id="", vipFlags=None):
+        try:
+            jdata = json.loads(self.d64(id))
+        except Exception:
+            return {'parse': 1, 'url': str(id or '')}
+        data = self._req('POST', '/api/v1/app/play/movieDetails', jdata).get('data') or {}
+        url = data.get('url') if isinstance(data, dict) else ''
+        if url:
+            pd = self._req('GET', '/api/v1/app/play/analysisMovieUrl', params={'playerUrl': url, 'playerId': jdata.get('playerId')})
+            parsed = pd.get('data')
+            if isinstance(parsed, str) and parsed.startswith('http'):
+                url = parsed
+        return {'parse': 0 if url and any(x in url for x in ('.m3u8', '.mp4')) else 1, 'url': url or '', 'header': {'User-Agent': 'okhttp/4.12.0', 'Accept-Encoding': 'gzip, deflate'}}
     def gettk(self):
-        data=self.fetch(f"{self.host}/api/v1/app/user/visitorInfo", headers=self.headers).json()
-        return data['data']['token']
-
+        data = self._req('GET', '/api/v1/app/user/visitorInfo')
+        try:
+            return data.get('data', {}).get('token') or ''
+        except Exception:
+            return ''
     def getdid(self):
-        did=self.getCache('ldid')
+        did = None
+        try:
+            did = self.getCache('ldid')
+        except Exception:
+            did = None
         if not did:
-            hex_chars = '0123456789abcdef'
-            did =''.join(random.choice(hex_chars) for _ in range(16))
-            self.setCache('ldid',did)
+            did = ''.join(random.choice('0123456789abcdef') for _ in range(16))
+            try:
+                self.setCache('ldid', did)
+            except Exception:
+                pass
         return did
-
-    def getd(self,jdata,player):
-        x = jdata.copy()
-        x.update({'playerId': str(player['id'])})
-        response = self.post(f"{self.host}/api/v1/app/play/movieDetails", headers=self.headers, json=x).json()
-        return x, response['data']['episodeList']
-
-    def getv(self,d,c):
-        f={d['playerId']:''}
-        g=[]
-        for i in c:
-            j=d.copy()
-            j.update({'episodeId':str(i['id'])})
-            g.append(f"{i['episode']}${self.e64(json.dumps(j))}")
-        f[d['playerId']]='#'.join(g)
-        return f
-
-    def getlist(self,data):
+    def getd(self, jdata, player):
+        x = dict(jdata)
+        x.update({'playerId': str(player.get('id'))})
+        response = self._req('POST', '/api/v1/app/play/movieDetails', x).get('data') or {}
+        return x, response.get('episodeList') or []
+    def getv(self, d, c):
+        g = []
+        for i in c or []:
+            if not isinstance(i, dict):
+                continue
+            j = dict(d)
+            j.update({'episodeId': str(i.get('id'))})
+            g.append(str(i.get('episode') or '播放') + '$' + self.e64(json.dumps(j)))
+        return {d.get('playerId'): '#'.join(g)}
+    def getlist(self, data):
         videos = []
-        for i in data:
-            videos.append({
-                'vod_id': f"{i['id']}@@{i['typeId']}",
-                'vod_name': i.get('name'),
-                'vod_pic': i.get('cover'),
-                'vod_year': i.get('year'),
-                'vod_remarks': i.get('totalEpisode')
-            })
+        for i in data or []:
+            if not isinstance(i, dict) or i.get('id') is None:
+                continue
+            videos.append({'vod_id': str(i.get('id')) + '@@' + str(i.get('typeId') or ''), 'vod_name': i.get('name') or '', 'vod_pic': i.get('cover') or '', 'vod_year': str(i.get('year') or ''), 'vod_remarks': str(i.get('totalEpisode') or '')})
         return videos
-
     def e64(self, text):
         try:
-            text_bytes = text.encode('utf-8')
-            encoded_bytes = b64encode(text_bytes)
-            return encoded_bytes.decode('utf-8')
-        except Exception as e:
-            print(f"Base64编码错误: {str(e)}")
-            return ""
-
-    def d64(self,encoded_text):
+            return b64encode(str(text).encode('utf-8')).decode('utf-8')
+        except Exception:
+            return ''
+    def d64(self, encoded_text):
         try:
-            encoded_bytes = encoded_text.encode('utf-8')
-            decoded_bytes = b64decode(encoded_bytes)
-            return decoded_bytes.decode('utf-8')
-        except Exception as e:
-            print(f"Base64解码错误: {str(e)}")
-            return ""
+            return b64decode(str(encoded_text).encode('utf-8')).decode('utf-8')
+        except Exception:
+            return ''

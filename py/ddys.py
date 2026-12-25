@@ -1,5 +1,3 @@
-# coding=utf-8
-# !/python
 import sys
 import re
 import json
@@ -16,6 +14,7 @@ HEADER = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
     "Accept": "application/json, text/plain, */*",
     "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+    "Accept-Encoding": "gzip, deflate",
     "Referer": HOST + "/",
     "X-Requested-With": "XMLHttpRequest",
 }
@@ -35,9 +34,11 @@ class Spider(Spider):
     def init(self, extend=""):
         self.session = requests.Session()
         self.session.headers.update(HEADER)
-        self.session.get(HOST + "/", timeout=10)
+        self._home_list = None
 
     def _get(self, path, params=None):
+        if not hasattr(self, "session"):
+            self.init("")
         try:
             r = self.session.get(API + path, params=params, timeout=10)
             r.raise_for_status()
@@ -56,18 +57,19 @@ class Spider(Spider):
         }
 
     def homeContent(self, filter=False):
-        result = {"class": []}
-        for cat in CATEGORIES:
-            result["class"].append({"type_id": cat["type_id"], "type_name": cat["type_name"]})
+        result = {"class": [{"type_id": c["type_id"], "type_name": c["type_name"]} for c in CATEGORIES], "list": self.homeVideoContent().get("list", [])}
         return result
 
     def homeVideoContent(self):
+        if getattr(self, "_home_list", None):
+            return {"list": self._home_list}
         data = self._get("/movies", {"limit": 24})
         if not data or not data.get("data"):
             return {"list": []}
-        return {"list": [self._parse_movie(i) for i in data["data"]]}
+        self._home_list = [self._parse_movie(i) for i in data["data"]]
+        return {"list": self._home_list}
 
-    def categoryContent(self, tid, pg="1", filt=False, ext={}):
+    def categoryContent(self, tid="", pg="1", filt=False, ext=None):
         page = int(pg) if pg else 1
         params = {"page": page, "limit": 24}
         if tid and tid != "latest":
@@ -86,14 +88,12 @@ class Spider(Spider):
         }
 
     def _parse_online(self, online_list):
-        """解析在线播放源，每个播放源作为一条独立线路"""
         result = []
         for i, src in enumerate(online_list):
             name = src.get("name", f"播放源{i+1}") or f"播放源{i+1}"
             url = src.get("url", "")
             if not url:
                 continue
-            # 多集格式: "第01集$https://...m3u8#第02集$https://...m3u8"
             if "$" in url and "#" in url:
                 parts = url.split("#")
                 ep_list = []
@@ -104,12 +104,12 @@ class Spider(Spider):
                         ep_list.append(f"{ep_name.strip()}${ep_url.strip()}")
                     else:
                         ep_list.append(f"播放${part}")
-                result.append((name, "&".join(ep_list)))
+                result.append((name, "#".join(ep_list)))
             elif url and "http" in url:
                 result.append((name, f"播放${url}"))
         return result
 
-    def detailContent(self, ids):
+    def detailContent(self, ids=None):
         slug = str(ids[0]).strip() if ids else ""
         if not slug:
             return {"list": []}
@@ -128,8 +128,8 @@ class Spider(Spider):
                 play_from.append(name)
                 play_url.append(ep_url)
         if not play_from:
-            play_from = ["在线播放"]
-            play_url = ["播放$"]
+            play_from = []
+            play_url = []
         intro = re.sub(r'<[^>]+>', '', d.get("intro", "")).strip()
         actors = d.get("actors", [])
         directors = d.get("director", [])
@@ -148,8 +148,8 @@ class Spider(Spider):
         }
         return {"list": [vod]}
 
-    def playerContent(self, flag, id, vipFlags):
-        url = id.strip()
+    def playerContent(self, flag="", id="", vipFlags=None):
+        url = str(id or "").strip()
         if not url:
             return {"parse": 0, "playUrl": "", "url": "", "header": HEADER}
         is_m3u8 = bool(re.search(r'\.m3u8(\?|$|#|&)', url))
@@ -160,7 +160,7 @@ class Spider(Spider):
             "header": HEADER if is_m3u8 else {},
         }
 
-    def searchContent(self, key, quick=False, pg="1"):
+    def searchContent(self, key="", quick=False, pg="1"):
         params = {"q": key, "page": int(pg) if pg else 1, "limit": 20}
         data = self._get("/search", params=params)
         if not data or not data.get("data"):
@@ -175,22 +175,12 @@ class Spider(Spider):
             "total": meta.get("total", 0),
         }
 
-    def localProxy(self, params):
+    def isVideoFormat(self, url=""):
+        return bool(url) and any(x in str(url).lower() for x in [".m3u8", ".mp4", ".flv", ".ts"])
+
+    def manualVideoCheck(self):
+        return False
+
+    def localProxy(self, params=None):
         return None
 
-
-if __name__ == "__main__":
-    spider = Spider()
-    spider.init("")
-    print("=== home ===")
-    print(json.dumps(spider.homeContent(), ensure_ascii=False, indent=2))
-    print("\n=== homeVod ===")
-    print(json.dumps(spider.homeVideoContent(), ensure_ascii=False, indent=2))
-    print("\n=== cate movie ===")
-    print(json.dumps(spider.categoryContent("movie", "1", False, {}), ensure_ascii=False, indent=2))
-    print("\n=== search 凡人 ===")
-    print(json.dumps(spider.searchContent("凡人", False, "1"), ensure_ascii=False, indent=2))
-    print("\n=== detail 凡人修仙传 ===")
-    print(json.dumps(spider.detailContent(["a-mortals-journey-to-immortality"]), ensure_ascii=False, indent=2))
-    print("\n=== play ===")
-    print(json.dumps(spider.playerContent("", "播放$https://test.m3u8", []), ensure_ascii=False, indent=2))

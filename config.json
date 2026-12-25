@@ -4555,17 +4555,6 @@
    "playerType": 2
   },
   {
-   "key": "djgemyinyuewang",
-   "name": "影视｜djgemyinyuewang",
-   "type": 3,
-   "api": "./py/djgemyinyuewang.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
    "key": "emby",
    "name": "影视｜emby",
    "type": 3,

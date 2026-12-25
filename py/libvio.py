@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 import re
 import json
 import time
@@ -20,11 +19,11 @@ except ImportError:
         def homeContent(self, filter=False): return {"class": [], "list": [], "filters": {}}
         def homeVideoContent(self): return {"list": []}
         def categoryContent(self, tid, pg, filter=False, extend=''): return {"list": []}
-        def detailContent(self, ids): return {"list": []}
+        def detailContent(self, ids=None): return {"list": []}
         def searchContent(self, key, quick, pg='1'): return {"list": []}
         def playerContent(self, flag, id, vipFlags=None): return {"parse": 0, "url": ""}
         def localProxy(self, param=''): return {}
-        def isVideoFormat(self, url): return False
+        def isVideoFormat(self, url=""): return False
         def manualVideoCheck(self): return False
         def destroy(self): pass
 
@@ -36,8 +35,10 @@ class Spider(BaseSpider):
     def init(self, extend=""):
         self.host = "https://www.libvio.to"
         self.hosts = ["https://www.libvio.to", "https://libviobd.com", "https://libvio.host"]
-        self.headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36", "Referer": self.host + "/", "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", "Accept-Language": "zh-CN,zh;q=0.9"}
-        self.timeout = 15
+        self.headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36", "Referer": self.host + "/", "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", "Accept-Language": "zh-CN,zh;q=0.9", "Accept-Encoding": "gzip, deflate"}
+        self.timeout = 8
+        self._geo_at = 0
+        self._home_list = []
         self._pow = {}
         try:
             ext = self._parse_extend(extend)
@@ -210,7 +211,10 @@ class Spider(BaseSpider):
                 path = "/"
         else:
             path = url if url.startswith("/") else "/" + url
+        if getattr(self, "_geo_at", 0) and time.time() - self._geo_at < 60:
+            return ""
         last_txt = ""
+        geo = 0
         for host in hosts:
             try:
                 base = host.rstrip("/")
@@ -243,6 +247,9 @@ class Spider(BaseSpider):
                                     pass
                                 return t2
                     continue
+                if "geographic restriction" in txt:
+                    geo += 1
+                    continue
                 code = getattr(r, "status_code", 200)
                 if code == 200 and txt and len(txt) > 500:
                     try:
@@ -254,6 +261,8 @@ class Spider(BaseSpider):
                     last_txt = txt
             except Exception:
                 continue
+        if geo and geo >= len(hosts):
+            self._geo_at = time.time()
         if self._is_challenge(last_txt):
             return ""
         return last_txt if last_txt and len(last_txt) > 500 else ""
@@ -330,14 +339,18 @@ class Spider(BaseSpider):
             return [{"key": "area", "name": "地区", "value": yv(area)}, {"key": "year", "name": "年份", "value": yv(years)}, {"key": "lang", "name": "语言", "value": yv(lang)}, {"key": "by", "name": "排序", "value": sorts}]
         return {"1": blk(a1, lang10), "2": blk(a2, lang8), "4": blk(a4, lang8), "15": blk(a15, lang8), "16": blk(a16, lang8)}
 
-    def homeContent(self, filter):
+    def homeContent(self, filter=False):
         classes = [{"type_id": "1", "type_name": "电影"}, {"type_id": "2", "type_name": "剧集"}, {"type_id": "4", "type_name": "番剧"}, {"type_id": "15", "type_name": "日韩"}, {"type_id": "16", "type_name": "欧美"}]
-        return {"class": classes, "list": self._cards(self._get("/")), "filters": self._filters()}
+        self._home_list = self._cards(self._get("/"))
+        return {"class": classes, "list": self._home_list, "filters": self._filters()}
 
     def homeVideoContent(self):
-        return {"list": self._cards(self._get("/"))}
+        if getattr(self, "_home_list", None):
+            return {"list": self._home_list}
+        self._home_list = self._cards(self._get("/"))
+        return {"list": self._home_list}
 
-    def categoryContent(self, tid, pg, filter, extend):
+    def categoryContent(self, tid="2", pg=1, filter=False, extend=None):
         try:
             page = int(str(pg or 1))
         except Exception:
@@ -392,7 +405,7 @@ class Spider(BaseSpider):
             pass
         return {"page": page, "pagecount": pc, "limit": len(items), "total": (pc * len(items) if items else 0), "list": items}
 
-    def detailContent(self, ids):
+    def detailContent(self, ids=None):
         try:
             vid = str(ids[0] if isinstance(ids, (list, tuple)) else ids).strip()
         except Exception:
@@ -484,7 +497,7 @@ class Spider(BaseSpider):
         vod["vod_play_url"] = "$$$".join(urls)
         return {"list": [vod]}
 
-    def searchContent(self, key, quick, pg="1"):
+    def searchContent(self, key="", quick=False, pg="1"):
         try:
             page = int(str(pg or 1))
         except Exception:
@@ -495,7 +508,7 @@ class Spider(BaseSpider):
         items = self._cards(self._get("/search/%s----------%s---.html" % (kw, page)))
         return {"list": items, "page": page}
 
-    def playerContent(self, flag, id, vipFlags):
+    def playerContent(self, flag="", id="", vipFlags=None):
         try:
             token = str(id or "").strip()
         except Exception:
@@ -543,7 +556,7 @@ class Spider(BaseSpider):
                     ref = re.match(r'(https?://[^/]+)', url).group(1)
                 except Exception:
                     ref = self.host
-                h = {"User-Agent": self.headers.get("User-Agent", "Mozilla/5.0"), "Referer": ref + "/"}
+                h = {"User-Agent": self.headers.get("User-Agent", "Mozilla/5.0"), "Referer": ref + "/", "Accept-Encoding": "gzip, deflate"}
                 if ".m3u8" in purl or ".mp4" in purl or ".mkv" in purl or ".flv" in purl:
                     return {"parse": 0, "url": purl, "header": h}
                 if purl.endswith(".html") or "/w/" in purl or "<iframe" in html and "iframe" in purl:
@@ -555,7 +568,7 @@ class Spider(BaseSpider):
                 pass
         return {"parse": 1, "url": last_url}
 
-    def isVideoFormat(self, url):
+    def isVideoFormat(self, url=""):
         try:
             return any(x in str(url or "") for x in (".m3u8", ".mp4", ".mkv", ".flv"))
         except Exception:
@@ -564,7 +577,7 @@ class Spider(BaseSpider):
     def manualVideoCheck(self):
         return False
 
-    def localProxy(self, param):
+    def localProxy(self, param=None):
         return None
 
     def destroy(self):

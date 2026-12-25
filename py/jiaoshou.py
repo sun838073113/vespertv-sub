@@ -1,5 +1,3 @@
-#!/usr/bin/python
-# -*- coding: utf-8 -*-
 import json
 import re
 import requests
@@ -31,7 +29,7 @@ class Spider(Spider):
             "Referer": self.host + "/",
             "Accept": "application/json, text/plain, */*",
             "Accept-Language": "zh-CN,zh;q=0.9",
-            "Accept-Encoding": "gzip, deflate, br",
+            "Accept-Encoding": "gzip, deflate",
             "Connection": "keep-alive",
         }
         self.s = requests.Session()
@@ -61,7 +59,7 @@ class Spider(Spider):
     def manualVideoCheck(self):
         return True
 
-    def homeContent(self, filter):
+    def homeContent(self, filter=False):
         self._load_group()
         data = self._json(self.host + "/index.json?" + self.t)
         idx = data.get("index_videos", {})
@@ -79,12 +77,16 @@ class Spider(Spider):
                 videos += self._arr(x.get("videos"))
         if not videos and classes:
             videos = self._raw_category(classes[0]["type_id"], 1)
-        return {"class": classes, "filters": {}, "list": self._vods(videos[:self.page_size])}
+        self._home_list = self._vods(videos[:self.page_size])
+        return {"class": classes, "filters": {}, "list": self._home_list}
 
     def homeVideoContent(self):
-        return []
+        lst = getattr(self, "_home_list", None)
+        if lst:
+            return {"list": lst}
+        return {"list": self.homeContent(False).get("list", [])}
 
-    def categoryContent(self, tid, pg, filter, extend):
+    def categoryContent(self, tid, pg=1, filter=False, extend=None):
         if str(tid) in ["0", "1", "recommend", "tj"]:
             return {"page": int(pg), "pagecount": 1, "limit": 0, "total": 0, "list": []}
         data = self._json(self.host + "/type/" + str(tid) + "_" + str(pg) + ".json?" + self.t)
@@ -99,8 +101,8 @@ class Spider(Spider):
             "list": self._vods(arr[:self.page_size])
         }
 
-    def detailContent(self, ids):
-        vid = str(ids[0])
+    def detailContent(self, ids=None):
+        vid = str(ids[0]) if isinstance(ids, (list, tuple)) and ids else str(ids or "")
         data = self._json(self.host + "/video/" + vid + ".json?" + self.t)
         v = data.get("video", data) if isinstance(data, dict) else {}
         sid = str(v.get("serial_number") or vid)
@@ -126,23 +128,23 @@ class Spider(Spider):
         }
         return {"list": [vod]}
 
-    def searchContent(self, key, quick, pg="1"):
+    def searchContent(self, key, quick=False, pg="1"):
         return self.searchContentPage(key, quick, pg)
 
-    def searchContentPage(self, key, quick, pg):
+    def searchContentPage(self, key, quick=False, pg=1):
         data = self._json(self.host + "/search.json?search=" + quote(key) + "&page=" + str(pg))
         box = data.get("data", data) if isinstance(data, dict) else data
         arr = self._arr(box.get("videos") or box.get("list") or box.get("data") if isinstance(box, dict) else box)
         return {"page": int(pg), "pagecount": 999, "limit": len(arr[:self.page_size]), "total": 999999, "list": self._vods(arr[:self.page_size])}
 
-    def playerContent(self, flag, id, vipFlags):
+    def playerContent(self, flag, id, vipFlags=None):
         self._load_group()
         sid = str(id).strip()
 
         play_headers = dict(self.headers)
         play_headers.update({
             "Accept": "*/*",
-            "Accept-Encoding": "gzip, deflate, br",
+            "Accept-Encoding": "gzip, deflate",
             "Origin": self.host,
             "sec-fetch-dest": "empty",
             "sec-fetch-mode": "cors",
@@ -178,20 +180,14 @@ class Spider(Spider):
         url_patterns = [
             "/m3u8/{sid}/index_domain.m3u8",
             "/m3u8/{sid}/index.m3u8",
-            "/m3u8/{sid}/master.m3u8",
-            "/video/{sid}/index.m3u8",
-            "/play/{sid}.m3u8",
-            "/{sid}/index.m3u8",
         ]
 
         for domain in domains:
             for pattern in url_patterns:
                 url = domain + pattern.replace("{sid}", sid) + "?" + self.t
                 try:
-                    # 用HEAD请求快速验证URL是否可用
-                    r = self.s.head(url, headers=play_headers, timeout=5, verify=False, allow_redirects=True)
-                    if r.status_code in [200, 301, 302, 307, 308]:
-                        # 如果可用，直接返回
+                    r = self.s.get(url, headers=play_headers, timeout=5, verify=False, allow_redirects=True)
+                    if r.status_code == 200 and "#EXTM3U" in r.text[:64]:
                         return {"parse": 0, "playUrl": "", "url": url, "header": play_headers}
                 except Exception:
                     continue
@@ -206,8 +202,8 @@ class Spider(Spider):
             "header": play_headers
         }
 
-    def localProxy(self, param):
-        url = unquote(param.get("url", ""))
+    def localProxy(self, param=None):
+        url = unquote((param or {}).get("url", ""))
         if not url:
             return [404, "text/plain", ""]
         try:
@@ -239,7 +235,6 @@ class Spider(Spider):
                     self.css = str(self.group.get("css_domain") or self.host).rstrip("/")
                     self.path = str(self.group.get("path") or "").strip("/")
                     self.domain = str(self.group.get("novel_domain") or self.group.get("index_domain") or self.host).strip("/")
-                    # 更新headers中的Referer
                     self.headers["Referer"] = self.host + "/"
                     self.s.headers.update(self.headers)
                     return
@@ -281,7 +276,13 @@ class Spider(Spider):
         src = self._pic_url(sid)
         if not src:
             return self._placeholder()
-        url = self.getProxyUrl() + "&url=" + quote(src)
+        proxy = ""
+        if hasattr(self, "getProxyUrl"):
+            try:
+                proxy = str(self.getProxyUrl() or "")
+            except Exception:
+                proxy = ""
+        url = proxy + "&url=" + quote(src) if proxy.startswith("http") else self._placeholder()
         if len(self.img_cache) < 120:
             self.img_cache[sid] = url
         return url

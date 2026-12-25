@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 import base64
 import json
 import re
@@ -8,7 +7,6 @@ from urllib.parse import quote
 
 import requests
 
-sys.path.append('/root/.openclaw/workspace')
 from base.spider import Spider as BaseSpider
 
 
@@ -25,14 +23,10 @@ class Spider(BaseSpider):
         self.session.headers.update({
             'User-Agent': self.ua,
             'Accept': 'application/json, text/plain, */*',
+            'Accept-Encoding': 'gzip, deflate',
             'Referer': self.host + '/'
         })
-        self.timeout = (5, 15)
-        # 先获取 cookie
-        try:
-            self.session.get(self.host + '/api/filter?catId=1&page=1&size=1', timeout=self.timeout)
-        except:
-            pass
+        self.timeout = (3, 7)
 
     def getName(self):
         return '剧OK'
@@ -45,22 +39,16 @@ class Spider(BaseSpider):
 
     def homeContent(self, filter=False):
         classes = [{'type_name': self.cat_names[k], 'type_id': k} for k in self.cats]
-        result = {'class': classes}
+        result = {'class': classes, 'list': self._movie_cards((self._filter('movie', 1, {}, 12).get('movies') or []), 'movie')}
         if filter:
             result['filters'] = {
                 'movie': [
-                    {'key': 'type', 'name': '类型', 'value': [{'n': '全部', 'v': ''}]},
-                    {'key': 'area', 'name': '地区', 'value': [{'n': '全部', 'v': ''}]},
-                    {'key': 'year', 'name': '年份', 'value': [{'n': '全部', 'v': ''}]},
                     {'key': 'sort', 'name': '排序', 'value': [
                         {'n': '最近更新', 'v': 'ranklatest'},
                         {'n': '热播优先', 'v': 'rankhot'}
                     ]}
                 ],
                 'tv': [
-                    {'key': 'type', 'name': '类型', 'value': [{'n': '全部', 'v': ''}]},
-                    {'key': 'area', 'name': '地区', 'value': [{'n': '全部', 'v': ''}]},
-                    {'key': 'year', 'name': '年份', 'value': [{'n': '全部', 'v': ''}]},
                     {'key': 'sort', 'name': '排序', 'value': [
                         {'n': '最近更新', 'v': 'ranklatest'},
                         {'n': '热播优先', 'v': 'rankhot'}
@@ -76,8 +64,12 @@ class Spider(BaseSpider):
             videos.extend(self._movie_cards(data.get('movies') or []))
         return {'list': videos[:20]}
 
-    def categoryContent(self, tid, pg='1', filt=False, ext={}):
-        page = max(int(pg), 1)
+    def categoryContent(self, tid, pg='1', filt=False, ext=None):
+        ext = ext or {}
+        try:
+            page = max(int(pg), 1)
+        except Exception:
+            page = 1
         if tid in self.cats:
             data = self._filter(tid, page, ext, 20)
             total = int(data.get('total', 0)) or len(data.get('movies') or [])
@@ -90,7 +82,7 @@ class Spider(BaseSpider):
             }
         return {'list': [], 'page': page, 'pagecount': 1, 'limit': 20, 'total': 0}
 
-    def detailContent(self, ids):
+    def detailContent(self, ids=None):
         if not ids:
             return {'list': []}
         meta = self._decode(ids[0])
@@ -137,18 +129,21 @@ class Spider(BaseSpider):
         }
         return {'list': [vod]}
 
-    def playerContent(self, flag, pid, vipFlags):
+    def playerContent(self, flag, pid, vipFlags=None):
         meta = self._decode(pid)
         url = str(meta.get('u') or pid or '')
         if not url:
             return {'parse': 0, 'url': ''}
         direct = self._resolve_video(url, meta)
         if direct:
-            return {'parse': 0, 'jx': 0, 'url': direct, 'header': {'User-Agent': self.ua, 'Referer': self.host + '/'}}
-        return {'parse': 1, 'jx': 0, 'url': 'https://jx.xmflv.com/?url=' + quote(url, safe=''), 'header': {'User-Agent': self.ua, 'Referer': 'https://jx.xmflv.com/'}}
+            return {'parse': 0, 'jx': 0, 'url': direct, 'header': {'User-Agent': self.ua, 'Referer': self.host + '/', 'Accept-Encoding': 'gzip, deflate'}}
+        return {'parse': 1, 'jx': 0, 'url': 'https://jx.xmflv.com/?url=' + quote(url, safe=''), 'header': {'User-Agent': self.ua, 'Referer': 'https://jx.xmflv.com/', 'Accept-Encoding': 'gzip, deflate'}}
 
     def searchContent(self, key, quick=False, pg='1'):
-        page = max(int(pg), 1)
+        try:
+            page = max(int(pg), 1)
+        except Exception:
+            page = 1
         raw = self._get('/api/search', {'q': key, 'page': page})
         rows = raw.get('results') or []
         videos = []
@@ -168,10 +163,9 @@ class Spider(BaseSpider):
             })
         return {'list': videos, 'page': page, 'pagecount': 1, 'limit': 20, 'total': len(videos)}
 
-    def localProxy(self, params):
+    def localProxy(self, params=None):
         return None
 
-    # --------------------------- 内部方法 ---------------------------
     def _filter(self, cat, page, ext, size):
         params = {'catId': self.cats[cat], 'page': page, 'size': size}
         for key in ('type', 'area', 'year', 'sort'):
@@ -188,11 +182,12 @@ class Spider(BaseSpider):
         session.headers.update({
             'User-Agent': self.ua,
             'Accept': 'application/json, text/plain, */*',
+            'Accept-Encoding': 'gzip, deflate',
             'Referer': referer,
             'Origin': self.host
         })
         try:
-            r = session.get(self.host + '/api/player/token', timeout=(5, 15))
+            r = session.get(self.host + '/api/player/token', timeout=(3, 7))
             token = r.json() if r.status_code == 200 else {}
             body = {
                 'playUrl': play_url,
@@ -204,7 +199,7 @@ class Spider(BaseSpider):
                 body.update({'nonce': token.get('nonce') or '', 'timestamp': token.get('timestamp') or 0, 'sig': token.get('sig') or ''})
             for _ in range(2):
                 r = session.post(self.host + '/api/player/resolve', json=body,
-                    headers={'X-Player-Request': '1', 'Content-Type': 'application/json'}, timeout=(6, 35))
+                    headers={'X-Player-Request': '1', 'Content-Type': 'application/json'}, timeout=(3, 10))
                 data = r.json() if r.status_code == 200 else {}
                 if data.get('success') and data.get('mode') == 'direct':
                     direct = str(data.get('url') or '')
@@ -213,7 +208,7 @@ class Spider(BaseSpider):
                     encrypted = data.get('encrypted')
                     if encrypted:
                         r2 = session.post(self.host + '/api/player/decrypt', json={'encrypted': encrypted, 'nonce': token.get('nonce') or ''},
-                            headers={'X-Player-Request': '1', 'Content-Type': 'application/json'}, timeout=(5, 20))
+                            headers={'X-Player-Request': '1', 'Content-Type': 'application/json'}, timeout=(3, 7))
                         d2 = r2.json() if r2.status_code == 200 else {}
                         direct = str(d2.get('url') or '')
                         if direct.startswith(('http://', 'https://')):
@@ -223,7 +218,7 @@ class Spider(BaseSpider):
         return ''
 
     def _get(self, path, params=None):
-        for _ in range(2):
+        for _ in range(1):
             try:
                 r = self.session.get(self.host + path, params=params or {}, timeout=self.timeout)
                 if r.status_code == 200:

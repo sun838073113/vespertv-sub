@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-# 遮天法 · 极道帝兵自动生成 · MacCMS v8/v10 适配（详情页+播放修复版）
 import sys, re, json, html, requests, base64, time, random
 from urllib.parse import quote, unquote, urljoin
 try:
@@ -11,11 +9,11 @@ try:
 except ImportError:
     class BaseSpider:
         def init(self, extend=""): pass
-        def homeContent(self, filter): pass
+        def homeContent(self, filter=False): pass
         def homeVideoContent(self): pass
-        def categoryContent(self, tid, pg, filter, extend): pass
-        def detailContent(self, ids): pass
-        def playerContent(self, flag, id, vipFlags=None): pass
+        def categoryContent(self, tid="", pg=1, filter=False, extend=None): pass
+        def detailContent(self, ids=None): pass
+        def playerContent(self, flag="", id="", vipFlags=None): pass
         def searchContent(self, key, quick, pg='1'): pass
         def isVideoFormat(self, url): pass
         def manualVideoCheck(self): pass
@@ -70,7 +68,6 @@ def _decode_player_url(url, encrypt=0):
     return url
 
 def _extract_balanced_json(html_text, var_name):
-    """从 HTML 中提取指定变量的 JSON 对象，支持嵌套大括号"""
     pattern = rf'var\s+{re.escape(var_name)}\s*=\s*'
     m = re.search(pattern, html_text)
     if not m:
@@ -120,7 +117,6 @@ def extract_play(html_text, host):
     if not html_text:
         return ""
 
-    # 优先：player_aaaa / player_data
     for var_name in ["player_aaaa", "player_data"]:
         json_str = _extract_balanced_json(html_text, var_name)
         if json_str:
@@ -134,7 +130,6 @@ def extract_play(html_text, host):
             except:
                 pass
 
-    # 直接视频直链
     for pat in [r"(https?://[^\s\"\'<>]+\.m3u8[^\s\"\'<>]*)",
                 r"(https?://[^\s\"\'<>]+\.mp4[^\s\"\'<>]*)",
                 r"(https?://[^\s\"\'<>]+\.flv[^\s\"\'<>]*)",
@@ -143,7 +138,6 @@ def extract_play(html_text, host):
         if m:
             return m.group(1)
 
-    # 变量 now/main/...
     for var_name in ["now", "main", "cms_player", "video_url", "play_url", "url"]:
         m = re.search(rf'var\s+{var_name}\s*=\s*["\']([^"\']+)["\']', html_text)
         if m:
@@ -156,7 +150,6 @@ def extract_play(html_text, host):
                 if fixed.startswith("http"):
                     return fixed
 
-    # MacPlayer
     m = re.search(r'var\s+MacPlayer\s*=\s*(\{.*?\});', html_text, re.DOTALL)
     if m:
         try:
@@ -173,7 +166,6 @@ def extract_play(html_text, host):
         except:
             pass
 
-    # player 配置对象
     m = re.search(r'player\s*=\s*\{[^}]*url\s*:\s*["\']([^"\']+)["\']', html_text)
     if m:
         url = m.group(1).strip()
@@ -181,7 +173,6 @@ def extract_play(html_text, host):
         if decoded.startswith("http"):
             return decoded
 
-    # iframe
     m = re.search(r'<iframe[^>]+src=["\']([^"\']+)["\']', html_text)
     if m:
         iframe_src = m.group(1)
@@ -197,12 +188,10 @@ def extract_play(html_text, host):
         except:
             pass
 
-    # eval
     m = re.search(r'eval\s*\((.*?)\)', html_text, re.DOTALL)
     if m:
         return "eval_encrypted"
 
-    # videoSources
     m = re.search(r'videoSources\s*:\s*(\[.*?\])', html_text, re.DOTALL)
     if m:
         try:
@@ -212,32 +201,26 @@ def extract_play(html_text, host):
         except:
             pass
 
-    # wvPlayer / DPlayer / CKPlayer
     m = re.search(r'(?:wvPlayer|player|ckplayer)\.play\s*\(\s*["\']([^"\']+)["\']', html_text)
     if m:
         return m.group(1)
 
-    # location.href
     m = re.search(r'location\.href\s*=\s*["\']([^"\']+)["\']', html_text)
     if m:
         return m.group(1)
 
-    # url/src: "xxx.m3u8/mp4/flv"
     m = re.search(r'(?:url|src)\s*:\s*["\']([^"\']+\.(?:m3u8|mp4|flv))["\']', html_text)
     if m:
         return m.group(1)
 
-    # <video>/<source> src
     m = re.search(r'<(?:video|source)[^>]+src=["\']([^"\']+)["\']', html_text)
     if m:
         return m.group(1)
 
-    # data-url / data-src
     m = re.search(r'data-(?:url|src)=["\']([^"\']+)["\']', html_text)
     if m:
         return m.group(1)
 
-    # 通用 base64 长字符串兜底
     m = re.search(r'(?:data|url|src)\s*=\s*["\']([A-Za-z0-9+/=]{30,})["\']', html_text)
     if m:
         decoded = _try_base64(m.group(1))
@@ -246,7 +229,6 @@ def extract_play(html_text, host):
 
     return ""
 
-
 def extract_title_from_page(html_text, vid=""):
     if not html_text:
         return ""
@@ -254,7 +236,6 @@ def extract_title_from_page(html_text, vid=""):
     if doc is None:
         return ""
 
-    # 方式1: 标准详情页标题选择器
     selectors = [
         '//div[contains(@class,"stui-content__detail")]//h1[contains(@class,"title")]/text()',
         '//div[contains(@class,"stui-content__detail")]//h1/text()',
@@ -277,7 +258,6 @@ def extract_title_from_page(html_text, vid=""):
             if title and title != vid and len(title) > 3:
                 return title
 
-    # 方式2: 从 <title> 标签提取（兜底）
     title_elem = doc.xpath('//title/text()')
     if title_elem:
         raw_title = clean_text(title_elem[0])
@@ -294,16 +274,13 @@ def extract_title_from_page(html_text, vid=""):
 
     return ""
 
-
 def extract_desc_from_page(html_text):
-    """从页面HTML中提取简介"""
     if not html_text:
         return ""
     doc = etree.HTML(html_text) if etree else None
     if doc is None:
         return ""
 
-    # 1. 标准简介选择器
     selectors = [
         '//div[contains(@class,"stui-content__desc")]//text()',
         '//div[contains(@class,"vod-content")]//text()',
@@ -321,7 +298,6 @@ def extract_desc_from_page(html_text):
             if desc and len(desc) > 5:
                 return desc
 
-    # 2. 正则兜底：匹配常见简介div
     m = re.search(r'<div[^>]*class=["\'][^"\']*(?:desc|content|intro|summary)[^"\']*["\'][^>]*>(.*?)</div>', html_text, re.DOTALL | re.IGNORECASE)
     if m:
         desc = clean_text(m.group(1))
@@ -329,7 +305,6 @@ def extract_desc_from_page(html_text):
             return desc
 
     return ""
-
 
 class Spider(BaseSpider):
     def __init__(self):
@@ -342,7 +317,7 @@ class Spider(BaseSpider):
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
             "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
-            "Accept-Encoding": "gzip, deflate, br",
+            "Accept-Encoding": "gzip, deflate",
             "Referer": self.host + "/",
             "Connection": "keep-alive",
             "Upgrade-Insecure-Requests": "1",
@@ -356,20 +331,6 @@ class Spider(BaseSpider):
             "Cache-Control": "max-age=0",
         }
         self.s.headers.update(self.headers)
-        try:
-            from requests.adapters import HTTPAdapter
-            from urllib3.util.retry import Retry
-            retry_strategy = Retry(
-                total=3,
-                backoff_factor=1,
-                status_forcelist=[429, 500, 502, 503, 504],
-                allowed_methods=["HEAD", "GET", "OPTIONS", "POST"]
-            )
-            adapter = HTTPAdapter(max_retries=retry_strategy, pool_connections=10, pool_maxsize=10)
-            self.s.mount("https://", adapter)
-            self.s.mount("http://", adapter)
-        except:
-            pass
 
         self.seen_ids = set()
         self._title_cache = {}
@@ -386,57 +347,40 @@ class Spider(BaseSpider):
     def getName(self):
         return self.name
 
-    def isVideoFormat(self, url):
-        return any(x in url for x in [".m3u8", ".mp4", ".flv", ".ts"])
+    def isVideoFormat(self, url=""):
+        return bool(url) and any(x in str(url) for x in [".m3u8", ".mp4", ".flv", ".ts"])
 
     def manualVideoCheck(self):
         return False
 
-    def localProxy(self, param):
-        return [200, "video/MP2T", b"", {}]
+    def localProxy(self, param=None):
+        return None
 
-    def _fetch(self, url, method="GET", data=None, retries=3):
+    def _fetch(self, url, method="GET", data=None, retries=2):
         for attempt in range(retries):
             try:
-                if attempt > 0:
-                    time.sleep(random.uniform(0.5, 1.5))
                 self.s.headers["Referer"] = self.host + "/"
                 if method.upper() == "POST" and data is not None:
-                    r = self.s.post(url, data=data, timeout=15)
+                    r = self.s.post(url, data=data, timeout=10)
                 else:
-                    r = self.s.get(url, timeout=15)
-                r.raise_for_status()
+                    r = self.s.get(url, timeout=10)
+                if r.status_code != 200 or "fzms12.cc" not in r.url:
+                    return ""
+                r.encoding = "utf-8"
                 return r.text
             except requests.exceptions.ConnectionError as e:
                 print(f"[{self.name}] 连接被重置 ({attempt+1}/{retries}): {url}")
                 if attempt < retries - 1:
                     self.s = requests.Session()
                     self.s.headers.update(self.headers)
-                    try:
-                        from requests.adapters import HTTPAdapter
-                        from urllib3.util.retry import Retry
-                        retry_strategy = Retry(total=2, backoff_factor=1)
-                        adapter = HTTPAdapter(max_retries=retry_strategy)
-                        self.s.mount("https://", adapter)
-                        self.s.mount("http://", adapter)
-                    except:
-                        pass
-                    time.sleep(random.uniform(1, 2))
                 else:
                     return ""
-            except requests.exceptions.Timeout:
-                if attempt < retries - 1:
-                    time.sleep(random.uniform(1, 2))
-                else:
-                    return ""
-            except Exception as e:
-                if attempt < retries - 1:
-                    time.sleep(random.uniform(0.5, 1))
-                else:
+            except Exception:
+                if attempt >= retries - 1:
                     return ""
         return ""
 
-    def homeContent(self, filter):
+    def homeContent(self, filter=False):
         try:
             html_text = self._fetch(self.host + "/")
             doc = etree.HTML(html_text) if etree else None
@@ -459,7 +403,6 @@ class Spider(BaseSpider):
                     {"type_id": "3", "type_name": "必射精选"},
                     {"type_id": "4", "type_name": "精品资源"}
                 ]
-            # ========== 子分类筛选修复 ==========
             filters = self._extract_filters_from_page(html_text)
             if not filters:
                 filters = self._get_default_filters()
@@ -468,7 +411,22 @@ class Spider(BaseSpider):
             result_filters = {}
             for c in classes:
                 result_filters[c["type_id"]] = list(filters.values())
-            return {"class": classes, "filters": result_filters}
+            home_list = []
+            seen_home = set()
+            for m in re.finditer(r'href=["\'](/voddetail/(\d+)\.html)["\'][^>]*>(.*?)</a>', html_text or "", re.S | re.I):
+                vid = m.group(2)
+                if vid in seen_home:
+                    continue
+                inner = m.group(3)
+                title_m = re.search(r'title=["\']([^"\']+)["\']', inner) or re.search(r'alt=["\']([^"\']+)["\']', inner)
+                title = clean_text(title_m.group(1)) if title_m else clean_text(inner)
+                img_m = re.search(r'(?:data-original|data-src|src)=["\']([^"\']+)["\']', inner)
+                if title:
+                    seen_home.add(vid)
+                    home_list.append({"vod_id": vid, "vod_name": title, "vod_pic": fix_url(img_m.group(1), self.host) if img_m else "", "vod_remarks": ""})
+                if len(home_list) >= 24:
+                    break
+            return {"class": classes, "filters": result_filters, "list": home_list}
         except Exception as e:
             print(f"[{self.name}] homeContent 失败: {e}")
             return {"class": [], "filters": {}}
@@ -476,10 +434,9 @@ class Spider(BaseSpider):
     def homeVideoContent(self):
         return self.categoryContent("20", "1", False, {})
 
-    def categoryContent(self, tid, pg, filter, extend):
+    def categoryContent(self, tid="", pg=1, filter=False, extend=None):
         try:
             result = {"list": [], "page": int(pg), "pagecount": 1, "limit": 24, "total": 0}
-            # ========== 子分类筛选修复 ==========
             extend = extend or {}
             has_filter = bool(extend)
             html_text = ""
@@ -527,7 +484,6 @@ class Spider(BaseSpider):
                     if title:
                         self._title_cache[vid] = title
 
-                    # 优先 data-original，其次 src，最后 data-src
                     img = a.xpath('.//img/@data-original') or a.xpath('.//img/@src') or a.xpath('.//img/@data-src')
                     pic = fix_url(img[0], self.host) if img else ""
 
@@ -561,7 +517,7 @@ class Spider(BaseSpider):
             print(f"[{self.name}] categoryContent 失败: {e}")
             return {"list": [], "page": int(pg), "pagecount": 1, "limit": 24, "total": 0}
 
-    def detailContent(self, ids):
+    def detailContent(self, ids=None):
         try:
             vid = ids[0] if isinstance(ids, list) else ids
             result = {"list": []}
@@ -569,17 +525,14 @@ class Spider(BaseSpider):
             html_text = self._fetch(url)
             doc = etree.HTML(html_text) if etree else None
 
-            # ========== 标题 ==========
             title = ""
             if html_text:
                 title = extract_title_from_page(html_text, vid)
             if not title or title == vid:
                 title = self._title_cache.get(vid, vid)
 
-            # ========== 图片 ==========
             pic = ""
             if doc is not None:
-                # 适配 fzms12.cc 的 detail-poster 结构
                 img_src = doc.xpath('//div[contains(@class,"detail-poster")]//img/@src')
                 if img_src:
                     pic = fix_url(img_src[0], self.host)
@@ -602,10 +555,8 @@ class Spider(BaseSpider):
                             pic = fix_url(p[0], self.host)
                             break
 
-            # ========== 简介/说明文字 ==========
             desc = ""
             if doc is not None:
-                # 适配 fzms12.cc 的 detail-actor 结构
                 actor_lis = doc.xpath('//ul[contains(@class,"detail-actor")]//li')
                 desc_lines = []
                 for li in actor_lis:
@@ -616,7 +567,6 @@ class Spider(BaseSpider):
                 if desc_lines:
                     desc = "\\n".join(desc_lines)
 
-            # 如果上面的结构没拿到，再用通用方法
             if not desc and html_text:
                 desc = extract_desc_from_page(html_text)
 
@@ -625,11 +575,9 @@ class Spider(BaseSpider):
             else:
                 desc = self._desc_cache.get(vid, "")
 
-            # ========== 播放源解析 ==========
             sources = []
             play_urls = []
             if doc is not None:
-                # 适配 fzms12.cc 的 detail-source 结构
                 source_tabs = doc.xpath('//div[contains(@class,"detail-source")]//ul[contains(@class,"detail-tab")]//li')
                 if source_tabs:
                     for i, tab in enumerate(source_tabs):
@@ -637,11 +585,8 @@ class Spider(BaseSpider):
                         if not sname:
                             sname = f"源{i+1}"
 
-                        # 找对应的播放列表
-                        # 有些模板是 ul.detail-play-list，有些是 div.tab-pane
                         play_list = doc.xpath(f'//div[contains(@class,"detail-source")]//ul[contains(@class,"detail-play-list")][{i+1}]//a')
                         if not play_list:
-                            # 试试找所有在 detail-content 里的 a
                             play_list = doc.xpath('//div[contains(@class,"detail-content")]//ul[contains(@class,"detail-play-list")]//a')
                         if not play_list:
                             play_list = doc.xpath('//div[contains(@class,"detail-source")]//div[contains(@class,"tab-pane")]//a')
@@ -657,7 +602,6 @@ class Spider(BaseSpider):
                             sources.append(sname)
                             play_urls.append("#".join(ep_list))
 
-                # 如果上面的结构没拿到，再用通用 panel 方法兜底
                 if not play_urls:
                     panel_selectors = [
                         '//div[contains(@class,"hy-play-list")]//div[contains(@class,"panel")]',
@@ -725,7 +669,6 @@ class Spider(BaseSpider):
                             print(f"[{self.name}] 播放源解析失败: {e}")
                             continue
 
-            # 全局正则兜底
             if not play_urls and html_text:
                 all_links = re.findall(r'href=["\'](/(?:vodplay|play|vod/play)/[^"\']+)["\']', html_text)
                 if all_links:
@@ -737,13 +680,12 @@ class Spider(BaseSpider):
                         sources.append("默认")
                         play_urls.append("#".join(ep_list))
 
-            # ========== 组装返回数据 ==========
             item = {
                 "vod_id": vid,
                 "vod_name": title,
                 "vod_pic": pic,
-                "vod_play_from": "$$$".join(sources) if sources else "默认",
-                "vod_play_url": "$$$".join(play_urls) if play_urls else f"播放${vid}",
+                "vod_play_from": "$$$".join(sources) if sources else "",
+                "vod_play_url": "$$$".join(play_urls) if play_urls else "",
             }
             if desc:
                 item["vod_content"] = desc
@@ -755,9 +697,9 @@ class Spider(BaseSpider):
             print(f"[{self.name}] detailContent 失败: {e}")
             return {"list": []}
 
-    def playerContent(self, flag, id, vipFlags=None):
+    def playerContent(self, flag="", id="", vipFlags=None):
         try:
-            result = {"parse": 0, "playUrl": "", "url": "", "header": ""}
+            result = {"parse": 0, "playUrl": "", "url": "", "header": {}}
 
             play_page_url = id
             if not play_page_url.startswith("http"):
@@ -765,7 +707,7 @@ class Spider(BaseSpider):
 
             if self.isVideoFormat(play_page_url):
                 result["url"] = play_page_url
-                result["header"] = json.dumps({"Referer": self.host + "/", "User-Agent": self.headers["User-Agent"]})
+                result["header"] = {"Referer": self.host + "/", "User-Agent": self.headers["User-Agent"], "Accept-Encoding": "gzip, deflate"}
                 return result
 
             html_text = self._fetch(play_page_url) if play_page_url else ""
@@ -773,20 +715,22 @@ class Spider(BaseSpider):
                 play_url = extract_play(html_text, self.host)
                 if play_url and play_url != "eval_encrypted":
                     result["url"] = play_url
-                    result["header"] = json.dumps({"Referer": self.host + "/", "User-Agent": self.headers["User-Agent"]})
+                    result["header"] = {"Referer": self.host + "/", "User-Agent": self.headers["User-Agent"], "Accept-Encoding": "gzip, deflate"}
                     return result
                 elif play_url == "eval_encrypted":
                     result["parse"] = 1
                     result["url"] = play_page_url
                     return result
 
+            result["parse"] = 1
             result["url"] = play_page_url
+            result["header"] = {"Referer": self.host + "/", "User-Agent": self.headers["User-Agent"], "Accept-Encoding": "gzip, deflate"}
             return result
         except Exception as e:
             print(f"[{self.name}] playerContent 失败: {e}")
             return {"parse": 0, "playUrl": "", "url": id, "header": ""}
 
-    def searchContent(self, key, quick, pg="1"):
+    def searchContent(self, key="", quick=False, pg="1"):
         try:
             result = {"list": [], "page": int(pg), "pagecount": 1, "limit": 24, "total": 0}
             url = f"{self.host}/vodsearch/-------------.html"
@@ -818,7 +762,6 @@ class Spider(BaseSpider):
                     title = clean_text(title[0]) if title else ""
                     if title:
                         self._title_cache[vid] = title
-                    # 优先 data-original
                     img = a.xpath('.//img/@data-original') or a.xpath('.//img/@src') or a.xpath('.//img/@data-src')
                     pic = fix_url(img[0], self.host) if img else ""
                     result["list"].append({"vod_id": vid, "vod_name": title, "vod_pic": pic})
@@ -838,10 +781,7 @@ class Spider(BaseSpider):
             print(f"[{self.name}] searchContent 失败: {e}")
             return {"list": [], "page": int(pg), "pagecount": 1, "limit": 24, "total": 0}
 
-    # ==================== 子分类筛选相关方法 ====================
-
     def _build_show_url(self, tid, pg, extend):
-        """MacCMS v8/v10 伪静态筛选URL: /vodshow/ID-地区-年份-语言-首字母-排序-方式-页码.html"""
         area = extend.get("area", "")
         year = extend.get("year", "")
         lang = extend.get("lang", "")
@@ -852,7 +792,6 @@ class Spider(BaseSpider):
         return f"{self.host}/vodshow/{ '-'.join(parts) }.html"
 
     def _build_show_url_alt(self, tid, pg, extend):
-        """备选格式: /vodshow/id/area/year/lang/letter/by/order/page.html"""
         area = extend.get("area", "")
         year = extend.get("year", "")
         lang = extend.get("lang", "")
@@ -863,7 +802,6 @@ class Spider(BaseSpider):
         return f"{self.host}/vodshow/{ '/'.join(parts) }.html"
 
     def _extract_filters_from_page(self, html_text):
-        """从分类页HTML自动提取筛选条件"""
         filters = {}
         if not html_text:
             return filters
@@ -871,7 +809,6 @@ class Spider(BaseSpider):
         if doc is None:
             return filters
 
-        # 地区
         area_vals = [{"n": "全部", "v": ""}]
         seen = set()
         for a in doc.xpath('//a[contains(@href,"area") or contains(@href,"vodshow")]'):
@@ -889,7 +826,6 @@ class Spider(BaseSpider):
                 {"n": "泰国", "v": "泰国"}, {"n": "其他", "v": "其他"},
             ]
 
-        # 年份
         year_vals = [{"n": "全部", "v": ""}]
         seen = set()
         for a in doc.xpath('//a[contains(@href,"year")]'):
@@ -917,7 +853,6 @@ class Spider(BaseSpider):
         return filters
 
     def _get_default_filters(self):
-        """通用默认筛选条件"""
         cy = time.localtime().tm_year
         year_vals = [{"n": "全部", "v": ""}]
         for y in range(cy, cy - 20, -1):
