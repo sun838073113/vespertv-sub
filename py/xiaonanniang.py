@@ -1,4 +1,3 @@
-# coding=utf-8
 import json, time, ssl, re, base64, random, html as html_parser, hashlib
 from base.spider import Spider
 import requests
@@ -19,6 +18,7 @@ class Spider(Spider):
             "User-Agent": self.ua,
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
             "Accept-Language": "zh-CN,zh;q=0.9",
+            "Accept-Encoding": "gzip, deflate",
         }
         self.session = requests.Session()
         try:
@@ -52,7 +52,7 @@ class Spider(Spider):
         key_raw = None
         for pub in self.publish_urls:
             try:
-                r = self.session.get(pub, headers=self.headers, timeout=10, verify=False)
+                r = self.session.get(pub, headers=self.headers, timeout=8, verify=False)
                 if r.status_code != 200:
                     continue
                 html = r.text
@@ -96,7 +96,7 @@ class Spider(Spider):
 
     def _req(self, url):
         try:
-            r = self.session.get(url, headers=self.headers, timeout=15, verify=False)
+            r = self.session.get(url, headers=self.headers, timeout=10, verify=False)
             if r.status_code == 200:
                 return r.text
         except Exception as e:
@@ -131,7 +131,14 @@ class Spider(Spider):
         img_url = img_url.strip("`")
         if not img_url.startswith("http"):
             return ""
-        return self.getProxyUrl() + "&url=" + self.e64(img_url) + "&type=img"
+        try:
+            p = self.getProxyUrl() if hasattr(self, "getProxyUrl") else ""
+        except Exception:
+            p = ""
+        if not p or not p.startswith("http"):
+            return img_url
+        s = "&" if "?" in p else "?"
+        return p + s + "do=img&url=" + self.e64(img_url) + "&type=img"
 
     def _aes_decrypt_img(self, data):
         if not data:
@@ -167,6 +174,8 @@ class Spider(Spider):
             html, re.DOTALL
         )
         for card in cards:
+            if "xqbj-hot-type" in card:
+                continue
             link_match = re.search(r"<a href=\"([^\"]+)\"[^>]*title=\"([^\"]*)\"", card)
             if not link_match:
                 link_match = re.search(r"<a href=\"([^\"]+)\"", card)
@@ -458,7 +467,8 @@ class Spider(Spider):
 
     def searchContent(self, key, quick, pg="1"):
         pg = int(pg) if str(pg).isdigit() else 1
-        url = self.host + "search_contents/" + key + "/" + str(pg) + "/"
+        from urllib.parse import quote
+        url = self.host + "search_contents/" + quote(str(key)) + "/" + str(pg) + "/"
         html = self._req(url)
         vods = self._parse_standard_videos(html)
         pc = self._extract_max_page(html) if html else 1
@@ -477,7 +487,7 @@ class Spider(Spider):
             return {
                 "parse": 0,
                 "url": id,
-                "header": json.dumps(self.headers, ensure_ascii=False)
+                "header": self.headers
             }
         html = self._req(id)
         if html:
@@ -496,13 +506,22 @@ class Spider(Spider):
                     return {
                         "parse": 0,
                         "url": u,
-                        "header": json.dumps(self.headers, ensure_ascii=False)
+                        "header": self.headers
                     }
         return {
             "parse": 0,
             "url": id,
-            "header": json.dumps(self.headers, ensure_ascii=False)
+            "header": self.headers
         }
+
+    def isVideoFormat(self, url):
+        return bool(url and any(x in url.lower() for x in [".m3u8", ".mp4"]))
+
+    def manualVideoCheck(self):
+        return False
+
+    def destroy(self):
+        pass
 
     def localProxy(self, param):
         if param.get("type") == "img":

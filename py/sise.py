@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+                       
 import sys, re, json, html as hmod, base64
 from urllib.parse import quote, unquote, urljoin, urlparse
 sys.path.append('..')
@@ -14,19 +14,19 @@ except ImportError:
 U = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
 IMG_HOST = "https://4sbase64.dt188.site"
 
-# ==========================================
-# 域名自适应配置
-# ==========================================
+                                            
+         
+                                            
 _DOMAIN_CANDIDATES = [
     "https://www.r3e2o.top",
     "https://r3e2o.top",
 ]
 _ENTER_PATH = "/enter.html"
 
-def _discover_domain(candidates=None, timeout=10):
+def _discover_domain(candidates=None, timeout=5):
     candidates = candidates or _DOMAIN_CANDIDATES
     session = requests.Session()
-    session.headers.update({"User-Agent": U, "Referer": ""})
+    session.headers.update({"User-Agent": U, "Referer": "", "Accept-Encoding": "gzip, deflate"})
     for domain in candidates:
         try:
             r = session.get(domain + _ENTER_PATH, timeout=timeout, allow_redirects=True)
@@ -49,29 +49,24 @@ def _discover_domain(candidates=None, timeout=10):
             continue
     return candidates[0] if candidates else "https://www.r3e2o.top"
 
-
-# ==========================================
-# AES-256-CBC 解密核心（key 已修正为 32 字节）
-# ==========================================
-# 正确的 32 字节 key（参考脚本通过 base64 解码得到）
+                                            
+                                  
+                                            
+                                   
 _AES_KEY = 'IdTJq0HklpuI6mu8iB%OO@!vd^4K&uXW'
 _AES_IV  = '$0v@krH7V2883346'
 
 def _py_aes_decrypt(ciphertext):
-    """
-    先尝试 AES-256-CBC 解密，失败则尝试纯 base64 解码。
-    与参考脚本 N2D4ZCrypto.decrypt 逻辑保持一致。
-    """
     if not ciphertext or not isinstance(ciphertext, str):
         return ciphertext
-    # 已经是 URL 的直接返回
+                   
     if ciphertext.startswith('http://') or ciphertext.startswith('https://'):
         return ciphertext
 
     key = _AES_KEY.encode('utf-8')
     iv = _AES_IV.encode('utf-8')
 
-    # 尝试 AES-256-CBC
+                    
     try:
         from Crypto.Cipher import AES
         from Crypto.Util.Padding import unpad
@@ -97,29 +92,26 @@ def _py_aes_decrypt(ciphertext):
     except Exception:
         pass
 
-    # AES 失败，尝试纯 base64 解码（参考脚本的兜底逻辑）
+                                     
     try:
         plain = base64.b64decode(ciphertext).decode('utf-8')
         return plain.strip().strip('"').strip("'")
     except Exception:
         pass
 
-    # 都失败，原样返回
+              
     return ciphertext
 
-
 def _batch_decrypt(enc_list):
-    """批量解密"""
     if not enc_list:
         return {}
     return {enc: _py_aes_decrypt(enc) for enc in enc_list}
 
-
-# ==========================================
-# 分类总表（只保留剧情区、视频区、精选区）
-# ==========================================
+                                            
+                      
+                                            
 SUB = [
-    # ===== 第1组：剧情区 (juqing) =====
+                                  
     ("最新剧情", "juqing", "/cYcL2p1cWluZy9saXN0cy5odG1s.html"),
     ("  麻豆传媒", "juqing", "/cYcL2p1cWluZy9saXN0Lem6u%2BixhuS8oOWqki5odG1s.html"),
     ("  天美传媒", "juqing", "/cYcL2p1cWluZy9saXN0LeWkqee%2BjuS8oOWqki5odG1s.html"),
@@ -130,7 +122,7 @@ SUB = [
     ("  经典三级", "juqing", "/cYcL2p1cWluZy9saXN0Lee7j%2BWFuOS4iee6py5odG1s.html"),
     ("  中文字幕", "juqing", "/cYcL2p1cWluZy9saXN0LeS4reaWh%2BWtl%2BW5lS5odG1s.html"),
 
-    # ===== 第2组：视频/电影区 (shipin) =====
+                                     
     ("最新电影", "shipin", "/cYcL3NoaXBpbi9saXN0cy5odG1s.html"),
     ("  日本av", "shipin", "/cYcL3NoaXBpbi9saXN0LeaXpeacrGF2Lmh0bWw%3D.html"),
     ("  韩国热舞", "shipin", "/cYcL3NoaXBpbi9saXN0LemfqeWbveeDreiIni5odG1s.html"),
@@ -141,7 +133,7 @@ SUB = [
     ("  JVID", "shipin", "/cYcL3NoaXBpbi9saXN0LUpWSUQuaHRtbA%3D%3D.html"),
     ("  SM调教", "shipin", "/cYcL3NoaXBpbi9saXN0LVNN6LCD5pWZLmh0bWw%3D.html"),
 
-    # ===== 第3组：精选区 (jingpin) =====
+                                   
     ("最新精选", "jingpin", "/cYcL2ppbmdwaW4vbGlzdHMuaHRtbA%3D%3D.html"),
     ("  软萌福利姬", "jingpin", "/cYcL2ppbmdwaW4vbGlzdC3ova%2FokIznpo%2FliKnlp6wuaHRtbA%3D%3D.html"),
     ("  黑料头条", "jingpin", "/cYcL2ppbmdwaW4vbGlzdC3pu5HmlpnlpLTmnaEuaHRtbA%3D%3D.html"),
@@ -153,11 +145,10 @@ SUB = [
     ("  韩国主播", "jingpin", "/cYcL2ppbmdwaW4vbGlzdC3pn6nlm73kuLvmkq0uaHRtbA%3D%3D.html"),
 ]
 
-
 class Spider(_B):
     def init(self, ext=""):
         self.s = requests.Session()
-        self.s.headers.update({"User-Agent": U})
+        self.s.headers.update({"User-Agent": U, "Accept-Encoding": "gzip, deflate"})
         self.cache = {}
         
         if ext and ext.startswith("http"):
@@ -167,7 +158,7 @@ class Spider(_B):
             self.H = _discover_domain()
             print(f"[R3]自动发现域名: {self.H}")
         
-        # 运行时自动解密所有分类名称
+                       
         try:
             global SUB
             all_names = list({n for n, z, u in SUB})
@@ -190,7 +181,7 @@ class Spider(_B):
         if not u.startswith("http"):
             u = self.H + u
         try:
-            r = self.s.get(u, timeout=20)
+            r = self.s.get(u, timeout=10)
             r.encoding = 'utf-8'
             return r.text
         except:
@@ -198,8 +189,13 @@ class Spider(_B):
 
     def _proxy(self, kind, url):
         try:
-            return self.getProxyUrl() + "&kind=" + kind + "&url=" + quote(url, safe="")
-        except:
+            if not hasattr(self, "getProxyUrl"):
+                return url
+            base = self.getProxyUrl()
+            if not base:
+                return url
+            return base + "&kind=" + kind + "&url=" + quote(url, safe="")
+        except Exception:
             return url
 
     def _image(self, path):
@@ -228,7 +224,7 @@ class Spider(_B):
             for item in v:
                 k = enc[item["vod_id"]]
                 item["vod_name"] = dec.get(k, k)
-                # 同时存多种 key 形式，防止 detailContent 对不上
+                                                   
                 self.cache[item["vod_id"]] = {"name": item["vod_name"], "pic": item["vod_pic"]}
                 if not item["vod_id"].startswith('http'):
                     self.cache[self.H + item["vod_id"]] = {"name": item["vod_name"], "pic": item["vod_pic"]}
@@ -237,14 +233,14 @@ class Spider(_B):
         return v
 
     def homeContent(self, filter=False):
-        return {"class": [{"type_id": str(i), "type_name": n} for i, (n, z, u) in enumerate(SUB)]}
+        return {"class": [{"type_id": str(i), "type_name": n} for i, (n, z, u) in enumerate(SUB)], "list": self.homeVideoContent().get("list", [])}
 
     def homeVideoContent(self):
         h = self._get(self.H + SUB[0][2])
         return {"list": self._cards(h) if h else []}
 
     def categoryContent(self, tid, pg=1, filter=False, extend=None):
-        # pg 可能是字符串，必须先转 int
+                            
         try:
             pg = int(str(pg))
         except:
@@ -253,7 +249,7 @@ class Spider(_B):
             idx = int(str(tid))
             name, zone, path = SUB[idx]
             url = self.H + path
-            # 翻页支持
+                  
             if pg > 1:
                 if '?' in url:
                     url += f"&page={pg}"
@@ -281,7 +277,7 @@ class Spider(_B):
         if not play_url.startswith("http"):
             play_url = self.H + play_url
         
-        # 多种方式查找 cache
+                      
         cached = self.cache.get(play_url, {})
         if not cached and not play_url.startswith('http'):
             cached = self.cache.get(self.H + play_url, {})
@@ -295,7 +291,7 @@ class Spider(_B):
         if not h:
             return {"list": []}
         
-        # cache 没命中时，从页面提取标题并解密（参考脚本的做法）
+                                        
         if not title:
             for pattern in [
                 r'<h1[^>]*>(.*?)</h1>',
@@ -317,7 +313,7 @@ class Spider(_B):
             if not title:
                 title = play_url
         
-        # 封面兜底提取
+                
         if not img:
             for pattern in [
                 r'<meta[^>]*property="og:image"[^>]*content="([^"]+)"',
@@ -356,15 +352,15 @@ class Spider(_B):
 
     def playerContent(self, flag, id, vipFlags=None):
         if id and (".m3u8" in id or ".mp4" in id):
-            return {"url": id, "header": json.dumps({"User-Agent": U, "Referer": self.H + "/"})}
+            return {"parse": 0, "url": id, "header": json.dumps({"User-Agent": U, "Referer": self.H + "/"})}
         d = self.detailContent([id])
         if d and d.get("list"):
             us = d["list"][0].get("vod_play_url", "").split("$$$")
             if us:
                 f = us[0]
                 url = f.split("$", 1)[1] if "$" in f else f
-                return {"url": url, "header": json.dumps({"User-Agent": U, "Referer": self.H + "/"})}
-        return {"url": ""}
+                return {"parse": 0, "url": url, "header": json.dumps({"User-Agent": U, "Referer": self.H + "/"})}
+        return {"parse": 0, "url": ""}
 
     def searchContent(self, key, quick=False, pg=1):
         return {"list": []}
@@ -377,7 +373,7 @@ class Spider(_B):
             if not url.startswith("https://"):
                 return [404, "text/plain", b""]
             headers = {"User-Agent": U, "Referer": self.H + "/"}
-            r = self.s.get(url, headers=headers, timeout=30)
+            r = self.s.get(url, headers=headers, timeout=10)
             if r.status_code != 200:
                 return [r.status_code, "text/plain", b""]
             if kind == "img":

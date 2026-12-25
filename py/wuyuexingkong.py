@@ -1,5 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """
 ══════════════════════════════════════════════════════════════════
 星空影院 (xkyy123.cc) TVBox 生产级全功能正式版
@@ -66,7 +64,7 @@ class Spider(SpiderBase):
             s = s.replace("&amp;", "&")
         return s
 
-    def _fetch(self, url, referer=None, timeout=12):
+    def _fetch(self, url, referer=None, timeout=8):
         if not url:
             return ""
         parsed = urllib.parse.urlparse(url)
@@ -124,10 +122,16 @@ class Spider(SpiderBase):
             return "https:" + path
         return self.siteUrl.rstrip("/") + "/" + path.lstrip("/")
 
-    # ══════════════════════════════════════════════════════════
-    # 1. 首页分类
-    # ══════════════════════════════════════════════════════════
-    def homeContent(self, *args, **kwargs):
+    def getName(self):
+        return "五月星空"
+
+    def destroy(self):
+        pass
+
+    def homeVideoContent(self):
+        return {"list": self.categoryContent("/t/1.html", 1, False, {}).get("list", [])}
+
+    def homeContent(self, filter=False):
         classes = [
             {"type_name": "国产", "type_id": "/t/1.html"},
             {"type_name": "自拍", "type_id": "/t/6.html"},
@@ -142,11 +146,8 @@ class Spider(SpiderBase):
             {"type_name": "网爆门", "type_id": "/t/11.html"},
             {"type_name": "偷拍", "type_id": "/t/12.html"}
         ]
-        return {"class": classes}
+        return {"class": classes, "filters": {}, "list": self.categoryContent(classes[0]["type_id"], 1, False, {}).get("list", [])}
 
-    # ══════════════════════════════════════════════════════════
-    # 2. 列表解析：精准提取背景图海报与卡片数据
-    # ══════════════════════════════════════════════════════════
     def categoryContent(self, tid, pg, filter, extend):
         try:
             page = int(pg)
@@ -154,7 +155,6 @@ class Spider(SpiderBase):
             page = 1
 
         clean_path = tid.strip()
-        # MacCMS 常见分页路由格式: /t/1-2.html 或 /t/1.html?page=2
         if page > 1:
             if ".html" in clean_path:
                 target_url = self._fix_url(clean_path.replace(".html", "-%d.html" % page))
@@ -183,18 +183,15 @@ class Spider(SpiderBase):
                 if v_url in seen:
                     continue
 
-                # 提取标题
                 m_title = re.search(r'title=["\']([^"\']+)["\']', c)
                 v_title = m_title.group(1).strip() if m_title else ""
                 if not v_title:
                     m_alt = re.search(r'alt=["\']([^"\']+)["\']', c)
                     v_title = m_alt.group(1).strip() if m_alt else "高清视频"
 
-                # 提取背景图海报
                 m_pic = re.search(r'background-image:\s*url\((["\']?)(https?://[^"\'\)]+)\1\)', c, re.I)
                 v_pic = m_pic.group(2).strip() if m_pic else ""
 
-                # 提取评分/分数备注
                 remarks = []
                 m_score = re.search(r'class=["\']badge-score["\'][^>]*>([\s\S]*?)</span>', c)
                 if m_score:
@@ -217,9 +214,6 @@ class Spider(SpiderBase):
             "total": 9999
         }
 
-    # ══════════════════════════════════════════════════════════
-    # 3. 详情解析：构建分集播放列表
-    # ══════════════════════════════════════════════════════════
     def detailContent(self, ids):
         vod_url = ids[0]
         html = self._fetch(vod_url)
@@ -230,12 +224,10 @@ class Spider(SpiderBase):
         play_list = []
 
         if html:
-            # 标题
             t_m = re.search(r'<title>(.*?)</title>', html, re.I | re.S)
             if t_m:
                 title = t_m.group(1).split("-")[0].strip()
 
-            # 海报
             m_pic = re.search(r'background-image:\s*url\((["\']?)(https?://[^"\'\)]+)\1\)', html, re.I)
             if m_pic:
                 pic = m_pic.group(2).strip()
@@ -244,12 +236,10 @@ class Spider(SpiderBase):
                 if og_m:
                     pic = og_m.group(1).strip()
 
-            # 简介
             d_m = re.search(r'<meta[^>]+name=["\']description["\'][^>]+content=["\']([^"\']+)["\']', html)
             if d_m:
                 desc = d_m.group(1).strip()
 
-            # 选集提取：抓取形如 <a class="line-play" href="/s-p/339182-1-1.html">HD高清1线</a>
             line_plays = re.findall(r'<a[^>]+class=["\']line-play["\'][^>]+href=["\']([^"\']+)["\'][^>]*>([\s\S]*?)</a>', html, re.I)
             if not line_plays:
                 line_plays = re.findall(r'<a[^>]+href=["\']([^"\']+/s-p/[^"\']+)["\'][^>]*>([\s\S]*?)</a>', html, re.I)
@@ -282,9 +272,6 @@ class Spider(SpiderBase):
             }]
         }
 
-    # ══════════════════════════════════════════════════════════
-    # 4. 播放地址直出：抓取播放页 player_data 变量提取 m3u8
-    # ══════════════════════════════════════════════════════════
     def playerContent(self, flag, id, vipFlags):
         play_url = self._fix_url(id.strip())
         html = self._fetch(play_url)
@@ -295,7 +282,6 @@ class Spider(SpiderBase):
             "Origin": self.siteUrl
         }
 
-        # 1. 优先从 player_data 变量中提取 url 字段
         m_data = re.search(r'var\s+player_data\s*=\s*(\{[\s\S]*?\});', html)
         if m_data:
             try:
@@ -307,30 +293,26 @@ class Spider(SpiderBase):
                     return {
                         "parse": 0,
                         "url": clean_stream,
-                        "header": json.dumps(headers)
+                        "header": headers
                     }
             except Exception:
                 pass
 
-        # 2. 备选：全局扫描 m3u8 直链
         m3u8_matches = re.findall(r'(https?://[^\s"\'<>]+\.m3u8[^\s"\'<>]*)', html)
         if m3u8_matches:
             target_stream = self._clean_url(m3u8_matches[0])
             return {
                 "parse": 0,
                 "url": target_stream,
-                "header": json.dumps(headers)
+                "header": headers
             }
 
         return {
             "parse": 1,
             "url": play_url,
-            "header": json.dumps(headers)
+            "header": headers
         }
 
-    # ══════════════════════════════════════════════════════════
-    # 5. 搜索功能
-    # ══════════════════════════════════════════════════════════
     def searchContent(self, key, quick, pg="1"):
         try:
             page = int(pg)
@@ -338,7 +320,6 @@ class Spider(SpiderBase):
             page = 1
 
         query = urllib.parse.quote(key)
-        # 根据前置探针暴露的搜素路由: /sou/-.html 或 /search?wd=
         search_path = "/sou/%s.html" % query
         if page > 1:
             search_path = "/sou/%s-%d.html" % (query, page)

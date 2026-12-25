@@ -13,10 +13,13 @@ class Spider(Spider):
         self.ua='Mozilla/5.0 (Linux; Android 11; M2012K10C Build/RP1A.200720.011; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/87.0.4280.141 Mobile Safari/537.36;SuiRui/xhs/ver=1.2.6'
         self.did=self._did()
         self.session=requests.Session()
-        self.token,self.phost,self.host=self._token()
+        self.token=''
+        self.phost=''
+        self.host=''
         self.api_cache={}
         self.img_cache={}
         self.class_cache=[]
+        self.token,self.phost,self.host=self._token()
     def homeContent(self,filter):
         data=self._api('/api/video/queryClassifyList?mark=4')
         classes=[]
@@ -41,7 +44,8 @@ class Spider(Spider):
             data=self._api(p)
             arr=data.get('data',[]) if isinstance(data.get('data',[]),list) else data.get('list',[])
             if arr: break
-        return {'list':self._items(arr),'page':int(pg),'pagecount':9999,'limit':20,'total':999999}
+        items=self._items(arr)
+        return {'list':items,'page':int(pg),'pagecount':int(pg)+1 if items else int(pg),'limit':20,'total':len(items)}
     def detailContent(self,ids):
         vid=str(ids[0])
         data=self._api('/api/video/getVideoById?videoId=%s'%vid)
@@ -50,7 +54,7 @@ class Spider(Spider):
         auth=data.get('authKey','')
         path=data.get('videoUrl','') or data.get('playPath','') or data.get('url','')
         play='auth_key=%s&path=%s'%(auth,path) if auth and path else path
-        vod={'vod_id':vid,'vod_name':name,'vod_pic':self._proxy(data.get('coverImg',''),'img'),'type_name':' '.join(data.get('tagTitles',[])) if isinstance(data.get('tagTitles',[]),list) else data.get('tagTitles',''),'vod_play_from':data.get('nickName') or '小红书官方','vod_play_url':name+'$'+play}
+        vod={'vod_id':vid,'vod_name':name,'vod_pic':self._proxy(data.get('coverImg',''),'img'),'type_name':' '.join(data.get('tagTitles',[])) if isinstance(data.get('tagTitles',[]),list) else data.get('tagTitles',''),'vod_play_from':data.get('nickName') or '小红书官方','vod_play_url':name.replace('$','').replace('#','')+'$'+play}
         return {'list':[vod]}
     def searchContent(self,key,quick,pg='1'):
         return {'list':[],'page':int(pg),'pagecount':1,'limit':20,'total':0}
@@ -61,6 +65,10 @@ class Spider(Spider):
         if 'deviceid' in h: del h['deviceid']
         url=self.host+'/api/m3u8/decode/authPath?'+id if self.host and id.startswith('auth_key=') else id
         return {'parse':0,'playUrl':'','url':url,'header':h}
+    def searchContentPage(self,key,quick,pg):
+        return self.searchContent(key,quick,pg)
+    def destroy(self):
+        pass
     def localProxy(self,param):
         tp,u=self._proxy_param(param)
         if not u: return [404,'text/plain','']
@@ -82,7 +90,7 @@ class Spider(Spider):
         url=self.host+path if path.startswith('/') else path
         if url in self.api_cache: return self.api_cache[url]
         try:
-            r=self.session.get(url,headers=self._headers(),timeout=12,verify=False)
+            r=self.session.get(url,headers=self._headers(),timeout=8,verify=False)
             j=r.json()
             data=self._aes(j.get('encData','')) if isinstance(j,dict) and j.get('encData') else j
             if len(self.api_cache)>80: self.api_cache.clear()
@@ -92,13 +100,13 @@ class Spider(Spider):
             return {}
     def _token(self):
         for h in self.hs:
-            for _ in range(3):
+            for _ in range(1):
                 domain='https://%s.%s.work'%(''.join(random.choices(string.ascii_lowercase+string.digits,k=random.randint(5,10))),h)
                 try:
                     sign,t=self._sign()
-                    hd={'User-Agent':self.ua,'deviceid':self.did,'t':t,'s':sign}
+                    hd={'User-Agent':self.ua,'Accept-Encoding':'gzip, deflate','deviceid':self.did,'t':t,'s':sign}
                     body={'deviceId':self.did,'tt':'U','code':'','chCode':'dafe13'}
-                    r=self.session.post(domain+'/api/user/traveler',json=body,headers=hd,timeout=8,verify=False)
+                    r=self.session.post(domain+'/api/user/traveler',json=body,headers=hd,timeout=5,verify=False)
                     d=r.json().get('data',{})
                     if d.get('token') and d.get('imgDomain'): return d.get('token',''),d.get('imgDomain',''),domain
                 except Exception:
@@ -106,7 +114,7 @@ class Spider(Spider):
         return '','',''
     def _headers(self):
         sign,t=self._sign()
-        h={'User-Agent':self.ua,'deviceid':self.did,'t':t,'s':sign}
+        h={'User-Agent':self.ua,'Accept-Encoding':'gzip, deflate','deviceid':self.did,'t':t,'s':sign}
         if self.token: h['aut']=self.token
         return h
     def _sign(self):
@@ -119,10 +127,16 @@ class Spider(Spider):
         except Exception:
             return {}
     def _did(self):
-        did=self.getCache('did')
+        try:
+            did=self.getCache('did')
+        except Exception:
+            did=''
         if not did:
             did=self._md5(str(int(time.time())))
-            self.setCache('did',did)
+            try:
+                self.setCache('did',did)
+            except Exception:
+                pass
         return did
     def _md5(self,text):
         return hashlib.md5(str(text).encode('utf-8')).hexdigest()
@@ -138,7 +152,9 @@ class Spider(Spider):
     def _proxy(self,u,tp):
         if not u: return ''
         try:
+            if not hasattr(self,'getProxyUrl'): return self._img_url(u)
             p=self.getProxyUrl()
+            if not p or not p.startswith('http'): return self._img_url(u)
             s='&' if '?' in p else '?'
             return p+s+'do=%s&type=%s&u=%s&url=%s'%(tp,tp,quote(u,safe=''),quote(u,safe=''))
         except Exception:
@@ -157,7 +173,7 @@ class Spider(Spider):
     def _img_asset(self,u):
         if u in self.img_cache: return self.img_cache[u]
         try:
-            r=self.session.get(self._img_url(u),headers={'User-Agent':'Dalvik/2.1.0 (Linux; U; Android 11; M2012K10C Build/RP1A.200720.011)'},timeout=15,verify=False)
+            r=self.session.get(self._img_url(u),headers={'User-Agent':'Dalvik/2.1.0 (Linux; U; Android 11; M2012K10C Build/RP1A.200720.011)'},timeout=8,verify=False)
             body=self._img_decode(r.content,100,'2020-zq3-888')
             ct=(r.headers.get('Content-Type') or 'image/jpeg').split(';')[0]
             if len(self.img_cache)>160: self.img_cache.clear()

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 import base64
 import html
 import http.cookiejar
@@ -41,6 +40,7 @@ class Spider(BaseSpider):
         headers = {
             "User-Agent": UA,
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+            "Accept-Encoding": "gzip, deflate",
             "Accept-Language": "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7",
             "Referer": referer if referer else (HOST + "/zh-CN"),
         }
@@ -150,42 +150,30 @@ class Spider(BaseSpider):
         except Exception:
             return False
 
-    def homeContent(self, filter):
-        return {
-            "class": CATEGORIES,
-            "list": [],
-            "class_flag": 0,
-            "style": {"type": "rect", "ratio": 1.78}
-        }
+    def homeContent(self, filter=False):
+        items = []
+        try:
+            code, real_url, html_text = self._req("%s/zh-CN" % HOST, retry=1, timeout=6)
+            for c in self._parse_cards_raw(html_text)[:24]:
+                items.append({"vod_id": c["vid"], "vod_name": c["title"], "vod_pic": c["pic"], "vod_remarks": c["dur"], "style": {"type": "rect", "ratio": 1.78}})
+        except Exception:
+            items = []
+        return {"class": CATEGORIES, "list": items, "class_flag": 0, "style": {"type": "rect", "ratio": 1.78}}
 
     def homeVideoContent(self):
-        return {"list": []}
+        return {"list": self.homeContent(False).get("list", [])}
 
-    def categoryContent(self, tid, pg="1", filter=False, extend=None):
+    def categoryContent(self, tid="daily", pg="1", filter=False, extend=None):
         p = int(pg) if str(pg).isdigit() else 1
         clean_tid = tid.strip("/")
 
         if clean_tid == "feed_stream":
-            pool_sections = ["weekly", "monthly", "all", "daily"]
-            random.shuffle(pool_sections)
-
             raw_cards = []
-            for sec in pool_sections:
-                base_p = random.randint(1, 5)
-                target_url = "%s/zh-CN" % HOST if sec == "daily" else "%s/zh-CN/%s" % (HOST, sec)
-                if base_p > 1:
-                    target_url = "%s?page=%s" % (target_url, base_p)
-
-                code, real_url, html_text = self._req(target_url)
-                cards = self._parse_cards_raw(html_text)
-                if cards:
-                    raw_cards.extend(cards)
-                    break
-
+            code, real_url, html_text = self._req("%s/zh-CN/weekly" % HOST, retry=1, timeout=6)
+            raw_cards = self._parse_cards_raw(html_text)
             if not raw_cards:
-                _, _, h_text = self._req("%s/zh-CN" % HOST)
+                _, _, h_text = self._req("%s/zh-CN" % HOST, retry=1, timeout=6)
                 raw_cards = self._parse_cards_raw(h_text)
-
             random.shuffle(raw_cards)
 
             items = []
@@ -233,7 +221,7 @@ class Spider(BaseSpider):
             "style": {"type": "rect", "ratio": 1.78}
         }
 
-    def detailContent(self, ids):
+    def detailContent(self, ids=None):
         if not ids:
             return {"list": []}
 
@@ -251,10 +239,10 @@ class Spider(BaseSpider):
             random_pool = []
             seen_pool_ids = set([start_vid])
 
-            sections = ["weekly", "monthly", "all", "daily"]
+            sections = ["weekly", "daily"]
             sample_tasks = []
             for sec in sections:
-                pages = random.sample(range(1, 8), 2)
+                pages = [1]
                 for pg_num in pages:
                     sample_tasks.append((sec, pg_num))
             random.shuffle(sample_tasks)
@@ -270,7 +258,7 @@ class Spider(BaseSpider):
                     if cvid not in seen_pool_ids:
                         seen_pool_ids.add(cvid)
                         random_pool.append(cvid)
-                if len(random_pool) >= 150:
+                if len(random_pool) >= 30:
                     break
 
             random.shuffle(random_pool)
@@ -340,7 +328,7 @@ class Spider(BaseSpider):
         }
         return {"list": [vod]}
 
-    def playerContent(self, flag, id, vipFlags):
+    def playerContent(self, flag="", id="", vipFlags=None):
         raw_target = str(id).strip()
         stream_url = ""
 
@@ -386,11 +374,11 @@ class Spider(BaseSpider):
         return {
             "parse": 0,
             "playUrl": "",
-            "url": stream_url if stream_url else "https://video.twimg.com/tweet_video/error.mp4",
-            "header": json.dumps(headers)
+            "url": stream_url,
+            "header": headers
         }
 
-    def searchContent(self, key, quick=False, pg="1"):
+    def searchContent(self, key="", quick=False, pg="1"):
         p = int(pg) if str(pg).isdigit() else 1
         kw = urllib.parse.quote(key)
         url = "%s/zh-CN/search?tag=%s" % (HOST, kw)
@@ -417,7 +405,7 @@ class Spider(BaseSpider):
             "style": {"type": "rect", "ratio": 1.78}
         }
 
-    def localProxy(self, params):
+    def localProxy(self, params=None):
         return [200, "text/plain; charset=utf-8", b"", None]
 
     def action(self, action):

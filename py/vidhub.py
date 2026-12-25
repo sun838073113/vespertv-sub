@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 import sys
 import re
 import json
@@ -13,11 +12,11 @@ except ImportError:
         def fetch(self, url, headers=None, **kw):
             import requests as rq
             kw.pop('timeout', None)
-            r = rq.get(url, headers=headers, timeout=15, **kw)
+            r = rq.get(url, headers=headers, timeout=8, **kw)
             r.encoding = 'utf-8'
             return r
 
-HOST = "https://vidhub.tv"
+HOST = "https://vidhub3.top"
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 CATEGORIES = {"1": "电影", "2": "电视剧", "3": "综艺", "4": "动漫", "29": "短剧", "30": "纪录片"}
 
@@ -27,23 +26,9 @@ class Spider(Spider):
 
     def _req(self, url, headers=None, method='GET', data=None):
         try:
-            try:
-                r = self.fetch(url, headers=headers, method=method, data=data, timeout=30000)
-            except TypeError:
-                try:
-                    r = self.fetch(url, headers=headers, method=method, data=data)
-                except TypeError:
-                    r = self.fetch(url, headers=headers)
-            except Exception:
-                try:
-                    r = self.fetch(url, headers=headers, method=method, data=data)
-                except Exception:
-                    try:
-                        r = self.fetch(url, headers=headers)
-                    except Exception:
-                        return None
-            return r
-        except:
+            import requests as rq
+            return rq.request(method, url, headers=headers, data=data, timeout=8)
+        except Exception:
             return None
 
     def _text(self, r):
@@ -59,10 +44,10 @@ class Spider(Spider):
         return True
 
     def _get(self, url, referer=""):
-        headers = {"User-Agent": UA, "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
+        headers = {"User-Agent": UA, "Accept-Encoding": "gzip, deflate", "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
         if referer:
             headers["Referer"] = referer
-        for attempt in range(3):
+        for attempt in range(1):
             r = self._req(url, headers=headers)
             if r is None:
                 time.sleep(1)
@@ -106,7 +91,7 @@ class Spider(Spider):
             "list": items
         }
 
-    def detailContent(self, ids):
+    def detailContent(self, ids=None):
         if isinstance(ids, list):
             vid = ids[0] if ids else ""
         else:
@@ -192,7 +177,7 @@ class Spider(Spider):
             d["vod_play_url"] = "$$$".join(pu)
         return {"list": [d]}
 
-    def searchContent(self, key, quick=False, pg="1"):
+    def searchContent(self, key="", quick=False, pg="1"):
         try:
             pn = 1
             try:
@@ -204,7 +189,7 @@ class Spider(Spider):
         except:
             return {"list": []}
 
-    def playerContent(self, flag, id, vipFlags=None):
+    def playerContent(self, flag="", id="", vipFlags=None):
         try:
             vid = str(id)
             m = re.search(r'(\d+)-(\d+)-(\d+)', vid)
@@ -226,9 +211,9 @@ class Spider(Spider):
             if not mu:
                 return {"url": ""}
             u = mu.group(1)
-            headers = {"User-Agent": UA, "Accept": "application/json, text/javascript, */*; q=0.01", "Referer": pu, "X-Requested-With": "XMLHttpRequest"}
+            headers = {"User-Agent": UA, "Accept-Encoding": "gzip, deflate", "Accept": "application/json, text/javascript, */*; q=0.01", "Referer": pu, "X-Requested-With": "XMLHttpRequest"}
             r = None
-            for attempt in range(3):
+            for attempt in range(1):
                 r = self._req(f"{HOST}/player/api/resolve.php?u={u}", headers=headers)
                 if self._ok(r):
                     break
@@ -242,8 +227,8 @@ class Spider(Spider):
         except:
             return {"url": ""}
 
-    def localProxy(self, param):
-        pass
+    def localProxy(self, param=None):
+        return [404, "text/plain", ""]
 
     def _pagecount(self, html, current_page=1):
         pages = re.findall(r'/vodshow/\d+--------(\d+)---\.html', html)
@@ -320,10 +305,10 @@ class Spider(Spider):
         return "VidHub影视"
 
     def isVideoFormat(self, url):
-        pass
+        return False
 
     def manualVideoCheck(self):
-        pass
+        return False
 
     def destroy(self):
         pass

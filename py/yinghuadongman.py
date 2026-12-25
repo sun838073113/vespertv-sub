@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+
 """
 樱花动漫 (www.91yhdm.com) 爬虫
 适配 TVBox / 影视仓 / OK影视 等空壳影视 APP
@@ -20,7 +20,7 @@ except ImportError:
     class Spider:
         def fetch(self, url, headers=None, **kw):
             kw.pop('timeout', None)
-            r = rq.get(url, headers=headers, timeout=15, **kw)
+            r = rq.get(url, headers=headers, timeout=10, **kw)
             r.encoding = 'utf-8'
             return r
 
@@ -29,24 +29,24 @@ HOST = "https://www.91yhdm.com"
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36")
 
-# vodshow 12 段位: key -> 下标
+
 FILTER_SLOT = {
-    "tid":    0,   # 子分类(子 type_id) —— 直接替换分类 id
-    "area":   1,   # 地区
-    "by":     2,   # 排序
-    "class":  3,   # 剧情/类型（本站真正的子分类）
-    "lang":   4,   # 语言
-    "letter": 5,   # 字母
+    "tid":    0,
+    "area":   1,
+    "by":     2,
+    "class":  3,
+    "lang":   4,
+    "letter": 5,
     "plot":   6,
     "state":  7,
-    "page":   8,   # 页码
+    "page":   8,
     "tag":    9,
     "version": 10,
-    "year":   11,  # 年份
+    "year":   11,
 }
 SLOT_KEY = {v: k for k, v in FILTER_SLOT.items()}
 
-# 页面分组名 -> 筛选 key（兜底映射，主逻辑靠 URL 段位自动推断）
+
 GROUP_KEY = {
     "类型": "tid",
     "剧情": "class",
@@ -61,7 +61,7 @@ GROUP_KEY = {
 }
 GROUP_ORDER = ["class", "tid", "area", "year", "lang", "by", "letter"]
 
-# 站点支持但页面未渲染的排序（实测 hits/score/time 均生效）
+
 SORT_FILTER = {
     "key": "by",
     "name": "排序",
@@ -72,7 +72,7 @@ SORT_FILTER = {
     ],
 }
 
-# 兜底分类（导航解析失败时使用）
+
 DEFAULT_CLASSES = [
     {"type_id": "1",  "type_name": "国内动漫"},
     {"type_id": "2",  "type_name": "日韩动漫"},
@@ -83,13 +83,14 @@ DEFAULT_CLASSES = [
 
 class Spider(Spider):
 
-    # ================================================================ 基础
+
     def init(self, extend=""):
         self.host = HOST
         self.headers = {
             "User-Agent": UA,
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
             "Accept-Language": "zh-CN,zh;q=0.9",
+            "Accept-Encoding": "gzip, deflate",
             "Referer": HOST + "/",
         }
         self._session = rq.Session()
@@ -118,7 +119,7 @@ class Spider(Spider):
     def localProxy(self, param):
         pass
 
-    # ================================================================ 请求
+
     def _throttle(self, gap=0.35):
         """轻量节流，避免连续请求被站点风控"""
         wait = gap - (time.time() - self._last_req)
@@ -126,7 +127,7 @@ class Spider(Spider):
             time.sleep(wait)
         self._last_req = time.time()
 
-    def _get(self, url, timeout=15, tries=2):
+    def _get(self, url, timeout=10, tries=2):
         for i in range(tries):
             try:
                 self._throttle()
@@ -137,7 +138,7 @@ class Spider(Spider):
                     return r.text
             except Exception:
                 pass
-            # 备用通道（TVBox 环境下 base.Spider.fetch）
+
             try:
                 r = self.fetch(url, headers=self.headers, timeout=timeout)
                 txt = r.text if hasattr(r, 'text') else str(r)
@@ -148,7 +149,7 @@ class Spider(Spider):
             time.sleep(0.6 * (i + 1))
         return ""
 
-    # ================================================================ 工具
+
     @staticmethod
     def _s(text, pattern, idx=1, default=""):
         m = re.search(pattern, text or '', re.S)
@@ -181,7 +182,7 @@ class Spider(Spider):
             return ""
         return cls._abs(url)
 
-    # ========================================================== URL 构造
+
     @staticmethod
     def build_show(tid, page=1, extend=None):
         """构造 12 段 vodshow 筛选 URL"""
@@ -194,7 +195,7 @@ class Spider(Spider):
             v = str(v).strip()
             if not v or v in ('全部', '0'):
                 continue
-            segs[slot] = v          # tid 时会直接覆盖段位[0]
+            segs[slot] = v
         if page and int(page) > 1:
             segs[8] = str(int(page))
         return "%s/vodshow/%s.html" % (
@@ -216,14 +217,14 @@ class Spider(Spider):
         return "%s/vodsearch/%s.html" % (
             HOST, '-'.join(quote(x, safe='') for x in segs))
 
-    # ========================================================== 列表解析
+
     def _parse_list(self, html):
         """解析影片卡片（网格页 + 搜索列表页通用），含封面"""
         items, seen = [], set()
         if not html:
             return items
 
-        # 主匹配：带 data-original 懒加载封面的缩略图块
+
         for m in re.finditer(
                 r'<a\s+class="[^"]*stui-vodlist__thumb[^"]*"\s+'
                 r'href="/vodhtml/(\d+)\.html"\s+'
@@ -243,7 +244,7 @@ class Spider(Spider):
         if items:
             return items
 
-        # 兜底1：属性顺序不定
+
         for m in re.finditer(
                 r'<a\s+class="[^"]*stui-vodlist__thumb[^"]*"[^>]*?'
                 r'href="/vodhtml/(\d+)\.html"[^>]*?>([\s\S]{0,500}?)</a>', html):
@@ -262,7 +263,7 @@ class Spider(Spider):
         if items:
             return items
 
-        # 兜底2：只取标题行
+
         for vid, name in re.findall(
                 r'class="title text-overflow"><a[^>]+href="/vodhtml/(\d+)\.html"[^>]*'
                 r'title="([^"]*)"', html):
@@ -290,7 +291,7 @@ class Spider(Spider):
                 nums.append(int(parts[10]))
         return max(nums) if nums else default
 
-    # ======================================================= 分类 / 筛选
+
     def _parse_filters(self, tid):
         """
         解析某父分类页的全部筛选器（子分类/地区/年份/语言/字母）。
@@ -319,17 +320,17 @@ class Spider(Spider):
                 if len(segs) < 12:
                     continue
 
-                # 与本分类基准对比，定位该分组占用的段位
+
                 val, slot = "", None
                 for i, sv in enumerate(segs):
                     if not sv:
                         continue
                     if i == 0:
-                        if sv != str(tid):      # 子 type_id 切换
+                        if sv != str(tid):
                             val, slot = sv, 0
                             break
                         continue
-                    if i == 8:                  # 页码段忽略
+                    if i == 8:
                         continue
                     val, slot = sv, i
                     break
@@ -351,7 +352,7 @@ class Spider(Spider):
                 values.insert(0, {"n": "全部", "v": ""})
             groups[key] = {"key": key, "name": gname, "value": values}
 
-        # 站点未渲染排序块，但段位[2]有效 —— 主动补上
+
         if "by" not in groups:
             g = dict(SORT_FILTER)
             g["value"] = [{"n": "默认", "v": ""}] + list(SORT_FILTER["value"])
@@ -370,12 +371,12 @@ class Spider(Spider):
 
         classes = []
         nav = self._s(html, r'<ul class="stui-header__menu[^"]*">([\s\S]*?)</ul>')
-        # 注意：nav 里可能混有被注释的项，先剔除注释
+
         nav = re.sub(r'<!--[\s\S]*?-->', '', nav or '')
         for href, name in re.findall(r'<a[^>]+href="([^"]+)"[^>]*>([^<]+)</a>', nav):
             m = re.search(r'/vod(?:typehtml|show)/(\d+)', href)
             if not m:
-                continue                      # 过滤 首页 / 热播 / 专题 / 明星
+                continue
             name = self._clean(name)
             if not name or name == '首页':
                 continue
@@ -403,7 +404,7 @@ class Spider(Spider):
         self._cache_ts = time.time()
         return self._cache
 
-    # ================================================================ 接口
+
     def homeContent(self, filter=True):
         try:
             data = self._load_home()
@@ -428,7 +429,7 @@ class Spider(Spider):
             active = {k: v for k, v in extend.items()
                       if v and str(v).strip() not in ('全部', '0', '')}
 
-            # 首页无筛选走 vodtypehtml（站点默认入口），其余一律走 vodshow
+
             if pn == 1 and not active:
                 url = self.build_type(tid, 1)
             else:
@@ -437,13 +438,13 @@ class Spider(Spider):
             html = self._get(url)
             items = self._parse_list(html)
 
-            # vodtypehtml 偶发异常时回退 vodshow
+
             if not items and pn == 1 and not active:
                 html = self._get(self.build_show(tid, 1))
                 items = self._parse_list(html)
 
             if not items:
-                # 已翻过尾页：pagecount 收敛到上一页，通知壳子停止加载
+
                 return {"list": [], "page": pn, "pagecount": max(pn - 1, 1),
                         "limit": 36, "total": 0}
 
@@ -467,10 +468,10 @@ class Spider(Spider):
             if not html:
                 return {"list": []}
 
-            detail = self._s(html, r'<div class="stui-content__detail">([\s\S]*?)<div class="play-btn') \
+            detail = self._s(html, r'<div class="stui-content__detail">([\s\S]*?)<div class="play-btn')\
                 or self._s(html, r'<div class="stui-content__detail">([\s\S]{0,4000})')
 
-            name = self._clean(self._s(detail, r'<h1[^>]*>([\s\S]*?)</h1>')) \
+            name = self._clean(self._s(detail, r'<h1[^>]*>([\s\S]*?)</h1>'))\
                 or self._clean(self._s(html, r'<h1[^>]*>([\s\S]*?)</h1>'))
 
             pic = self._pic(
@@ -488,17 +489,17 @@ class Spider(Spider):
             director = field('导演')
             update = field('更新')
 
-            # 年份兜底：类型行里的 4 位数字
+
             if not re.fullmatch(r'(19|20)\d{2}', year or ''):
                 year = self._s(detail, r'年份：\s*</span>\s*<a[^>]*>\s*((?:19|20)\d{2})')
 
-            # 备注（更新至xx集）
+
             remarks = self._clean(
                 self._s(html, r'<div class="stui-content__thumb">[\s\S]{0,600}?'
-                              r'<span class="pic-text[^"]*">([\s\S]*?)</span>')) \
+                              r'<span class="pic-text[^"]*">([\s\S]*?)</span>'))\
                 or (('更新：' + update) if update else '')
 
-            # 完整剧情简介（#desc 面板），页面顶部那段是截断的
+
             content = self._clean(
                 self._s(html, r'id="desc"[\s\S]{0,800}?<div class="stui-pannel_bd">\s*'
                               r'<p[^>]*>([\s\S]*?)</p>'))
@@ -508,7 +509,7 @@ class Spider(Spider):
                 content = re.sub(r'^简介：\s*', '', content)
                 content = re.sub(r'\s*详情\s*$', '', content)
 
-            # ---- 播放线路 ----
+
             play_from, play_url = [], []
             tabs = self._s(html, r'<ul class="nav nav-tabs[^"]*">([\s\S]*?)</ul>')
             from_names = [self._clean(re.sub(r'<small>[\s\S]*?</small>', '', x))
@@ -554,7 +555,7 @@ class Spider(Spider):
             html = self._get(self.build_search(key, pn))
             items = self._parse_list(html)
 
-            # 回退：表单 GET 形式
+
             if not items and pn == 1:
                 html = self._get("%s/vodsearch/-------------.html?wd=%s"
                                  % (HOST, quote(str(key))))
@@ -580,7 +581,7 @@ class Spider(Spider):
             if '$' in pid:
                 pid = pid.split('$')[-1]
 
-            # 已是直链
+
             if pid.startswith('http') and self.isVideoFormat(pid):
                 return {"parse": 0, "playUrl": "", "url": pid, "header": headers}
 
@@ -606,7 +607,7 @@ class Spider(Spider):
                 except Exception:
                     pass
 
-            # 兜底：iframe / 裸 m3u8
+
             if not real:
                 src = self._s(html, r'<iframe[^>]+src="([^"]+)"')
                 if src:
@@ -625,7 +626,7 @@ class Spider(Spider):
             return {"parse": 1, "playUrl": "", "url": str(id), "header": headers}
 
 
-# ============================================================ 本地自测
+
 if __name__ == '__main__':
     import urllib3
     urllib3.disable_warnings()

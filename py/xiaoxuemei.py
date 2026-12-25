@@ -1,4 +1,3 @@
-# coding=utf-8
 import sys
 import json
 import re
@@ -31,6 +30,7 @@ class Spider(BaseSpider):
             'User-Agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.0.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
             'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
             'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+            'Accept-Encoding': 'gzip, deflate',
             'Connection': 'keep-alive'
         })
 
@@ -70,12 +70,11 @@ class Spider(BaseSpider):
             {"type_name": "国产偷拍", "type_id": "30"},
             {"type_name": "国产自拍", "type_id": "29"},
         ]
-        return {'class': classes, 'filters': {}}
+        return {'class': classes, 'filters': {}, 'list': self.homeVideoContent().get('list', [])}
 
     def categoryContent(self, tid, pg, filter, extend):
-        pg = int(pg)
+        pg = int(pg) if str(pg).isdigit() else 1
         result = {"list": [], "page": pg, "pagecount": 999, "limit": 24, "total": 9999}
-        # 修复：分页URL格式改为 /t/{tid}-{pg}/
         if pg == 1:
             url = f"{self.host}/t/{tid}/"
         else:
@@ -89,7 +88,6 @@ class Spider(BaseSpider):
         result['list'] = self._parse_list_html(html)
         result['header'] = self._make_header()
 
-        # 修复：适配新的分页格式检测下一页
         has_next = False
         if re.search(rf'href=["\'][^"\']*/t/{tid}-{pg + 1}/["\']', html, re.I | re.S):
             has_next = True
@@ -115,13 +113,8 @@ class Spider(BaseSpider):
         return result
 
     def _parse_list_html(self, html):
-        """
-        修复：策略1直接全页匹配 videoListStyle，无需先提取 videoListBox
-        （原正则 (.*?)</div> 会在第一个 </div> 结束，导致 box 提取不完整）
-        """
         vod_list = []
 
-        # 策略1：直接匹配 videoListStyle（修复版）
         items = re.findall(
             r'<a[^>]*href=["\'](/voddetail/(\d+)/)["\'][^>]*class=["\'][^"\']*videoListStyle[^"\']*["\'][^>]*>(.*?)</a>',
             html, re.DOTALL | re.I
@@ -132,7 +125,6 @@ class Spider(BaseSpider):
             if vod:
                 vod_list.append(vod)
 
-        # 策略2：list_box + ul/li（兼容旧模板）
         if not vod_list:
             list_box = re.search(
                 r'<div[^>]*class=["\']list_box["\'][^>]*>(.*?)</div>\s*<div[^>]*class=["\']pages',
@@ -181,7 +173,6 @@ class Spider(BaseSpider):
                         "vod_remarks": remarks
                     })
 
-        # 策略3：暴力兜底
         if not vod_list:
             print("[_parse_list_html] 策略1/2均失败，尝试暴力兜底...")
             all_links = re.findall(
@@ -346,8 +337,8 @@ class Spider(BaseSpider):
         }
         return {"list": [vod]}
 
-    def searchContent(self, key, quick, pg=1):
-        pg = int(pg)
+    def searchContent(self, key, quick, pg='1'):
+        pg = int(pg) if str(pg).isdigit() else 1
         if pg == 1:
             url = f"{self.host}/label/search/?wd={quote(key)}"
         else:
@@ -355,7 +346,6 @@ class Spider(BaseSpider):
         res = self.fetch(url, headers={'Referer': self.host})
         if not res:
             return {"list": [], "page": pg, "pagecount": 1, "limit": 24, "total": 0}
-        # 修复：补充翻页必需字段
         result = {
             "list": self._parse_list_html(res.text),
             "page": pg,
@@ -391,7 +381,7 @@ class Spider(BaseSpider):
             print("[playerContent] 播放页请求失败")
             return {"parse": 1, "url": play_url}
 
-        html = res.text
+        html = res.text.replace('\\/', '/')
         m3u8_url = None
 
         direct_m3u8 = re.search(
@@ -405,7 +395,14 @@ class Spider(BaseSpider):
         if not m3u8_url:
             config = self._extract_player_config(html)
             if config:
-                m3u8_url = self._sanitize_m3u8_url(config.get('url', ''))
+                raw = config.get('url', '')
+                if config.get('encrypt') == 2 and raw:
+                    try:
+                        import base64 as _b64
+                        raw = _b64.b64decode(raw).decode('utf-8', 'ignore')
+                    except Exception:
+                        pass
+                m3u8_url = self._sanitize_m3u8_url(raw)
                 print(f"[playerContent] player_aaaa m3u8: {m3u8_url}")
 
         if not m3u8_url:
@@ -536,15 +533,13 @@ class Spider(BaseSpider):
         return url
 
     def _proxy_m3u8_url(self, url, referer=''):
-        try:
-            if hasattr(self, 'getProxyUrl'):
-                return self.getProxyUrl() + '&type=m3u8&url=' + quote(url, safe='') + '&referer=' + quote(referer or self.host, safe='')
-        except Exception as e:
-            print(f"[代理地址生成异常] {e}")
         return url
 
     def isVideoFormat(self, url):
-        return False
+        return bool(url and any(x in url.lower() for x in ['.m3u8', '.mp4']))
+
+    def destroy(self):
+        pass
 
     def manualVideoCheck(self):
         return False

@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+                       
 import gzip
 import hashlib
 import hmac
@@ -55,27 +55,27 @@ class Spider(BaseSpider):
         self.host = "https://tideember.cc"
         self.api = self.host + "/api"
         self.name = "tideember短剧"
-        # -------- 可配置参数（可从extend中覆盖） --------
+                                              
         self.platform_key = "7961beb44246e3012ce228d6b5ced05a"
         self.version = "2.0.0"
-        self.device_type = "web"          # 可改为 "flutter_web"
-        # ---------------------------------------------
+        self.device_type = "web"                             
+                                                       
         self.session_id = uuid.uuid4().hex
-        self.device_id = self.session_id   # 通常与session_id一致
-        self.token = ""                    # 若需要登录后可设置
+        self.device_id = self.session_id                    
+        self.token = ""                               
         self.headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
             "Accept": "*/*",
             "Origin": self.host,
             "Referer": self.host + "/home",
             "Content-Type": "application/octet-stream",
-            "Accept-Encoding": "gzip, deflate, br",   # 增加
+            "Accept-Encoding": "gzip, deflate",
             "Accept-Language": "zh-CN,zh;q=0.9",
         }
         self.session = requests.Session()
         self.session.headers.update(self.headers)
-        # 添加重试策略
-        retry = Retry(total=3, backoff_factor=0.5, status_forcelist=[500, 502, 503, 504])
+                
+        retry = Retry(total=0)
         adapter = HTTPAdapter(max_retries=retry)
         self.session.mount('http://', adapter)
         self.session.mount('https://', adapter)
@@ -93,7 +93,7 @@ class Spider(BaseSpider):
                 self.platform_key = cfg.get("platform_key", self.platform_key)
                 self.version = cfg.get("version", self.version)
                 self.device_type = cfg.get("device_type", self.device_type)
-                # 更新headers
+                           
                 self.headers["Origin"] = self.host
                 self.headers["Referer"] = self.host + "/home"
                 self.session.headers.update(self.headers)
@@ -103,16 +103,23 @@ class Spider(BaseSpider):
     def getName(self):
         return self.name
 
-    def homeContent(self, filter):
+    def homeContent(self, filter=False):
         data = self._api("/drama/list", {"page": "1", "page_size": "18"})
+        items = self._list(data)
+        if not items:
+            return {"class": [{"type_id": "all", "type_name": "全部短剧"}], "filters": {}, "list": [], "parse": 0, "jx": 0}
         classes = self._classes()
         return {
             "class": classes,
             "filters": self._filters(classes),
-            "list": [self._vod(x) for x in self._list(data)],
+            "list": [self._vod(x) for x in items],
             "parse": 0,
             "jx": 0
         }
+
+    def homeVideoContent(self):
+        data = self._api("/drama/list", {"page": "1", "page_size": "18"})
+        return {"list": [self._vod(x) for x in self._list(data)]}
 
     def categoryContent(self, tid, pg, filter, extend):
         extend = extend or {}
@@ -210,7 +217,7 @@ class Spider(BaseSpider):
             }
         }
 
-    # ==================== 核心请求方法（修复增强） ====================
+                                                            
     def _api(self, path, data=None, silent=False):
         path = "/" + path.lstrip("/")
         rid = str(uuid.uuid4())
@@ -223,10 +230,10 @@ class Spider(BaseSpider):
         }, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         body = iv + _AESCBC.encrypt(gzip.compress(raw), key, iv)
         ts = int(time.time())
-        # 签名（注意顺序）
+                  
         sign_raw = "Dart|%s|%s|%s|%s" % (self.session_id, rid, ts, path)
         sign = hashlib.sha256(sign_raw.encode("utf-8")).hexdigest() + "-" + str(ts)
-        # 构造请求头
+               
         h = dict(self.headers)
         h.update({
             "version": self.version,
@@ -241,7 +248,7 @@ class Spider(BaseSpider):
             "systemVersion": ""
         })
         try:
-            r = self.session.post(self.api + path, data=body, headers=h, timeout=20, verify=False)
+            r = self.session.post(self.api + path, data=body, headers=h, timeout=10, verify=False)
             r.raise_for_status()
             return self._decode(r.content, rid)
         except requests.exceptions.RequestException as e:
@@ -254,7 +261,7 @@ class Spider(BaseSpider):
             return {}
 
     def _key(self, rid):
-        # 使用 platform_key 作为 HMAC 密钥，对请求ID（去连字符）进行SHA256
+                                                        
         return hmac.new(
             self.platform_key.encode("utf-8"),
             bytes.fromhex(str(rid).replace("-", "")),
@@ -262,37 +269,32 @@ class Spider(BaseSpider):
         ).digest()
 
     def _decode(self, blob, rid):
-        """
-        修复：优先尝试解密，如果失败则尝试直接解析JSON（可能返回明文错误信息）。
-        增加对压缩数据的判断。
-        """
-        # 如果数据为空或太短，尝试直接解析
         if not blob or len(blob) < 32:
             try:
                 return json.loads(blob.decode("utf-8"))
             except Exception:
                 return {}
-        # 尝试解密
+              
         try:
             plain = _AESCBC.decrypt(blob[16:], self._key(rid), blob[:16])
-            # 检查是否gzip压缩
+                        
             if plain[:2] == b"\x1f\x8b":
                 plain = gzip.decompress(plain)
             return json.loads(plain.decode("utf-8"))
         except Exception:
-            # 解密失败，尝试直接解析（可能服务器返回未加密的JSON）
+                                          
             try:
                 return json.loads(blob.decode("utf-8"))
             except Exception:
                 return {}
 
-    # ==================== 辅助方法 ====================
+                                                    
     def _classes(self):
         if self.class_cache:
             return self.class_cache
         arr = [{"type_id": "all", "type_name": "全部短剧"}]
         data = self._api("/drama/navList", {})
-        # 兼容多种数据结构
+                  
         items = self._list(data.get("data", data) if isinstance(data, dict) else data)
         for item in items:
             tid = str(item.get("code") or item.get("id") or item.get("cat_id") or "")
@@ -321,7 +323,6 @@ class Spider(BaseSpider):
         return self.filter_cache.get(code, [])
 
     def _list(self, data):
-        """递归提取列表，兼容多种返回格式"""
         if isinstance(data, list):
             return data
         if not isinstance(data, dict):
@@ -331,7 +332,7 @@ class Spider(BaseSpider):
             if isinstance(val, list):
                 return val
             if isinstance(val, dict):
-                return self._list(val)  # 递归
+                return self._list(val)      
         return []
 
     def _nav_items(self, data):
@@ -359,7 +360,6 @@ class Spider(BaseSpider):
         return item.get("img_y") or item.get("img_x") or item.get("img") or item.get("cover") or item.get("pic") or ""
 
     def _unlock(self, d):
-        """强制解锁付费内容（模拟VIP）"""
         eps = d.get("episodes")
         if isinstance(eps, list):
             for ep in eps:
@@ -389,7 +389,7 @@ class Spider(BaseSpider):
         return self._sid(p[0]), p[1] if len(p) > 1 and p[1] else "1"
 
     def _hls(self, vid, seq):
-        # 播放地址可能需动态拼接，保留原逻辑
+                           
         return "%s/api/drama/hls/%s/%s/play.m3u8?line=free" % (self.host, self._sid(vid), seq)
 
     def _int(self, x, d=0):

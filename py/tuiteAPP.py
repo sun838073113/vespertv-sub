@@ -32,7 +32,7 @@ class Spider(Spider):
     def destroy(self):
         pass
 
-    def homeContent(self, filter):
+    def homeContent(self, filter=False):
         data = self._api('/api/video/classifyList')
         classes = [{'type_name': '精选', 'type_id': 'jx'}]
         for k in data.get('data', []):
@@ -43,12 +43,17 @@ class Spider(Spider):
         sort = [{'key': 'fl', 'name': '分类', 'value': [{'n': '最近更新', 'v': '1'}, {'n': '最多播放', 'v': '2'}, {'n': '好评榜', 'v': '3'}]}]
         filters = {c['type_id']: sort for c in classes if c['type_id'] != 'jx'}
         filters['jx'] = [{'key': 'type', 'name': '精选', 'value': [{'n': '日榜', 'v': '1'}, {'n': '周榜', 'v': '2'}, {'n': '月榜', 'v': '3'}, {'n': '总榜', 'v': '4'}]}]
-        return {'class': classes, 'filters': filters}
+        lst = []
+        try:
+            lst = self.categoryContent('jx', '1', False, {'type': '1'}).get('list', [])
+        except Exception:
+            lst = []
+        return {'class': classes, 'filters': filters, 'list': lst}
 
     def homeVideoContent(self):
         return {'list': self.categoryContent('jx', '1', False, {'type': '1'}).get('list', [])}
 
-    def categoryContent(self, tid, pg, filter, extend):
+    def categoryContent(self, tid="jx", pg="1", filter=False, extend=None):
         pg = str(pg or '1')
         ext = self._ext(extend)
         path = '/api/video/queryVideoByClassifyId?pageSize=20&page=%s&classifyId=%s&sortType=%s' % (pg, tid, ext.get('fl', '1'))
@@ -60,7 +65,8 @@ class Spider(Spider):
         arr = data.get('data', []) if isinstance(data.get('data', []), list) else data.get('videoList', [])
         return {'list': self.items(arr, 'click' in str(tid)), 'page': pg, 'pagecount': 9999, 'limit': 20, 'total': 999999}
 
-    def detailContent(self, array):
+    def detailContent(self, array=None):
+        array = array or [""]
         raw = str(array[0])
         if '?' not in raw and '%3f' in raw.lower():
             raw = unquote(raw)
@@ -79,14 +85,14 @@ class Spider(Spider):
         vod = {'vod_id': raw, 'vod_name': name, 'vod_pic': '', 'vod_director': clj, 'vod_content': name, 'vod_play_from': '酷鱼专线', 'vod_play_url': name + '$' + vid}
         return {'list': [vod]}
 
-    def searchContent(self, key, quick, pg='1'):
+    def searchContent(self, key='', quick=False, pg='1'):
         data = self._api('/api/search/keyWord?pageSize=20&page=%s&searchWord=%s&searchType=1' % (pg, quote(key)))
         return {'list': self.items(data.get('videoList', []), False), 'page': pg, 'pagecount': 9999, 'limit': 20, 'total': 999999}
 
     def searchContentPage(self, key, quick, pg):
         return self.searchContent(key, quick, str(pg or '1'))
 
-    def playerContent(self, flag, id, vipFlags=None):
+    def playerContent(self, flag="", id="", vipFlags=None):
         vid = str(id)
         data = self.watch(vid)
         ak = data.get('authKey', '')
@@ -98,7 +104,7 @@ class Spider(Spider):
             url = data.get('playPath', '') or ''
         return {'parse': 0, 'playUrl': '', 'url': url, 'header': self.headers()}
 
-    def localProxy(self, param):
+    def localProxy(self, param=None):
         tp, u = self.proxy_param(param)
         if not u:
             return [404, 'text/plain', '']
@@ -164,14 +170,8 @@ class Spider(Spider):
         headers = self.headers()
         try:
             if post is not None:
-                return self.post(url, json=post, headers=headers, timeout=12)
-            return self.fetch(url, headers=headers, timeout=12)
-        except Exception:
-            pass
-        try:
-            if post is not None:
-                return requests.post(url, json=post, headers=headers, timeout=12, verify=False)
-            return requests.get(url, headers=headers, timeout=12, verify=False)
+                return requests.post(url, json=post, headers=headers, timeout=8, verify=False)
+            return requests.get(url, headers=headers, timeout=8, verify=False)
         except Exception:
             return None
 
@@ -207,9 +207,9 @@ class Spider(Spider):
     def tryline(self, domain):
         try:
             sign, t = self.getsign()
-            headers = {'User-Agent': self.ua, 'Accept': 'application/json', 'deviceid': self.did, 't': t, 's': sign}
+            headers = {'User-Agent': self.ua, 'Accept-Encoding': 'gzip, deflate', 'Accept': 'application/json', 'deviceid': self.did, 't': t, 's': sign}
             data = {'deviceId': self.did, 'tt': 'U', 'code': '##X-4m6Goo4zzPi1hF##', 'chCode': 'tt09'}
-            r = requests.post(domain + '/api/user/traveler', json=data, headers=headers, timeout=6, verify=False)
+            r = requests.post(domain + '/api/user/traveler', json=data, headers=headers, timeout=5, verify=False)
             r.raise_for_status()
             data1 = r.json()['data']
             if data1.get('token') and data1.get('imgDomain'):
@@ -220,7 +220,7 @@ class Spider(Spider):
 
     def headers(self):
         sign, t = self.getsign()
-        return {'User-Agent': self.ua, 'deviceid': self.did, 't': t, 's': sign, 'aut': self.token}
+        return {'User-Agent': self.ua, 'Accept-Encoding': 'gzip, deflate', 'deviceid': self.did, 't': t, 's': sign, 'aut': self.token}
 
     def getsign(self):
         t = str(int(time.time() * 1000))
@@ -347,11 +347,7 @@ class Spider(Spider):
 
     def reqimg(self, url):
         try:
-            return self.fetch(url, headers={'User-Agent': self.ua}, timeout=12)
-        except Exception:
-            pass
-        try:
-            return requests.get(url, headers={'User-Agent': self.ua}, timeout=15, verify=False)
+            return requests.get(url, headers={'User-Agent': self.ua, 'Accept-Encoding': 'gzip, deflate'}, timeout=8, verify=False)
         except Exception:
             return None
 
