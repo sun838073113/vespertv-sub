@@ -1,40 +1,28 @@
-# -*- coding: utf-8 -*-
-# 多瑙影院 dnvod.org
-# 兼容 FongMi/TV 与 WebHomeTV/PeekPro 的 Python Spider
-
 import sys
 import re
 import json
 import time
 from html import unescape
 from urllib.parse import urlencode, quote, urljoin
-
 try:
     from concurrent.futures import ThreadPoolExecutor, as_completed
 except Exception:
     ThreadPoolExecutor = None
     as_completed = None
-
 sys.path.append('..')
-
 try:
     from base.spider import Spider as BaseSpider
 except ImportError:
     import requests as rq
-
     class BaseSpider:
         def fetch(self, url, headers=None, **kw):
             kw.pop('timeout', None)
-            r = rq.get(url, headers=headers, timeout=30, **kw)
+            r = rq.get(url, headers=headers, timeout=12, **kw)
             r.encoding = 'utf-8'
             return r
-
-
 class Spider(BaseSpider):
-
     def getName(self):
         return '多瑙影院'
-
     def init(self, extend=''):
         self.host = 'https://dnvod.org'
         if isinstance(extend, str) and extend.startswith('http'):
@@ -45,7 +33,7 @@ class Spider(BaseSpider):
             'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 '
                           '(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36',
             'Referer': self.host + '/',
-            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Accept-Encoding': 'gzip, deflate', 'Accept-Language': 'zh-CN,zh;q=0.9',
         }
         self._type_map = {
             'tv': '电视剧',
@@ -54,9 +42,7 @@ class Spider(BaseSpider):
             'anime': '动漫',
             'doc': '纪录片',
         }
-
-    # ---------- 基础工具 ----------
-    def _txt(self, url, referer=None, timeout=30):
+    def _txt(self, url, referer=None, timeout=12):
         headers = dict(self.header)
         if referer:
             headers['Referer'] = referer
@@ -69,7 +55,6 @@ class Spider(BaseSpider):
             return rsp.text
         except Exception:
             return ''
-
     def _json(self, url, referer=None, timeout=20):
         headers = dict(self.header)
         headers['X-Requested-With'] = 'XMLHttpRequest'
@@ -82,14 +67,12 @@ class Spider(BaseSpider):
             return json.loads(rsp.text)
         except Exception:
             return {}
-
     def _url(self, path):
         if not path:
             return ''
         if path.startswith('//'):
             return 'https:' + path
         return urljoin(self.host + '/', path)
-
     def _clean(self, text):
         if not text:
             return ''
@@ -98,11 +81,9 @@ class Spider(BaseSpider):
         text = re.sub(r'(?is)<.*?>', '', text)
         text = unescape(text).replace('\xa0', ' ')
         return re.sub(r'\s+', ' ', text).strip()
-
     def _match(self, pattern, text, default='', flags=re.S):
         m = re.search(pattern, text or '', flags)
         return self._clean(m.group(1)) if m else default
-
     def _split_id(self, vod_id):
         if isinstance(vod_id, list):
             vod_id = vod_id[0]
@@ -116,7 +97,6 @@ class Spider(BaseSpider):
             else:
                 cate, vid = 'movie', vod_id
         return cate, vid
-
     def _source_name(self, src_site):
         src_site = (src_site or '').lower()
         table = {
@@ -129,10 +109,7 @@ class Spider(BaseSpider):
             'yhzy': 'YH',
         }
         return table.get(src_site, src_site.replace('zy', '').upper() or '默认')
-
     def _episode_to_api(self, play_path):
-        # /play/202642024-ep40 -> 202642024, ep40
-        # /play/202642181-m    -> 202642181, m
         play_path = str(play_path or '').split('#')[0].strip('/')
         play_path = play_path.replace('play/', '')
         if '-' in play_path:
@@ -140,17 +117,9 @@ class Spider(BaseSpider):
         else:
             vid, ep = play_path, ''
         return vid, ep
-
     def _normalize_episodes(self, episodes):
-        """
-        修正 dnvod 选集页常见问题：
-        1. 页面经常倒序显示：40、39、38...
-        2. 页面只给一部分集数，缺失的集数接口会 404，不能硬补假集。
-        3. 有些页面中间会漏几集，只按源站实际存在的链接做正序排序。
-        """
         if not episodes:
             return []
-
         nums = []
         for title, path in episodes:
             m = re.search(r'play/\d+-ep(\d+)', path)
@@ -159,22 +128,16 @@ class Spider(BaseSpider):
                     nums.append(int(m.group(1)))
                 except Exception:
                     pass
-
-        # 电影或只有少量非数字选集时，保持页面原有顺序；如果是数字集数则做正序排序。
         def sort_key(item):
             m = re.search(r'-ep(\d+)', item[1])
             return int(m.group(1)) if m else 999999
-
         if nums:
             return sorted(episodes, key=sort_key)
         return episodes
-
     def _play_api_url(self, play_path):
         vid, ep = self._episode_to_api(play_path)
         return self.host + '/vod_plays/{}/{}'.format(vid, ep)
-
     def _resolve_m3u8_child(self, m3u8_url, referer=''):
-        """部分 Exo 对主 m3u8 跳转不稳定，优先解析到子 m3u8。"""
         try:
             text = self._txt(m3u8_url, referer=referer or self.host + '/', timeout=15)
             if not text or '#EXTM3U' not in text:
@@ -188,8 +151,6 @@ class Spider(BaseSpider):
             return m3u8_url
         except Exception:
             return m3u8_url
-
-    # ---------- 首页 ----------
     def homeContent(self, filter):
         classes = [
             {'type_id': 'movie', 'type_name': '电影'},
@@ -198,7 +159,7 @@ class Spider(BaseSpider):
             {'type_id': 'anime', 'type_name': '动漫'},
             {'type_id': 'doc', 'type_name': '纪录片'},
         ]
-        result = {'class': classes}
+        result = {'class': classes, 'list': self.homeVideoContent().get('list', [])}
         if filter:
             result['filters'] = {
                 'movie': self._filters('movie'),
@@ -208,7 +169,6 @@ class Spider(BaseSpider):
                 'doc': self._filters('doc'),
             }
         return result
-
     def _filters(self, cate):
         common_region = [
             {'n': '全部', 'v': ''},
@@ -256,12 +216,10 @@ class Spider(BaseSpider):
         filters.append({'key': 'region', 'name': '地区', 'value': anime_region if cate == 'anime' else common_region})
         filters.append({'key': 'year', 'name': '年代', 'value': years})
         return filters
-
     def homeVideoContent(self):
         now = int(time.time())
         if self._home_cache and now - self._home_cache_time < 300:
             return {'list': self._home_cache[:72]}
-
         urls = [
             self.host + '/movie/list/',
             self.host + '/tv/list/',
@@ -270,10 +228,8 @@ class Spider(BaseSpider):
             self.host + '/doc/list/',
         ]
         videos, seen = [], set()
-
         def load(url):
             return self._parse_cards(self._txt(url, timeout=12))
-
         try:
             if ThreadPoolExecutor and as_completed:
                 pool = ThreadPoolExecutor(max_workers=5)
@@ -305,15 +261,11 @@ class Spider(BaseSpider):
                         break
         except Exception:
             pass
-
         if not videos:
             videos = self._parse_cards(self._txt(self.host + '/', timeout=20))
-
         self._home_cache = videos[:72]
         self._home_cache_time = now
         return {'list': self._home_cache}
-
-    # ---------- 列表解析 ----------
     def _parse_cards(self, html):
         if not html:
             return []
@@ -351,8 +303,6 @@ class Spider(BaseSpider):
                     'vod_remarks': remarks,
                 })
         return videos
-
-    # ---------- 分类 ----------
     def categoryContent(self, tid, pg, filter, extend):
         tid = tid or 'movie'
         pg = str(pg or '1')
@@ -377,8 +327,6 @@ class Spider(BaseSpider):
             'limit': len(videos) or 48,
             'total': pagecount * (len(videos) or 48),
         }
-
-    # ---------- 搜索 ----------
     def searchContent(self, key, quick, pg='1'):
         params = {'q': key or ''}
         if str(pg or '1') != '1':
@@ -386,23 +334,18 @@ class Spider(BaseSpider):
         url = self.host + '/search?' + urlencode(params)
         html = self._txt(url, timeout=25)
         return {'list': self._parse_cards(html)}
-
     def searchContentPage(self, key, quick, pg):
         return self.searchContent(key, quick, pg)
-
-    # ---------- 详情 ----------
     def detailContent(self, ids):
         cate, vid = self._split_id(ids)
         detail_url = self.host + '/{}/detail/{}'.format(cate, vid)
         html = self._txt(detail_url, timeout=25)
-
         name = self._match(r'<h1[^>]*class=["\'][^"\']*title[^"\']*["\'][^>]*>(.*?)</h1>', html)
         if not name:
             name = self._match(r'<title>(.*?)在线', html)
         pic = self._match(r'<img[^>]+alt=["\']%s["\'][^>]+src=["\']([^"\']+)["\']' % re.escape(name), html)
         if not pic:
             pic = '/vod-img/{}.jpg'.format(vid)
-
         type_name = self._match(r'分类：\s*(.*?)</div>', html)
         year = self._match(r'年份：\s*(.*?)</div>', html)
         area = self._match(r'区域：\s*(.*?)</div>', html)
@@ -410,7 +353,6 @@ class Spider(BaseSpider):
         director = self._match(r'导演：\s*(.*?)</div>', html)
         actor = self._match(r'主演：</span>(.*?)<br>', html)
         desc = self._match(r'<small[^>]+class=["\']text-secondary["\'][^>]*>(.*?)</small>', html)
-
         episodes = []
         for href, title in re.findall(r'<a[^>]+class=["\'][^"\']*ep-btn[^"\']*["\'][^>]+href=["\'](/play/[^"\']+)["\'][^>]*>(.*?)</a>', html, re.S):
             title = self._clean(title) or '播放'
@@ -418,12 +360,8 @@ class Spider(BaseSpider):
             if play_path and (title, play_path) not in episodes:
                 episodes.append((title, play_path))
         episodes = self._normalize_episodes(episodes)
-
         play_from = ['多瑙优选']
         play_urls = ['#'.join(['{}${}'.format(n, p) for n, p in episodes])]
-
-        # 用最新一集探测线路，生成 XL/JY/MD 等可切换线路。
-        # 不能用第一集，因为源站有些剧前几集接口不存在，会导致线路探测失败。
         if episodes:
             probe_ep = episodes[-1][1]
             api = self._play_api_url(probe_ep)
@@ -437,11 +375,9 @@ class Spider(BaseSpider):
                         line_name = line_name + str(idx + 1)
                     play_from.append(line_name)
                     play_urls.append('#'.join(['{}${}@@{}'.format(n, p, idx) for n, p in episodes]))
-
         if not play_urls or not play_urls[0]:
             play_from = ['多瑙']
             play_urls = ['暂无播放$']
-
         vod = {
             'vod_id': cate + '$' + vid,
             'vod_name': name,
@@ -457,10 +393,7 @@ class Spider(BaseSpider):
             'vod_play_url': '$$$'.join(play_urls),
         }
         return {'list': [vod]}
-
-    # ---------- 播放 ----------
     def playerContent(self, flag, id, vipFlags):
-        # id: play/202642024-ep40@@线路序号
         play_id = str(id or '')
         line_idx = None
         if '@@' in play_id:
@@ -469,16 +402,13 @@ class Spider(BaseSpider):
                 line_idx = int(idx)
             except Exception:
                 line_idx = None
-
         api = self._play_api_url(play_id)
         data = self._json(api, referer=self.host + '/' + play_id, timeout=20)
         plays = data.get('video_plays') or []
-
         url = ''
         if line_idx is not None and 0 <= line_idx < len(plays):
             url = plays[line_idx].get('play_data') or ''
         if not url and plays:
-            # 默认优先 XL/JY/MD，这几类通常对 Exo/MPV 更稳定。
             priority = ['xlzy', 'jyzy', 'mdzy', 'hnzy', 'gszy', 'jszy', 'yhzy']
             for p in priority:
                 for item in plays:
@@ -489,12 +419,10 @@ class Spider(BaseSpider):
                     break
             if not url:
                 url = plays[0].get('play_data') or ''
-
         if url and url.startswith('//'):
             url = 'https:' + url
         if '.m3u8' in url:
             url = self._resolve_m3u8_child(url, referer=self.host + '/' + play_id)
-
         return {
             'parse': 0,
             'playUrl': '',
@@ -506,7 +434,5 @@ class Spider(BaseSpider):
             'format': 'application/x-mpegURL' if '.m3u8' in url else '',
             'contentType': 'application/x-mpegURL' if '.m3u8' in url else '',
         }
-
-    # ---------- 本地代理 ----------
     def localProxy(self, params):
         return [404, 'text/plain', {}, b'not found']

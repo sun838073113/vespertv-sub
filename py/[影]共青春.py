@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 import sys
 import re
 import json
@@ -17,7 +16,8 @@ except ImportError:
             return r
 
 HOST = "https://gqc.ink"
-UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+HEADERS = {"User-Agent": UA, "Accept-Encoding": "gzip, deflate", "Referer": HOST + "/"}
 
 CATEGORIES = {
     "dianying": "电影", "lianxuju": "连续剧", "zongyi": "综艺",
@@ -28,7 +28,7 @@ class Spider(Spider):
     def init(self, extend=""):
         global HOST
         try:
-            r = self.fetch(HOST, headers={"User-Agent": UA}, timeout=15000)
+            r = self.fetch(HOST, headers=HEADERS, timeout=8)
             if hasattr(r, 'url') and r.url and r.url != HOST.rstrip("/"):
                 HOST = r.url.rstrip("/")
         except:
@@ -38,10 +38,17 @@ class Spider(Spider):
         r = {"class": [], "list": []}
         for k, v in CATEGORIES.items():
             r["class"].append({"type_id": k, "type_name": v})
+        try:
+            r["list"] = self.categoryContent("dianying", 1).get("list", [])[:30]
+        except Exception:
+            pass
         return r
 
     def homeVideoContent(self):
-        return {"list": []}
+        try:
+            return {"list": self.categoryContent("dianying", 1).get("list", [])[:30]}
+        except Exception:
+            return {"list": []}
 
     def categoryContent(self, tid, pg=1, filter=False, extend=""):
         pn = 1
@@ -56,7 +63,7 @@ class Spider(Spider):
                 url = f"{HOST}/vodshow/{slug}--------{pn}---.html"
             else:
                 url = f"{HOST}/vodshow/{slug}--------1---.html"
-            r = self.fetch(url, headers={"User-Agent": UA}, timeout=30000)
+            r = self.fetch(url, headers=HEADERS, timeout=10)
             html = r.text if hasattr(r, 'text') else str(r)
             items = self._items(html)
             return {"page": pn, "pagecount": self._pagecount(html), "limit": 50, "total": len(items), "list": items}
@@ -73,7 +80,7 @@ class Spider(Spider):
         if not vid:
             return {"list": []}
         try:
-            r = self.fetch(f"{HOST}/neirong/{vid}.html", headers={"User-Agent": UA}, timeout=30000)
+            r = self.fetch(f"{HOST}/neirong/{vid}.html", headers=HEADERS, timeout=10)
             h = r.text if hasattr(r, 'text') else str(r)
         except:
             return {"list": []}
@@ -168,7 +175,17 @@ class Spider(Spider):
         return {"list": [d]}
 
     def searchContent(self, key, quick=False, pg="1"):
-        return {"list": []}
+        try:
+            pn = max(int(str(pg)), 1)
+        except Exception:
+            pn = 1
+        try:
+            url = f"{HOST}/vodsearch/{quote(str(key))}----------{pn}---.html"
+            r = self.fetch(url, headers=HEADERS, timeout=10)
+            html = r.text if hasattr(r, 'text') else str(r)
+            return {"list": self._items(html), "page": pn, "pagecount": self._pagecount(html), "limit": 50, "total": 0}
+        except Exception:
+            return {"list": [], "page": pn, "pagecount": 1, "limit": 50, "total": 0}
 
     def playerContent(self, flag, id, vipFlags=None):
         a, b = str(flag), str(id) if id else ""
@@ -183,7 +200,7 @@ class Spider(Spider):
         else:
             url = a
         try:
-            r = self.fetch(url, headers={"User-Agent": UA}, timeout=30000)
+            r = self.fetch(url, headers=HEADERS, timeout=10)
             h = r.text if hasattr(r, 'text') else str(r)
         except:
             return {"url": ""}
@@ -192,11 +209,11 @@ class Spider(Spider):
             u = dm.group(1)
             if u.startswith("http"):
                 if ".m3u8" in u:
-                    return {"url": u}
-                return {"url": u}
+                    return {"parse": 0, "url": u, "header": HEADERS}
+                return {"parse": 1, "url": u, "header": HEADERS}
         m3u8 = re.search(r'(https?://[^\s"\'<>]+\.m3u8)', h)
         if m3u8:
-            return {"url": m3u8.group(1)}
+            return {"parse": 0, "url": m3u8.group(1), "header": HEADERS}
         return {"url": ""}
 
     def localProxy(self, param):
@@ -204,12 +221,10 @@ class Spider(Spider):
 
     def _pagecount(self, html):
         pc = 1
-        # 优先用 data-total 属性 (fed模板分页跳转按钮)
         dt = re.findall(r'data-total="(\d+)"', html)
         for t in dt:
             try: pc = max(pc, int(t))
             except: pass
-        # /vodshow/ 格式分页: href="/vodshow/dianying--------2---.html"
         pages_vod = re.findall(r'href="/vodshow/[^"]*-(\d+)-*--*\.html"', html)
         for p in pages_vod:
             try:
@@ -217,7 +232,6 @@ class Spider(Spider):
                 if n > 1 and n < 10000:
                     pc = max(pc, n)
             except: pass
-        # /fenlei/ 格式分页 (兼容旧格式)
         pages_fen = re.findall(r'href="/fenlei/[^"]*-?(\d+)\.html"', html)
         for p in pages_fen:
             try:
@@ -229,11 +243,8 @@ class Spider(Spider):
 
     def _items(self, html):
         items, seen = [], set()
-        # 只取 data-original 的列表项，不取 data-background 的轮播项
-        # 轮播项标题和封面不在同一个结构里，混入会导致错位
         cover_map = {}
         for m in re.finditer(r'data-original="(https?://[^"]+)"', html, re.I):
-            # 找到 data-original 前面最近的 href (取最后一个，不是第一个)
             before = html[max(0, m.start()-500):m.start()]
             hms = re.findall(r'href="(/neirong/(\d+)\.html)"', before)
             if hms:
@@ -241,13 +252,11 @@ class Spider(Spider):
                 vid = hm[1]
                 if vid not in cover_map:
                     cover_map[vid] = (hm[0], m.group(1))
-        # 标题: fed-list-title
         titles = {}
         for tm in re.finditer(r'class="[^"]*fed-list-title[^"]*"[\s\S]*?href="/neirong/(\d+)\.html"[\s\S]*?>\s*(.*?)\s*</a>', html, re.S):
             name = re.sub(r'<[^>]+>', '', tm.group(2)).strip()
             if name:
                 titles[tm.group(1)] = name[:50]
-        # 合并: 只用列表项的封面
         for vid, (href, pic) in cover_map.items():
             if vid in seen:
                 continue

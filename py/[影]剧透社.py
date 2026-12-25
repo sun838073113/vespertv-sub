@@ -7,10 +7,12 @@ class Spider(Spider):
     def __init__(self):
         self.name = "剧透社"
         self.host = "https://1.star2.cn"
-        self.timeout = 5000
+        self.timeout = 10
         self.limit = 20
         self.headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            "Accept-Encoding": "gzip, deflate",
+            "Referer": self.host + "/"
         }
         self.default_image = "https://images.gamedog.cn/gamedog/imgfile/20241205/05105843u5j9.png"
     
@@ -20,8 +22,8 @@ class Spider(Spider):
     def init(self, extend=""):
         print(f"============{extend}============")
     
-    def homeContent(self, filter):
-        return {
+    def homeContent(self, filter=False):
+        result = {
             'class': [
                 {"type_name": "国剧", "type_id": "ju"},
                 {"type_name": "电影", "type_id": "mv"},
@@ -31,12 +33,15 @@ class Spider(Spider):
                 {"type_name": "韩日", "type_id": "rh"},
                 {"type_name": "英美", "type_id": "ym"},
                 {"type_name": "外剧", "type_id": "wj"}
-            ]
+            ],
+            'list': self.homeVideoContent().get('list', [])
         }
+        return result
     
     def categoryContent(self, tid, pg, filter, extend):
         result = {}
-        url = f"{self.host}/{tid}/" if pg == 1 else f"{self.host}/{tid}/?page={pg}"
+        pn = int(pg) if str(pg).isdigit() else 1
+        url = f"{self.host}/{tid}/" if pn == 1 else f"{self.host}/{tid}/?page={pn}"
             
         try:
             rsp = self.fetch(url, headers=self.headers, timeout=self.timeout)
@@ -44,7 +49,7 @@ class Spider(Spider):
                 videos = self._parse_video_list(rsp.text)
                 result.update({
                     'list': videos,
-                    'page': pg,
+                    'page': pn,
                     'pagecount': 9999,
                     'limit': self.limit,
                     'total': 999999
@@ -148,7 +153,7 @@ class Spider(Spider):
                 "vod_play_url": "暂无资源$#"
             }
     
-    def searchContent(self, key, quick, pg):
+    def searchContent(self, key, quick=False, pg="1"):
         result = {'list': []}
         try:
             url = f"{self.host}/search/?keyword={key}"
@@ -159,7 +164,7 @@ class Spider(Spider):
             print(f"Search error: {e}")
         return result
     
-    def playerContent(self, flag, id, vipFlags):
+    def playerContent(self, flag, id, vipFlags=None):
         if id.startswith("push://"):
             return {"parse": 0, "playUrl": "", "url": id, "header": ""}
         return {
@@ -170,15 +175,15 @@ class Spider(Spider):
         }
     
     def homeVideoContent(self):
-        return {"list": []}
+        return {"list": self.categoryContent("ju", 1, False, "").get("list", [])}
     
     def isVideoFormat(self, url):
         return False
     
-    def localProxy(self, url, param):
-        return {"parse": 0, "playUrl": "", "url": url}
+    def localProxy(self, param=None):
+        return [200, "text/plain", {}, ""]
     
-    def manualVideoCheck(self, url):
-        return {"parse": 0, "playUrl": "", "url": url}
+    def manualVideoCheck(self):
+        return False
 
         

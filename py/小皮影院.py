@@ -1,5 +1,5 @@
-#!/usr/bin/python
-# -*- coding: utf-8 -*-
+                 
+                       
 import re, requests, urllib.parse
 from lxml import etree
 from base.spider import Spider
@@ -8,7 +8,7 @@ class Spider(Spider):
     def getName(self): return "小皮影院"
     def init(self, extend=""):
         self.host = "https://www.xptv.cc"
-        self.headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", "Referer": self.host + "/"}
+        self.headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", "Referer": self.host + "/", "Accept-Encoding": "gzip, deflate"}
         self.categories = [
             {"type_id": "dianying", "type_name": "电影"},
             {"type_id": "dianshiju", "type_name": "电视剧"},
@@ -69,7 +69,8 @@ class Spider(Spider):
     def _get(self, url):
         try:
             r = requests.get(url, headers=self.headers, timeout=8)
-            r.encoding = r.apparent_encoding or "utf-8"
+            if r.status_code >= 400: return None
+            r.encoding = "utf-8" if not r.encoding or r.encoding.lower() in ("iso-8859-1", "latin-1") else r.encoding
             return r.text
         except: return None
     def _fix(self, u):
@@ -143,8 +144,12 @@ class Spider(Spider):
                 res["list"].append({"vod_id": vid, "vod_name": name, "vod_pic": pic, "vod_play_from": "$$$".join(srcs), "vod_play_url": "$$$".join(eps)})
             except: continue
         return res
+    def homeVideoContent(self):
+        h = self._get(self.host + "/")
+        return {"list": self._parse_list(h) if h else []}
     def searchContent(self, key, quick, pg="1"):
-        return {"list": [], "page": int(pg)}
+        h = self._get(self.host + "/search.html?wd=" + urllib.parse.quote(str(key)) + "&page=" + str(pg))
+        return {"list": self._parse_list(h) if h else [], "page": int(pg)}
     def playerContent(self, flag, id, vipFlags):
         url = id if id.startswith("http") else self._fix(id)
         try:

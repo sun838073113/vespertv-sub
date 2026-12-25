@@ -1,24 +1,9 @@
-# -*- coding: utf-8 -*-
-"""
-夏日影院 Python Spider — 兼容 FongMi/TV (T3) 与 WebHomeTV / PeekPro (T4)
-站点: https://www.sasa01.cc/
-
-特性:
-  - 7大主分类 + 类型/地区/年份/排序 四级筛选
-  - 多线路播放(线路A/线路B)自动提取
-  - Base64 解码 data-player-token 获取 m3u8 直链
-  - 预编译正则 + 页面缓存 + 短超时
-"""
-
 import sys
 import json
 import re
 import time
 import base64
-
 sys.path.append('..')
-
-# ===== 兼容导入 =====
 try:
     from base.spider import Spider
 except ImportError:
@@ -28,25 +13,15 @@ except ImportError:
         urllib3.disable_warnings()
     except Exception:
         pass
-
     class Spider:
         def fetch(self, url, headers=None, **kw):
             timeout = kw.pop('timeout', 15)
             r = _rq.get(url, headers=headers, timeout=timeout, verify=False, **kw)
             r.encoding = 'utf-8'
             return r
-
 from urllib.parse import quote, urlencode
-
-
-# ============================================================
-# 常量
-# ============================================================
-
 HOST = "https://www.sasa01.cc"
 UA = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
-
-# ===== 7大主分类 =====
 CLASSES = [
     {"type_name": "电影", "type_id": "dianyingl"},
     {"type_name": "电视剧", "type_id": "dianshic"},
@@ -56,8 +31,6 @@ CLASSES = [
     {"type_name": "影视解说", "type_id": "yingshic"},
     {"type_name": "短剧", "type_id": "duanjuc"},
 ]
-
-# ===== 子分类分组 (用于"类型"筛选) =====
 SUB_CATEGORIES = {
     "dianyingl": [
         {"n": "全部", "v": ""},
@@ -139,8 +112,6 @@ SUB_CATEGORIES = {
         {"n": "战神", "v": "duanjuc/zhanshenc"},
     ],
 }
-
-# ===== 地区筛选器 =====
 _AREA_FILTER = {"key": "area", "name": "地区", "value": [
     {"n": "全部", "v": ""},
     {"n": "国语", "v": "国语"},
@@ -154,8 +125,6 @@ _AREA_FILTER = {"key": "area", "name": "地区", "value": [
     {"n": "普通话", "v": "普通话"},
     {"n": "其它", "v": "其它"},
 ]}
-
-# ===== 年份筛选器 =====
 _YEAR_FILTER = {"key": "year", "name": "年份", "value": [
     {"n": "全部", "v": ""},
     {"n": "2026", "v": "2026"},
@@ -170,14 +139,10 @@ _YEAR_FILTER = {"key": "year", "name": "年份", "value": [
     {"n": "2017", "v": "2017"},
     {"n": "2016", "v": "2016"},
 ]}
-
-# ===== 排序筛选器 =====
 _ORDER_FILTER = {"key": "order", "name": "排序", "value": [
     {"n": "最新", "v": "最新更新"},
     {"n": "评分", "v": "评分"},
 ]}
-
-# ===== 构建筛选器 =====
 FILTERS = {}
 for c in CLASSES:
     parent = c["type_id"]
@@ -188,11 +153,6 @@ for c in CLASSES:
         _YEAR_FILTER,
         _ORDER_FILTER,
     ]
-
-
-# ============================================================
-# 预编译正则
-# ============================================================
 RE_ARTICLE = re.compile(r'<article[^>]*>(.*?)</article>', re.S)
 RE_MOVIE_HREF = re.compile(r'href="/movie/([^"]+\.html)"')
 RE_PLAY_HREF = re.compile(r'href="(/play/[^"]+)"')
@@ -228,37 +188,25 @@ RE_M3U8 = re.compile(r'https?://[^\s"\'<>]+\.m3u8[^\s"\'<>]*')
 RE_MEDIA_JS = re.compile(
     r'(?:url|src|source|file|playUrl|play_url)\s*[:=]\s*["\']([^"\']+\.(?:m3u8|mp4|flv)[^"\']*)["\']', re.I)
 RE_MEDIA_RAW = re.compile(r'(https?://[^\s"\'<>]+\.(?:m3u8|mp4|flv)(?:\?[^\s"\'<>]*)?)')
-
-
-# ============================================================
-# Spider 主类
-# ============================================================
-
 class Spider(Spider):
-
     def getName(self):
         return "夏日影院"
-
     def init(self, extend=""):
         if isinstance(extend, list):
             self.extend = ""
         else:
             self.extend = extend or ""
-
         self.header = {
             "User-Agent": UA,
             "Referer": HOST + "/",
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", "Accept-Encoding": "gzip, deflate", "Accept-Language": "zh-CN,zh;q=0.9",
         }
-
         self._home_cache = []
         self._home_cache_time = 0
-        self._page_cache = {}       # 页面缓存
+        self._page_cache = {}
         self._page_cache_time = {}
-        self._play_cache = {}       # 播放地址缓存
+        self._play_cache = {}
         self._play_cache_time = {}
-
-    # ===== 网络工具 =====
     def _rsp_text(self, rsp):
         try:
             return rsp.text
@@ -267,15 +215,12 @@ class Spider(Spider):
                 return rsp.content.decode('utf-8', 'ignore')
             except Exception:
                 return ""
-
     def _html(self, url, referer=None, timeout=8, use_cache=True):
-        # 缓存检查
         if use_cache:
             now = time.time()
             if url in self._page_cache:
                 if now - self._page_cache_time.get(url, 0) < 300:
                     return self._page_cache[url]
-
         headers = dict(self.header)
         if referer:
             headers["Referer"] = referer
@@ -288,7 +233,6 @@ class Spider(Spider):
             return text
         except Exception:
             return ""
-
     def _html_nocache(self, url, referer=None, timeout=8):
         headers = dict(self.header)
         if referer:
@@ -298,7 +242,6 @@ class Spider(Spider):
             return self._rsp_text(rsp)
         except Exception:
             return ""
-
     def _extract_referer(self, url):
         try:
             if "://" in url:
@@ -308,12 +251,9 @@ class Spider(Spider):
         except Exception:
             pass
         return HOST + "/"
-
-    # ===== 内容字段处理 =====
     @staticmethod
     def _strip_tags(s):
         return re.sub(r'<[^>]+>', '', s or '').strip()
-
     @staticmethod
     def _fix_pic(pic):
         pic = (pic or "").strip()
@@ -324,7 +264,6 @@ class Spider(Spider):
         if pic.startswith("/"):
             return HOST + pic
         return pic
-
     @staticmethod
     def _decode_token(token):
         token = (token or "").strip()
@@ -334,19 +273,15 @@ class Spider(Spider):
             return base64.b64decode(token).decode('utf-8', 'ignore').strip()
         except Exception:
             return ""
-
     @staticmethod
     def _is_media(url):
         url = (url or "").lower()
         return ".m3u8" in url or ".mp4" in url or ".flv" in url
-
-    # ===== 卡片解析(预编译正则版) =====
     def _parse_cards(self, html):
         videos = []
         seen = set()
         if not html:
             return videos
-
         for art in RE_ARTICLE.findall(html):
             link_m = RE_MOVIE_HREF.search(art)
             if not link_m:
@@ -355,7 +290,6 @@ class Spider(Spider):
             vod_id = slug.replace('.html', '')
             if vod_id in seen:
                 continue
-
             title = ""
             for rx in (RE_H3, RE_H2, RE_H1):
                 m = rx.search(art)
@@ -368,7 +302,6 @@ class Spider(Spider):
                     title = m.group(1).strip()
             if not title:
                 continue
-
             pic = ""
             m = RE_DATA_COVER.search(art)
             if m:
@@ -377,15 +310,12 @@ class Spider(Spider):
                 m = RE_IMG_SRC.search(art)
                 if m:
                     pic = self._fix_pic(m.group(1))
-
             remark = ""
             m = RE_SMALL_YEAR.search(art)
             if m:
                 remark = m.group(1)
-
             if 'ad-click' in slug:
                 continue
-
             seen.add(vod_id)
             videos.append({
                 "vod_id": vod_id,
@@ -394,14 +324,9 @@ class Spider(Spider):
                 "vod_remarks": remark,
             })
         return videos
-
-    # ===== 提取播放线路 =====
     def _extract_lines(self, play_html):
-        """从播放页提取所有线路(code, name, token)"""
         lines = []
         seen_codes = set()
-
-        # 方式1: 从 button 标签提取
         for m in RE_PLAYER_BTN.finditer(play_html):
             code, token, name = m.group(1), m.group(2), m.group(3).strip()
             if code and code not in seen_codes:
@@ -413,8 +338,6 @@ class Spider(Spider):
                     "token": token,
                     "m3u8": decoded if self._is_media(decoded) else "",
                 })
-
-        # 方式2: 如果 button 匹配失败, 从 data 属性提取
         if not lines:
             for m in RE_PLAYER_BTN2.finditer(play_html):
                 code, token = m.group(1), m.group(2)
@@ -427,8 +350,6 @@ class Spider(Spider):
                         "token": token,
                         "m3u8": decoded if self._is_media(decoded) else "",
                     })
-
-        # 方式3: 直接从 data-player-token 属性提取
         if not lines:
             for m in RE_B64_TOKEN.finditer(play_html):
                 token = m.group(1)
@@ -441,38 +362,25 @@ class Spider(Spider):
                         "m3u8": decoded,
                     })
                     break
-
         return lines
-
-    # ============================================================
-    # 首页
-    # ============================================================
     def homeContent(self, filter):
-        return {"class": CLASSES, "filters": FILTERS}
-
+        return {"class": CLASSES, "filters": FILTERS, "list": self.homeVideoContent().get("list", [])}
     def homeVideoContent(self):
         now = int(time.time())
         if self._home_cache and now - self._home_cache_time < 300:
             return {"list": self._home_cache[:72]}
-
         html = self._html(HOST + "/", timeout=8)
         if not html:
             return {"list": []}
-
         videos = self._parse_cards(html)
         self._home_cache = videos[:72]
         self._home_cache_time = now
         return {"list": self._home_cache}
-
-    # ============================================================
-    # 分类列表
-    # ============================================================
     def categoryContent(self, tid, pg, filter, extend):
         try:
             page = int(pg or 1)
             if page < 1:
                 page = 1
-
             ext = {}
             if extend:
                 if isinstance(extend, dict):
@@ -482,7 +390,6 @@ class Spider(Spider):
                         ext = json.loads(extend)
                     except Exception:
                         ext = {}
-
             real_tid = ext.get("type", "") or tid
             url = HOST + "/movie/" + real_tid
             params = {}
@@ -496,16 +403,13 @@ class Spider(Spider):
                 params["order"] = ext["order"]
             if params:
                 url += "?" + urlencode(params)
-
             html = self._html(url, timeout=8)
             if not html:
                 return {"page": page, "pagecount": 1, "limit": 20, "total": 0, "list": []}
-
             videos = self._parse_cards(html)
             pagecount = page
             if ('page=' + str(page + 1)) in html:
                 pagecount = page + 1
-
             return {
                 "list": videos,
                 "page": page,
@@ -515,21 +419,14 @@ class Spider(Spider):
             }
         except Exception:
             return {"page": 1, "pagecount": 1, "limit": 20, "total": 0, "list": []}
-
-    # ============================================================
-    # 详情页(支持多线路)
-    # ============================================================
     def detailContent(self, ids):
         if isinstance(ids, str):
             ids = [ids]
         vod_id = str(ids[0])
-
         url = HOST + "/movie/" + vod_id + ".html"
         html = self._html(url, timeout=8)
         if not html:
             return {"list": []}
-
-        # 标题
         vod_name = ""
         m = RE_H1_ITEMPROP.search(html)
         if m:
@@ -543,8 +440,6 @@ class Spider(Spider):
             if m:
                 vod_name = m.group(1).replace(' - 夏日影院', '').replace('夏日影院', '').strip()
                 vod_name = re.sub(r'在线观看.*$', '', vod_name).strip()
-
-        # 封面
         vod_pic = ""
         for rx in (RE_DETAIL_BACKDROP, RE_DETAIL_POSTER, RE_IMG_ITEMPROP):
             m = rx.search(html)
@@ -552,8 +447,6 @@ class Spider(Spider):
                 vod_pic = self._fix_pic(m.group(1))
                 if vod_pic:
                     break
-
-        # 信息行
         meta_line = ""
         m = RE_META_LINE.search(html)
         if m:
@@ -570,8 +463,6 @@ class Spider(Spider):
                     vod_area = p
                 elif not type_name and len(p) <= 6:
                     type_name = p
-
-        # 导演/主演/简介
         vod_director = (RE_DIRECTOR.search(html) or [None, ""])[1] if RE_DIRECTOR.search(html) else ""
         m = RE_DIRECTOR.search(html)
         vod_director = m.group(1).strip() if m else ""
@@ -579,35 +470,21 @@ class Spider(Spider):
         vod_actor = m.group(1).strip() if m else ""
         m = RE_SUMMARY.search(html) or RE_SUMMARY2.search(html)
         vod_content = m.group(1).strip()[:500] if m else ""
-
-        # 提取选集列表
         episodes = []
         ep_section = RE_EP_LIST.search(html)
         if ep_section:
             episodes = RE_PLAY_LINK.findall(ep_section.group(1))
-
         if not episodes:
-            # 备用: 从完整页面提取
             episodes = RE_PLAY_LINK.findall(html)
-
         if not episodes:
             return {"list": []}
-
-        # 获取播放线路: 访问第一个播放页
         first_play_url = HOST + episodes[0][0]
         play_html = self._html(first_play_url, referer=url, timeout=8, use_cache=True)
         lines = self._extract_lines(play_html) if play_html else []
-
-        # 如果没有提取到线路, 使用默认
         if not lines:
             lines = [{"code": "default", "name": "默认线路", "token": "", "m3u8": ""}]
-
-        # 构建多线路播放列表
-        # 格式: vod_play_from = "线路A$$$线路B"
-        #        vod_play_url = "ep1$code1$play_url#ep2$code1$play_url$$$ep1$code2$play_url#ep2$code2$play_url"
         play_from_parts = []
         play_url_parts = []
-
         for line in lines:
             line_code = line["code"]
             line_name = line["name"]
@@ -619,16 +496,12 @@ class Spider(Spider):
                     continue
                 seen_eps.add(ep_url)
                 full_url = HOST + ep_url
-                # 编码: ep_name$line_code$full_url
                 ep_list.append("%s$%s$%s" % (ep_name, line_code, full_url))
-
             if ep_list:
                 play_from_parts.append(line_name)
                 play_url_parts.append("#".join(ep_list))
-
         if not play_url_parts:
             return {"list": []}
-
         vod = {
             "vod_id": vod_id,
             "vod_name": vod_name,
@@ -644,10 +517,6 @@ class Spider(Spider):
             "vod_play_url": "$$$".join(play_url_parts),
         }
         return {"list": [vod]}
-
-    # ============================================================
-    # 搜索
-    # ============================================================
     def searchContent(self, key, quick, pg="1"):
         try:
             page = int(pg or 1)
@@ -662,18 +531,11 @@ class Spider(Spider):
             return {"list": self._parse_cards(html)}
         except Exception:
             return {"list": []}
-
-    # ============================================================
-    # 播放解析(按线路选择m3u8)
-    # ============================================================
     def playerContent(self, flag, id, vipFlags):
         if not id:
             return {"parse": 0, "playUrl": "", "url": ""}
-
-        # 解析: id 格式为 "line_code$play_url" 或 "play_url"
         parts = str(id).split("$")
         if len(parts) >= 3:
-            # 格式: ep_name$line_code$play_url
             line_code = parts[-2]
             play_url = parts[-1]
         elif len(parts) == 2:
@@ -682,8 +544,6 @@ class Spider(Spider):
         else:
             line_code = ""
             play_url = parts[0]
-
-        # 缓存检查
         cache_key = line_code + "|" + play_url
         now = time.time()
         if cache_key in self._play_cache:
@@ -694,8 +554,6 @@ class Spider(Spider):
                         "parse": 0, "playUrl": "", "url": cached,
                         "header": {"User-Agent": UA, "Referer": self._extract_referer(cached)},
                     }
-
-        # 如果是直链媒体
         if self._is_media(play_url):
             is_m3u8 = ".m3u8" in play_url.lower()
             self._play_cache[cache_key] = play_url
@@ -706,38 +564,26 @@ class Spider(Spider):
                 "format": "application/x-mpegURL" if is_m3u8 else "",
                 "contentType": "application/x-mpegURL" if is_m3u8 else "",
             }
-
-        # 站内播放页: 获取对应线路的 m3u8
         if "/play/" in play_url:
             result = self._resolve_play_page(play_url, line_code, cache_key, now)
             if result:
                 return result
-
-        # 回退: 交给壳子嗅探
         return {
             "parse": 1, "playUrl": "", "url": play_url,
             "header": {"User-Agent": UA, "Referer": HOST + "/"},
         }
-
     def _resolve_play_page(self, play_url, line_code, cache_key, now):
-        """解析播放页: 按线路选择对应 m3u8"""
         html = self._html_nocache(play_url, referer=HOST + "/", timeout=8)
         if not html:
             return None
-
-        # 提取所有线路
         lines = self._extract_lines(html)
-
-        # 按线路选择 m3u8
         target_m3u8 = ""
         for line in lines:
             if line_code and line["code"] == line_code:
                 target_m3u8 = line.get("m3u8", "")
                 break
         if not target_m3u8 and lines:
-            # 没找到指定线路, 用第一个
             target_m3u8 = lines[0].get("m3u8", "")
-
         if target_m3u8 and self._is_media(target_m3u8):
             is_m3u8 = ".m3u8" in target_m3u8.lower()
             self._play_cache[cache_key] = target_m3u8
@@ -751,8 +597,6 @@ class Spider(Spider):
                 "format": "application/x-mpegURL" if is_m3u8 else "",
                 "contentType": "application/x-mpegURL" if is_m3u8 else "",
             }
-
-        # 方式2: 从页面 JS 提取媒体直链
         for rx in (RE_MEDIA_JS, RE_MEDIA_RAW):
             m = rx.search(html)
             if m:
@@ -767,8 +611,6 @@ class Spider(Spider):
                         "format": "application/x-mpegURL" if is_m3u8 else "",
                         "contentType": "application/x-mpegURL" if is_m3u8 else "",
                     }
-
-        # 方式3: iframe
         iframe_m = re.search(r'<iframe[^>]+src="([^"]+)"', html)
         if iframe_m:
             iframe_src = iframe_m.group(1)
@@ -790,31 +632,20 @@ class Spider(Spider):
                                 "format": "application/x-mpegURL" if is_m3u8 else "",
                                 "contentType": "application/x-mpegURL" if is_m3u8 else "",
                             }
-
-        # 提取失败
         return {
             "parse": 1, "playUrl": "", "url": play_url,
             "header": {"User-Agent": UA, "Referer": HOST + "/"},
         }
-
     def localProxy(self, param):
         return [200, "video/MP2T", b"", ""]
-
     def destroy(self):
         pass
-
     def close(self):
         self.destroy()
-
-
-# ==================== 自检 ====================
 if __name__ == "__main__":
     import time as _t
-
     s = Spider()
     s.init()
-
-    # 首页
     t0 = _t.time()
     home = s.homeContent(True)
     t1 = _t.time()
@@ -825,8 +656,6 @@ if __name__ == "__main__":
         for f in filters[first_key]:
             opts = [o['n'] for o in f['value']]
             print(f"  {f['name']}: {', '.join(opts[:6])}...")
-
-    # 首页卡片
     t2 = _t.time()
     hv = s.homeVideoContent()
     t3 = _t.time()
@@ -834,32 +663,22 @@ if __name__ == "__main__":
     if hv.get('list'):
         for v in hv['list'][:3]:
             print(f"  {v['vod_name']}")
-
-    # 分类
     t4 = _t.time()
     cat = s.categoryContent("dianyingl", "1", False, {})
     t5 = _t.time()
     print(f"\n[{t5-t4:.2f}s] categoryContent(电影): {len(cat.get('list', []))} 卡片")
-
-    # 筛选
     t6 = _t.time()
     cat2 = s.categoryContent("dianyingl", "1", True, {"type": "dianyingl/xijuc", "year": "2024"})
     t7 = _t.time()
     print(f"[{t7-t6:.2f}s] categoryContent(电影→喜剧+2024): {len(cat2.get('list', []))} 卡片")
-
-    # 短剧
     t8 = _t.time()
     cat3 = s.categoryContent("duanjuc", "1", True, {})
     t9 = _t.time()
     print(f"[{t9-t8:.2f}s] categoryContent(短剧): {len(cat3.get('list', []))} 卡片")
-
-    # 搜索
     t10 = _t.time()
     search = s.searchContent("好人", False, "1")
     t11 = _t.time()
     print(f"\n[{t11-t10:.2f}s] searchContent(好人): {len(search.get('list', []))} 结果")
-
-    # 详情+播放(多线路)
     if hv.get('list'):
         first_id = hv['list'][0]['vod_id']
         print(f"\ndetailContent (ID={first_id}):")
@@ -874,7 +693,6 @@ if __name__ == "__main__":
             print(f"  director: {d.get('vod_director', '')[:30]}")
             print(f"  actor: {d.get('vod_actor', '')[:30]}...")
             print(f"  content: {d.get('vod_content', '')[:40]}...")
-
             play_from = d.get('vod_play_from', '').split('$$$')
             play_urls = d.get('vod_play_url', '').split('$$$')
             print(f"  线路数: {len(play_from)}")
@@ -883,8 +701,6 @@ if __name__ == "__main__":
                 print(f"    线路{i+1} [{pf}]: {len(eps)} 集")
                 if eps:
                     print(f"      first: {eps[0][:60]}...")
-
-            # 测试播放
             if play_urls:
                 first_ep = play_urls[0].split('#')[0]
                 ep_url = first_ep.split('$')[-1]
@@ -896,14 +712,10 @@ if __name__ == "__main__":
                 print(f"[{t15-t14:.2f}s]")
                 print(f"  parse: {player.get('parse')}")
                 print(f"  url: {player.get('url', '')[:80]}...")
-
-                # 缓存命中
                 t16 = _t.time()
                 player2 = s.playerContent(play_from[0], first_ep, [])
                 t17 = _t.time()
                 print(f"[{t17-t16:.3f}s] (缓存)")
-
-    # 测试电视剧多集
     print("\n=== TV series test ===")
     t18 = _t.time()
     cat_tv = s.categoryContent("dianshic", "1", False, {})
@@ -926,5 +738,4 @@ if __name__ == "__main__":
                 if eps:
                     print(f"      first: {eps[0][:60]}...")
                     print(f"      last:  {eps[-1][:60]}...")
-
     print("\nOK - 全部接口正常")

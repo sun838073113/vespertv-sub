@@ -1,37 +1,33 @@
-# -*- coding: utf-8 -*-
-# 大马猴影视 - x-client播放线路修复版
-# 适配绿豆 TVBox / OK影视
-# 分类接口: /api.php/web/filter/vod?type_id=23/22/24/25&page=1&sort=hits
-# 详情接口: /api.php/web/vod/get_detail?vod_id=xxx
-# 聚合线路: /api.php/web/internal/search_aggregate?vod_id=xxx  优先提取 m3u8 直链
-
 import sys
 sys.path.append('..')
-
 import json
 import re
+import hashlib
+import os
+import time
 from urllib.parse import urlencode, quote
 from html.parser import HTMLParser
-from base.spider import Spider
-
-
+try:
+    from base.spider import Spider
+except ImportError:
+    import requests as _rq
+    class Spider(object):
+        def fetch(self, url, headers=None, **kw):
+            kw.pop('timeout', None)
+            r = _rq.get(url, headers=headers, timeout=12, **kw)
+            r.encoding = 'utf-8'
+            return r
 class _HTMLTextExtractor(HTMLParser):
     def __init__(self):
         super().__init__()
         self._text = []
-
     def handle_data(self, data):
         self._text.append(data)
-
     def get_text(self):
         return ''.join(self._text)
-
-
 class Spider(Spider):
     def __init__(self):
         self.host = 'https://dmhyy.com'
-        # 大马猴真实分类 ID 来自网页 /type/xx 和 XHR 返回：
-        # /type/23 电影，/type/22 剧集，/type/24 动漫，/type/25 综艺
         self.classes = [
             {'type_id': '23', 'type_name': '电影'},
             {'type_id': '22', 'type_name': '剧集'},
@@ -39,7 +35,6 @@ class Spider(Spider):
             {'type_id': '25', 'type_name': '综艺'},
         ]
         self.web_sign = ''
-
     def init(self, extend=''):
         try:
             if extend:
@@ -55,43 +50,47 @@ class Spider(Spider):
         except Exception:
             pass
         return None
-
     def _ensure_ready(self):
         if not getattr(self, 'host', ''):
             self.host = 'https://dmhyy.com'
         self.host = self.host.rstrip('/')
-
     def getName(self):
         return '大马猴影视'
-
     def destroy(self):
         pass
-
     def isVideoFormat(self, url):
-        # 选集字符串中经常是 .m3u8#下一集，不能只判断 ? 或结尾。
         return bool(re.search(r'\.(m3u8|mp4|flv|mkv|avi)(\?|#|$|\s)', str(url or ''), re.I))
-
     def manualVideoCheck(self):
         return False
-
     def localProxy(self, param):
         return None
-
     def _headers(self, referer=''):
         self._ensure_ready()
+        aid = 'cde75dbd61ce274e07e8ce29'
+        finger = '505a0e62069a061e07698eb4b6327d88'
+        sk = '9b1fccddb6f8e1b385de7e6e736e050144a7f3a208130fff'
+        ts = str(int(time.time() * 1000))
+        nonce = os.urandom(16).hex()
+        raw = 'finger=%s&id=%s&nonce=%s&sk=%s&time=%s&v=1' % (finger, aid, nonce, sk, ts)
+        sign = hashlib.sha256(raw.encode('utf-8')).hexdigest().upper()
         headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36',
             'Accept': 'application/json, text/plain, */*',
+            'Accept-Encoding': 'gzip, deflate',
             'Accept-Language': 'zh-CN,zh;q=0.9',
             'Referer': referer or (self.host + '/'),
             'x-platform': 'web',
+            'X-Client': 'YOUR_PUBLIC_CLIENT_ID',
+            'x-aid': aid,
+            'x-ave': '1',
+            'x-time': ts,
+            'x-nonc': nonce,
+            'x-sign': sign,
             'x-requested-with': 'XMLHttpRequest',
         }
-        # 云朵站需要 web-sign；大马猴当前播放页 XHR 不需要。若 ext 显式提供则带上。
         if getattr(self, 'web_sign', ''):
             headers['web-sign'] = self.web_sign
         return headers
-
     def _api_get(self, path, params=None, referer=''):
         self._ensure_ready()
         params = params or {}
@@ -107,13 +106,11 @@ class Spider(Spider):
             return json.loads(text)
         except Exception:
             return {}
-
     def _clean_text(self, s):
         s = str(s or '')
         s = re.sub(r'<[^>]+>', ' ', s)
         s = s.replace('&nbsp;', ' ')
         return re.sub(r'\s+', ' ', s).strip()
-
     def _html2text(self, html):
         try:
             p = _HTMLTextExtractor()
@@ -121,7 +118,6 @@ class Spider(Spider):
             return self._clean_text(p.get_text())
         except Exception:
             return self._clean_text(html)
-
     def _as_list(self, data):
         if isinstance(data, list):
             return data
@@ -135,7 +131,6 @@ class Spider(Spider):
                     if vv:
                         return vv
         return []
-
     def _vod_item(self, item):
         if not isinstance(item, dict):
             return None
@@ -158,7 +153,6 @@ class Spider(Spider):
             'type_name': self._clean_text(item.get('type_name') or cls or ''),
             'vod_area': self._clean_text(area),
         }
-
     def _vod_list(self, data):
         arr = self._as_list(data)
         out = []
@@ -172,12 +166,7 @@ class Spider(Spider):
             seen.add(v['vod_id'])
             out.append(v)
         return out
-
-
     def _category_match(self, item, real_tid):
-        """大马猴的接口即使传 type_id=22，也会混入电影/动漫/综艺。
-        所以必须在脚本内按真实 type_id/type_name 再过滤一次，避免所有分类显示相同内容。
-        """
         if not isinstance(item, dict):
             return False
         real_tid = str(real_tid)
@@ -200,44 +189,32 @@ class Spider(Spider):
         if real_tid == '25':
             return '综艺' in text or '真人秀' in text
         return True
-
     def _filter_items_by_category(self, data, real_tid):
         arr = self._as_list(data)
         return [x for x in arr if self._category_match(x, real_tid)]
-
     def homeContent(self, filter):
-        return {'class': self.classes, 'filters': {}}
-
+        return {'class': self.classes, 'filters': {}, 'list': self.homeVideoContent().get('list', [])}
     def homeVideoContent(self):
-        # 用电影热门做首页推荐。
         j = self._api_get('/api.php/web/filter/vod', {
             'type_id': '23',
             'page': '1',
             'sort': 'hits'
         }, self.host + '/type/23')
         return {'list': self._vod_list(j)}
-
     def categoryContent(self, tid, pg, filter, extend):
         self._ensure_ready()
         page = str(pg or '1')
         sort = 'hits'
         if isinstance(extend, dict):
             sort = extend.get('sort') or extend.get('by') or sort
-
-        # 真实 XHR 分类接口。注意大马猴不是 1/2/3/4，而是 23/22/24/25。
-        # 这里保留一个兼容映射，防止旧配置或壳缓存还传入 1/2/3/4。
         tid_map = {'1': '23', '2': '22', '3': '24', '4': '25'}
         real_tid = tid_map.get(str(tid), str(tid))
-        # 大马猴接口会混入其它分类，必须本地二次过滤。
         j = self._api_get('/api.php/web/filter/vod', {
             'type_id': real_tid,
             'page': page,
             'sort': sort
         }, self.host + '/type/' + real_tid)
-
         filtered_items = self._filter_items_by_category(j, real_tid)
-
-        # 如果当前页过滤后太少，补抓后面 2 页同分类资源，避免分类页空白。
         try:
             cur_page = int(page)
         except Exception:
@@ -257,7 +234,6 @@ class Spider(Spider):
                         filtered_items.append(item)
                 if len(filtered_items) >= 24:
                     break
-
         videos = self._vod_list(filtered_items)
         pagecount = 1
         total = len(videos)
@@ -266,7 +242,6 @@ class Spider(Spider):
             pagecount = int(j.get('pageCount') or j.get('pagecount') or (cur_page + 1 if videos else cur_page))
             total = int(j.get('total') or total)
             limit = int(j.get('limit') or limit)
-
         return {
             'list': videos,
             'page': cur_page,
@@ -274,17 +249,15 @@ class Spider(Spider):
             'limit': limit,
             'total': total
         }
-
     def searchContent(self, key, quick, pg='1'):
         self._ensure_ready()
         wd = str(key or '').strip()
         page = str(pg or '1')
         if not wd:
             return {'list': [], 'page': int(page)}
-
-        # 真实网页搜索接口（其余候选接口均 404/无效）
         paths = [
-            ('/api.php/web/search/index', {'wd': wd, 'page': page}),
+            ('/api.php/web/search/index', {'wd': wd, 'page': page, 'limit': '15'}),
+            ('/api.php/web/external_search/search', {'keyword': wd}),
         ]
         for path, params in paths:
             j = self._api_get(path, params, self.host + '/search?keyword=' + quote(wd))
@@ -292,31 +265,27 @@ class Spider(Spider):
             if videos:
                 return {'list': videos, 'page': int(page)}
         return {'list': [], 'page': int(page)}
-
     def _first_detail(self, ids):
         vid = str(ids[0] if isinstance(ids, list) else ids)
         j = self._api_get('/api.php/web/vod/get_detail', {'vod_id': vid}, self.host + '/play/' + vid)
         arr = self._as_list(j)
         return (arr[0] if arr else {}), j
-
-    def _aggregate_sources(self, vid):
-        # 真实播放页会请求这个聚合接口，里面有很多站外直链 m3u8。必须使用 /play/vid referer 和 x-client。
+    def _aggregate_sources(self, vid, name=''):
         paths = [
-            '/api.php/web/internal/search_aggregate',
-            '/api.php/web/search_aggregate',
+            ('/api.php/web/internal/search_aggregate', {'vod_id': str(vid)}),
         ]
-        for path in paths:
-            j = self._api_get(path, {'vod_id': str(vid)}, self.host + '/play/' + str(vid))
+        if name:
+            paths.append(('/api.php/web/internal/search_aggregate', {'name': str(name)}))
+        for path, params in paths:
+            j = self._api_get(path, params, self.host + '/play/' + str(vid))
             arr = self._as_list(j)
             if arr:
                 return arr
         return []
-
     def _line_rank(self, src):
         name = str(src.get('site_name') or src.get('external_display_name') or src.get('vod_play_from') or '').lower()
         from_code = str(src.get('vod_play_from') or src.get('external_play_from') or '').lower()
         url = str(src.get('vod_play_url') or '')
-        # 只要线路里已经是 m3u8/mp4，就按直链线路优先；decode_status 不再作为过滤条件。
         if re.search(r'\.(m3u8|mp4|flv)(\?|#|$|\s)', url, re.I):
             if '暴风' in name or 'bfzy' in from_code:
                 return 1
@@ -332,11 +301,9 @@ class Spider(Spider):
         if int(src.get('decode_status') or 0) == 0:
             return 50
         return 99
-
     def _build_sources(self, vid, detail):
         sources = []
         seen = set()
-
         def add_source(name, play_url):
             name = self._clean_text(name or '')
             play_url = str(play_url or '').strip()
@@ -347,17 +314,13 @@ class Spider(Spider):
                 return
             seen.add(key)
             sources.append((name, play_url))
-
-        # 1. 优先用真实聚合接口，它返回的是可直接播放的 m3u8 线路。
-        #    这类线路比 get_detail 里的 JD/腾讯编码线路更适合 TVBox。
-        agg = self._aggregate_sources(vid)
+        agg = self._aggregate_sources(vid, detail.get('vod_name') or '')
         if agg:
             agg = sorted(agg, key=self._line_rank)
             for src in agg:
                 play_url = str(src.get('vod_play_url') or '').strip()
                 if not play_url:
                     continue
-                # 只优先加入直链线路，避免详情页无播放器或线路过多卡死。
                 if not re.search(r'\.(m3u8|mp4|flv)(\?|#|$|\s)', play_url, re.I):
                     continue
                 line_name = (
@@ -370,8 +333,6 @@ class Spider(Spider):
                 add_source(line_name, play_url)
                 if len(sources) >= 4:
                     break
-
-        # 2. 兜底：从 get_detail 里只提取含 m3u8/mp4 的线路，过滤 JD/QQ 这类需二次解析的超长线路。
         pf = str(detail.get('vod_play_from') or '')
         pu = str(detail.get('vod_play_url') or '')
         if pf and pu and len(sources) < 2:
@@ -386,38 +347,31 @@ class Spider(Spider):
                 add_source(f, u)
                 if len(sources) >= 4:
                     break
-
-        # 3. 最后兜底：如果完全没有直链，再少量加入解析线路。
         if not sources and pf and pu:
             froms = pf.split('$$$')
             urls = pu.split('$$$')
             for idx, f in enumerate(froms[:3]):
                 u = urls[idx] if idx < len(urls) else ''
                 add_source(f, u)
-
         return sources
-
     def detailContent(self, ids):
         self._ensure_ready()
         if not ids:
             return {'list': []}
         vid = str(ids[0])
         detail, raw = self._first_detail([vid])
-
         if not detail:
             agg = self._aggregate_sources(vid)
             if agg:
                 detail = agg[0]
             else:
                 return {'list': []}
-
         area = detail.get('vod_area', '')
         cls = detail.get('vod_class', '')
         if isinstance(area, list):
             area = ','.join([str(x) for x in area if x])
         if isinstance(cls, list):
             cls = ','.join([str(x) for x in cls if x])
-
         sources = self._build_sources(vid, detail)
         vod = {
             'vod_id': vid,
@@ -434,14 +388,11 @@ class Spider(Spider):
             'vod_play_url': '$$$'.join([x[1] for x in sources]),
         }
         return {'list': [vod]}
-
     def playerContent(self, flag, id, vipFlags):
         self._ensure_ready()
         url = str(id or '').strip()
         if not url:
             return {'parse': 0, 'url': ''}
-
-        # 直链直接播放
         if url.startswith('http') and self.isVideoFormat(url):
             return {
                 'parse': 0,
@@ -452,8 +403,6 @@ class Spider(Spider):
                     'Referer': self.host + '/'
                 }
             }
-
-        # 官方站外编码线路尝试用 decode 接口解析
         decode_candidates = [
             ('/api.php/web/decode/url', {'url': url}),
             ('/api.php/web/decode/url', {'play_url': url}),
@@ -472,7 +421,6 @@ class Spider(Spider):
             elif isinstance(j, dict):
                 final_url = j.get('url') or j.get('play_url') or ''
                 headers = j.get('header') or j.get('headers') or {}
-
             if final_url:
                 return {
                     'parse': 0 if self.isVideoFormat(final_url) else 1,
@@ -480,10 +428,6 @@ class Spider(Spider):
                     'url': final_url,
                     'header': headers or {'User-Agent': 'Mozilla/5.0', 'Referer': self.host + '/'}
                 }
-
-        # 腾讯/优酷/爱奇艺等网页地址交给壳解析
         if re.search(r'(v\.qq\.com|youku\.com|iqiyi\.com|mgtv\.com|bilibili\.com)', url, re.I):
             return {'parse': 1, 'jx': 1, 'url': url}
-
-        # 其它未知地址也交给壳解析
         return {'parse': 1, 'jx': 1, 'url': url}

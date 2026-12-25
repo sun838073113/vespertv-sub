@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+                       
 """
 山水影院 Spider – 最终修复版（剧集排序修复 + 集数命名修正）
 站点: http://www.shanxihighway.com/
@@ -29,9 +29,9 @@ except ImportError:
             r = _rq.get(url, headers=headers, timeout=timeout, verify=False, **kw)
             return r
 
-# ============================================================
-# 常量配置
-# ============================================================
+                                                              
+      
+                                                              
 
 BASE_URL = "http://www.shanxihighway.com"
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
@@ -62,7 +62,7 @@ CACHE_HOME_TTL = 300
 CACHE_CATEGORY_TTL = 300
 CACHE_DETAIL_TTL = 1800
 
-# 预编译正则
+       
 _RE_LI_BLOCK = re.compile(r'<li\s+[^>]*class="[^"]*pic-list-hover[^"]*"[^>]*>(.*?)</li>', re.DOTALL)
 _RE_PIC_IMG_HREF = re.compile(r'<a\s+class="pic-img"\s+href="([^"]+)"')
 _RE_WEIHU_HREF = re.compile(r'<a[^>]*href="(/weihu/\d+\.html)"')
@@ -87,9 +87,9 @@ _RE_LAST_PAGE = re.compile(r'/show/\d+--------(\d+)---\.html')
 _RE_NUM_FRAC = re.compile(r'class="num">(\d+)/(\d+)<')
 _RE_TOTAL_JS = re.compile(r'let total = (\d+)')
 
-# ============================================================
-# Spider 主类
-# ============================================================
+                                                              
+           
+                                                              
 
 class Spider(Spider):
 
@@ -102,6 +102,7 @@ class Spider(Spider):
             "Referer": BASE_URL + "/",
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
             "Accept-Language": "zh-CN,zh;q=0.9",
+            "Accept-Encoding": "gzip, deflate",
         }
         self._debug = False
         self._cache = {'home': {}, 'category': {}, 'detail': {}}
@@ -134,8 +135,8 @@ class Spider(Spider):
             if referer:
                 headers["Referer"] = referer
             rsp = self.fetch(url, headers=headers, timeout=timeout)
-            if rsp.encoding is None:
-                rsp.encoding = rsp.apparent_encoding or 'utf-8'
+            if not rsp.encoding or rsp.encoding.lower() in ('iso-8859-1','latin-1'):
+                rsp.encoding = 'utf-8'
             return rsp.text
         except Exception as e:
             self._log(f"请求失败 {url}: {str(e)}")
@@ -179,16 +180,16 @@ class Spider(Spider):
             return "芒果"
         return key
 
-    # ---------- 集数提取（增强版） ----------
+                                     
     def _extract_ep_number(self, url):
         """从播放页URL提取真实集数，支持多种格式"""
         if not url:
             return None
-        # 匹配 /bofang/数字-数字-数字.html 或 /bofang/数字-数字.html
+                                                       
         m = re.search(r'/bofang/\d+-\d+-(\d+)\.html', url)
         if m:
             return int(m.group(1))
-        # 匹配任意 -数字.html （可能带参数）
+                               
         m = re.search(r'-(\d+)\.html', url)
         if m and m.group(1).isdigit():
             return int(m.group(1))
@@ -223,14 +224,14 @@ class Spider(Spider):
             })
         return items
 
-    # ----------------------------------------------------------
-    # 核心：提取播放源并排序（修复倒序问题）
-    # ----------------------------------------------------------
+                                                                
+                         
+                                                                
     def _extract_play_from_html(self, html_txt):
         from_list, url_list = [], []
 
         try:
-            # 1) 线路名
+                    
             tab_matches = _RE_TAB.findall(html_txt)
             gico_map = {}
             for m in re.finditer(
@@ -259,22 +260,22 @@ class Spider(Spider):
                     display = f"线路{num}"
                 line_names.append((num, display))
 
-            # 2) 提取剧集并排序
+                        
             ul_matches = _RE_UL.findall(html_txt)
             ep_by_num = {}
             for num, ul_content in ul_matches:
                 eps = _RE_EP_LINK.findall(ul_content)
-                ep_list_raw = []  # 存储 (ep_num, display_name, full_url)
+                ep_list_raw = []                                       
 
                 for idx, (href, raw_ep_name) in enumerate(eps, 1):
                     ep_name = self._strip_tags(raw_ep_name).strip()
                     ep_num = self._extract_ep_number(href)
 
-                    # ---- 集名修正 ----
+                                    
                     if ep_num is not None:
                         ep_name = f"第{ep_num}集"
                     else:
-                        # 检查显示名是否为纯数字
+                                     
                         digit_match = re.match(r'^(\d+)$', ep_name)
                         if digit_match:
                             ep_name = f"第{int(digit_match.group(1))}集"
@@ -283,7 +284,7 @@ class Spider(Spider):
                             if num_m:
                                 ep_name = f"第{int(num_m.group(1))}集"
                         else:
-                            # 保留非数字特殊名称（如“花絮”），否则用序号
+                                                    
                             if ep_name and not re.match(r'^\d+$', ep_name) and len(ep_name) < 20:
                                 pass
                             else:
@@ -291,15 +292,15 @@ class Spider(Spider):
                     full_url = urljoin(BASE_URL, href)
                     ep_list_raw.append((ep_num, ep_name, full_url))
 
-                # ---- 关键：按数字升序排序 ----
+                                      
                 try:
                     ep_list_raw.sort(key=lambda x: (x[0] is None, x[0] if x[0] is not None else float('inf')))
                 except Exception:
-                    pass  # 排序失败则保持原序
+                    pass             
                 ep_list = [f"{name}${url}" for _, name, url in ep_list_raw]
                 ep_by_num[num] = ep_list
 
-            # 组装
+                
             if line_names and ep_by_num:
                 for num, display in line_names:
                     eps = ep_by_num.get(num, [])
@@ -310,8 +311,8 @@ class Spider(Spider):
                     self._log(f"✅ 线路提取成功（已排序）: {from_list}")
                     return from_list, url_list
 
-            # ---------- 备用策略（保持原样） ----------
-            # JSON 变量
+                                              
+                     
             json_patterns = [
                 r'var\s+player_?\w*\s*=\s*({[^;]+})',
                 r'var\s+play_?\w*\s*=\s*({[^;]+})',
@@ -335,7 +336,7 @@ class Spider(Spider):
                     except Exception:
                         continue
 
-            # 直接赋值变量
+                    
             mf = re.search(r'vod_play_from\s*=\s*["\']([^"\']+)["\']', html_txt)
             mu = re.search(r'vod_play_url\s*=\s*["\']([^"\']+)["\']', html_txt)
             if mf and mu:
@@ -347,7 +348,7 @@ class Spider(Spider):
                     mapped = [self._get_line_name(f.strip()) for f in f_list]
                     return mapped, u_list
 
-            # 通用播放列表兜底
+                      
             ul_patterns = [
                 r'<ul[^>]*class="[^"]*(?:playlist|play_list|play-list)[^"]*"[^>]*>(.*?)</ul>',
                 r'<div[^>]*class="[^"]*(?:playlist)[^"]*"[^>]*>.*?<ul>(.*?)</ul>',
@@ -364,7 +365,7 @@ class Spider(Spider):
                             eps.append(f"{ep_name}${full_url}")
                         return ["默认线路"], ["#".join(eps)]
 
-            # 直链
+                
             all_media = _RE_MEDIA.findall(html_txt)
             if all_media:
                 unique = list(dict.fromkeys(all_media))
@@ -375,9 +376,9 @@ class Spider(Spider):
 
         return from_list, url_list
 
-    # ----------------------------------------------------------
-    # 详情页
-    # ----------------------------------------------------------
+                                                                
+         
+                                                                
     def detailContent(self, ids):
         try:
             if isinstance(ids, str):
@@ -403,7 +404,7 @@ class Spider(Spider):
 
             decoded = html.unescape(html_txt)
 
-            # 标题
+                
             title = ""
             t1 = _RE_H1.search(decoded)
             if t1:
@@ -415,7 +416,7 @@ class Spider(Spider):
             if not title:
                 title = "未知影片"
 
-            # 图片
+                
             pic = ""
             p1 = re.search(r'<img[^>]*class="[^"]*lazyload[^"]*"[^>]*data-original="([^"]+)"[^>]*>', decoded)
             if not p1:
@@ -426,7 +427,7 @@ class Spider(Spider):
                 pic = p1.group(1)
             pic = self._clean_url(pic)
 
-            # 简介
+                
             content = ""
             c1 = re.search(r'<p[^>]*class="[^"]*txt-hidden[^"]*"[^>]*>\s*<span\s+class="text-muted">\s*简介[:：]?\s*</span>(.*?)</p>', decoded, re.DOTALL)
             if not c1:
@@ -440,7 +441,7 @@ class Spider(Spider):
                 if c2:
                     content = self._strip_tags(c2.group(1))[:500]
 
-            # 演员
+                
             actor = ""
             a1 = re.search(r'<span\s+class="text-muted">\s*主演[:：]?\s*</span>(.*?)(?:</div>|<div)', decoded, re.DOTALL)
             if a1:
@@ -451,7 +452,7 @@ class Spider(Spider):
                 if a2:
                     actor = self._strip_tags(a2.group(1))
 
-            # 导演
+                
             director = ""
             d1 = re.search(r'<span\s+class="text-muted">\s*导演[:：]?\s*</span>(.*?)(?:</div>|<div)', decoded, re.DOTALL)
             if d1:
@@ -462,7 +463,7 @@ class Spider(Spider):
                 if d2:
                     director = self._strip_tags(d2.group(1))
 
-            # 类型、年份、地区
+                      
             type_name = ""
             ty1 = re.search(r'<span\s+class="text-muted">\s*类型[:：]?\s*</span>\s*<a[^>]*>([^<]+)</a>', decoded)
             if ty1:
@@ -484,7 +485,7 @@ class Spider(Spider):
                 if not area:
                     area = ""
 
-            # 提取播放源（已包含排序）
+                          
             from_list, url_list = self._extract_play_from_html(html_txt)
 
             if from_list and url_list:
@@ -517,11 +518,15 @@ class Spider(Spider):
             self._log(f"detailContent 异常: {str(e)}")
             return {"list": []}
 
-    # ----------------------------------------------------------
-    # 首页
-    # ----------------------------------------------------------
+                                                                
+        
+                                                                
     def homeContent(self, filter):
-        return {"class": CLASSES, "filters": {}}
+        try:
+            lst = self.homeVideoContent().get("list", [])
+        except Exception:
+            lst = []
+        return {"class": CLASSES, "filters": {}, "list": lst}
 
     def homeVideoContent(self):
         try:
@@ -529,7 +534,7 @@ class Spider(Spider):
             if cached:
                 return {"list": cached[:72]}
 
-            html_txt = self._fetch_html(BASE_URL + "/")
+            html_txt = self._fetch_html(BASE_URL + "/", timeout=6)
             if not html_txt:
                 return {"list": []}
 
@@ -547,9 +552,9 @@ class Spider(Spider):
             self._log(f"homeVideoContent 异常: {str(e)}")
             return {"list": []}
 
-    # ----------------------------------------------------------
-    # 分类
-    # ----------------------------------------------------------
+                                                                
+        
+                                                                
     def categoryContent(self, tid, pg, filter, extend):
         try:
             page = int(pg or 1)
@@ -605,9 +610,9 @@ class Spider(Spider):
             self._log(f"categoryContent 异常: {str(e)}")
             return {"page": 1, "pagecount": 1, "limit": 20, "total": 0, "list": []}
 
-    # ----------------------------------------------------------
-    # 搜索
-    # ----------------------------------------------------------
+                                                                
+        
+                                                                
     def searchContent(self, key, quick, pg="1"):
         try:
             page = int(pg or 1)
@@ -625,9 +630,9 @@ class Spider(Spider):
             self._log(f"searchContent 异常: {str(e)}")
             return {"list": []}
 
-    # ----------------------------------------------------------
-    # 播放
-    # ----------------------------------------------------------
+                                                                
+        
+                                                                
     def playerContent(self, flag, id, vipFlags):
         try:
             if not id:

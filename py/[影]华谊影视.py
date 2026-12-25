@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-# 华谊影视 TVBox spider — 协议逆向完整版
 import json
 import re
 import sys
@@ -36,7 +34,6 @@ _e = base64.b64encode(AES.new(PW_SAFE, AES.MODE_ECB).encrypt(pad(
 _e2 = base64.b64encode(_e.encode()).decode()
 SAFECODE = (_e2[:16] + _e2[-16:]).upper()
 
-
 def _varint(n):
     b = b''
     while True:
@@ -47,13 +44,11 @@ def _varint(n):
         else:
             return b + bytes([x])
 
-
 def _f(num, wire, payload):
     t = _varint((num << 3) | wire)
     if wire == 2:
         return t + _varint(len(payload)) + payload
     return t + payload
-
 
 def _pb(buf):
     out = []
@@ -85,11 +80,9 @@ def _pb(buf):
             i += 1
     return out
 
-
 def _rnd(k):
     CH = string.ascii_letters + string.digits
     return ''.join(random.sample(list(CH), k - 1)) + '='
-
 
 class Spider(_Base):
     HOST_NAME = '华谊影视'
@@ -104,12 +97,20 @@ class Spider(_Base):
         self._rsa1 = PKCS1_v1_5.new(RSA.import_key(base64.b64decode(PUB1_B64)))
         self._rsa2 = None
         self._token = ''
-        self._login()
-        self._zone()
+        try:
+            self._login()
+        except Exception:
+            self._token = ''
+        try:
+            self._zone()
+        except Exception:
+            self._rsa2 = None
 
     def _http(self, url, data=None, headers=None):
-        req = urllib.request.Request(url, data=data, headers=headers or {})
-        return urllib.request.urlopen(req, timeout=25).read()
+        hh = dict(headers or {})
+        hh.setdefault('Accept-Encoding', 'gzip, deflate')
+        req = urllib.request.Request(url, data=data, headers=hh)
+        return urllib.request.urlopen(req, timeout=8).read()
 
     def _login(self):
         try:
@@ -206,7 +207,12 @@ class Spider(_Base):
                     {'type_id': '27', 'type_name': '短剧'},
                     {'type_id': '28', 'type_name': '漫剧'}]
         cats.append({'type_id': 'history', 'type_name': '最近在看'})
-        return {'class': cats}
+        lst = []
+        try:
+            lst = self.homeVideoContent().get('list', [])
+        except Exception:
+            lst = []
+        return {'class': cats, 'list': lst}
 
     def homeVideoContent(self):
         return {'list': self._list('page=1&pagesize=24')}
@@ -311,7 +317,7 @@ class Spider(_Base):
             dd = _pb(data)
             for fn, wt, v in dd:
                 if fn == 0 or fn > 100:
-                    break  # protobuf 错位起点, 之后全是字符串碎片(乱码源)
+                    break
                 if fn == 9 and wt == 2 and 'vod_name' not in out:
                     out['vod_name'] = v.decode('utf-8', 'replace')
                 elif fn == 1 and wt == 2 and 'vod_area' not in out:
@@ -333,7 +339,6 @@ class Spider(_Base):
                         out['vod_pic'] = next(
                             (u for u in cands if u.startswith('https')),
                             cands[0])
-            # 演员兜底: f16/f25 无值时从错位块的干净中文串提取
             if 'vod_actor' not in out:
                 for fn, wt, v in dd:
                     if fn == 0 and wt == 2:
@@ -345,7 +350,6 @@ class Spider(_Base):
                         if cand:
                             out['vod_actor'] = ','.join(cand[:6])
                             break
-            # f29 分集: 详情响应 _pb 会错位, 用原始 0xEA01 tag 扫描
             eps = []
             pos = 0
             n = len(data)
@@ -385,7 +389,6 @@ class Spider(_Base):
                         src_cn = v3_.decode('utf-8', 'replace')
                 if not pth:
                     continue
-                # 集名归一化: "第01集"/"第01集完结"→"1"
                 mm = re.match(r'^第?0*(\d{1,4})[集话期](?:完结)?$', title)
                 if mm:
                     title = mm.group(1)
@@ -404,7 +407,6 @@ class Spider(_Base):
                         {'vodPlayFrom': src, 'playUrl': pth},
                         separators=(',', ':')).encode()).decode()
                 lines[line].append('%s$%s' % (title or '正片', ep_url))
-            # 集名归一化: "第01集"→"1", 纯数字保留, 其他保留原名
             for ln_name in lines:
                 norm = []
                 for it in lines[ln_name]:
@@ -412,7 +414,6 @@ class Spider(_Base):
                     mm = re.match(r'^第?0*(\d{1,4})[集话期]$', t)
                     norm.append('%s$%s' % (mm.group(1) if mm else t, u))
                 lines[ln_name] = norm
-            # 线路排序: 超高清最前, 蓝光按名, 其余殿后
             def _rank(nm):
                 if '超高清' in nm:
                     return 0
@@ -439,7 +440,6 @@ class Spider(_Base):
 
     def searchContent(self, key, quick, pg=1):
         try:
-            # searchKeys参数+中文不URL编码(编码后返回空, 同橘汁):
             qs = 'page=%s&pagesize=24&searchKeys=%s' % (pg or 1, key)
             hh = self._hdr()
             hh['Content-Type'] = 'application/x-protobuf'

@@ -9813,17 +9813,6 @@
    "playerType": 2
   },
   {
-   "key": "自动加载[本地]",
-   "name": "影视｜自动加载[本地]",
-   "type": 3,
-   "api": "./py/%E8%87%AA%E5%8A%A8%E5%8A%A0%E8%BD%BD%5B%E6%9C%AC%E5%9C%B0%5D.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
    "key": "臻美视界",
    "name": "影视｜臻美视界",
    "type": 3,

@@ -1,4 +1,4 @@
-# coding=utf-8
+              
 import base64
 import json
 import re
@@ -77,14 +77,14 @@ class Spider(BaseSpider):
             "Referer": self.host + "/",
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
             "Accept-Language": "zh-CN,zh;q=0.9",
+            "Accept-Encoding": "gzip, deflate",
         }
         self.session = requests.Session()
-        self.session.trust_env = False
         self.session.headers.update(self.headers)
 
     @trace_interface
     def homeContent(self, filter):
-        result = {"class": list(self.CLASSES)}
+        result = {"class": list(self.CLASSES), "list": self._parse_list(self._get(self.host + "/", timeout=6))[:60]}
         if filter:
             result["filters"] = {}
         return result
@@ -98,6 +98,9 @@ class Spider(BaseSpider):
         page = self._page(pg)
         html = self._get(f"{self.host}/index.php/vod/show/id/{quote(str(tid))}/page/{page}.html")
         items = self._parse_list(html)
+        if not items:
+            html = self._get(f"{self.host}/index.php/vod/show/id/{quote(str(tid))}/page/{page}.html")
+            items = self._parse_list(html)
         pagecount = self._page_count(html, page + 1 if items else page)
         return {
             "list": items,
@@ -136,10 +139,10 @@ class Spider(BaseSpider):
             return {"parse": 1, "url": "", "header": self._player_headers()}
         return {"parse": 0 if self._is_media(url) else 1, "url": url, "header": self._player_headers()}
 
-    def _get(self, url):
+    def _get(self, url, timeout=8):
         self._debug("HTTP请求", method="GET", url=self._safe_url(url))
         try:
-            response = self.session.get(url, timeout=15)
+            response = self.session.get(url, timeout=timeout)
             response.encoding = "utf-8"
             text = response.text or ""
             status = getattr(response, "status_code", 200)
@@ -312,6 +315,17 @@ class Spider(BaseSpider):
             if episodes:
                 play_from.append(line_name)
                 play_url.append("#".join(episodes))
+        if not play_url:
+            eps = []
+            seen_eps = set()
+            for node in doc.xpath("//a[contains(@href, '/vod/play/') and @href]"):
+                eid = self._relative(node.get("href"))
+                if eid and eid not in seen_eps:
+                    seen_eps.add(eid)
+                    eps.append(f"{self._clean(''.join(node.itertext())) or '播放'}${eid}")
+            if eps:
+                play_from = ["云播"]
+                play_url = ["#".join(eps)]
         return {
             "vod_id": self._relative(vod_id),
             "vod_name": name,

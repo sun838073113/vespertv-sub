@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-# by @6666
 import concurrent.futures
 import json
 import re
@@ -19,7 +17,8 @@ class Spider(Spider):
         self.headers = {
             'User-Agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
             'Referer': self.host + '/',
-            'Accept': 'text/html'
+            'Accept': 'text/html',
+            'Accept-Encoding': 'gzip, deflate'
         }
         self.cateConfig = {
             "12": [{"key": "cateId", "name": "类型", "value": [{"n": "国产剧", "v": "12"}]}],
@@ -35,10 +34,10 @@ class Spider(Spider):
         return "农民影视"
 
     def isVideoFormat(self, url):
-        pass
+        return False
 
     def manualVideoCheck(self):
-        pass
+        return False
 
     def destroy(self):
         pass
@@ -57,14 +56,12 @@ class Spider(Spider):
             data = self.fetch(self.host, headers=self.headers).text
             doc = pq(data)
             videos = []
-            # 修改选择器并添加去重逻辑
-            seen_ids = set()  # 用于记录已处理的影片ID
+            seen_ids = set()
             for item in doc('.globalPicList li:has(img)').items():
-                vod_id = self.host + item('a').attr('href')
-                if vod_id not in seen_ids:  # 检查是否已处理过
-                    seen_ids.add(vod_id)  # 记录已处理的ID
+                vod_id = self.host + (item('a').attr('href') or '')
+                if vod_id not in seen_ids:
+                    seen_ids.add(vod_id)
                     pic_url = item('img').attr('data-echo') or item('img').attr('data-src') or item('img').attr('src')
-                    # 替换图片域名
                     if pic_url and 'pic.lzzypic.com' in pic_url:
                         pic_url = pic_url.replace('https://pic.lzzypic.com', 'https://img.lzzyimg.com')
                     videos.append({
@@ -84,13 +81,12 @@ class Spider(Spider):
         return result
 
     def homeVideoContent(self):
-        pass
+        return {'list': self.homeContent(False).get('list', [])}
 
     def categoryContent(self, tid, pg, filter, extend):
         result = {}
         try:
             if tid == "4-dm":
-                # 处理大陆人气动漫分类
                 url = "https://www.wwgz.cn/vod-list-id-4-pg-{}-order--by-hits-class-0-year-0-letter--area-大陆-lang-.html".format(pg)
             else:
                 cateId = tid
@@ -102,11 +98,10 @@ class Spider(Spider):
             videos = []
             for item in doc('.globalPicList li').items():
                 pic_url = item('img').attr('data-echo') or item('img').attr('data-src') or item('img').attr('src')
-                # 替换图片域名
                 if pic_url and 'pic.lzzypic.com' in pic_url:
                     pic_url = pic_url.replace('https://pic.lzzypic.com', 'https://img.lzzyimg.com')
                 videos.append({
-                    'vod_id': self.host + item('a').attr('href'),
+                    'vod_id': self.host + (item('a').attr('href') or ''),
                     'vod_name': item('.sTit').text(),
                     'vod_pic': pic_url,
                     'vod_remarks': item('.sBottom').text()
@@ -133,7 +128,6 @@ class Spider(Spider):
             data = self.fetch(url, headers=self.headers).text
             doc = pq(data)
             
-            # 获取播放线路和剧集
             play_from = []
             play_url = []
             
@@ -145,14 +139,12 @@ class Spider(Spider):
                 play_lists = []
                 for num_list in tab_box('.numList').items():
                     episodes = []
-                    # 修改这里：将items()转换为列表后反转顺序
-                    for ep in list(num_list('li').items())[::-1]:  # 反转列表顺序
+                    for ep in list(num_list('li').items())[::-1]:
                         episodes.append(f"{ep('a').text()}${self.host}{ep('a').attr('href')}")
                     play_lists.append('#'.join(episodes))
                 
                 play_url = play_lists
             
-            # 获取详情信息
             vod = {
                 'vod_name': doc('h1 a').text(),
                 'vod_year': doc('span:contains("年代：")').text().replace('年代：', ''),
@@ -176,7 +168,8 @@ class Spider(Spider):
             data = {'wd': key}
             headers = {
                 'User-Agent': self.headers['User-Agent'],
-                'Referer': self.host + '/'
+                'Referer': self.host + '/',
+                'Accept-Encoding': 'gzip, deflate'
             }
             html = self.post(url, data=data, headers=headers).text
             doc = pq(html)
@@ -184,11 +177,10 @@ class Spider(Spider):
             videos = []
             for item in doc('#data_list li').items():
                 pic_url = item('.lazyload').attr('data-src')
-                # 替换图片域名
                 if pic_url and 'pic.lzzypic.com' in pic_url:
                     pic_url = pic_url.replace('https://pic.lzzypic.com', 'https://img.lzzyimg.com')
                 videos.append({
-                    'vod_id': self.host + item('a').attr('href'),
+                    'vod_id': self.host + (item('a').attr('href') or ''),
                     'vod_name': item('.sTit').text(),
                     'vod_pic': pic_url,
                     'vod_remarks': item('.sDes').eq(-1).text()
@@ -202,7 +194,7 @@ class Spider(Spider):
             result['page'] = pg
         return result
 
-    def playerContent(self, flag, id, vipFlags):
+    def playerContent(self, flag, id, vipFlags=None):
         result = {}
         try:
             if '@' in id:
@@ -221,7 +213,7 @@ class Spider(Spider):
                     url = []
                     for i, x in enumerate(matches):
                         js = {'jx': x, 'id': ids[1]}
-                        purl = f"{self.getProxyUrl()}&wdict={self.e64(json.dumps(js))}"
+                        purl = f"{self.getProxyUrl() if hasattr(self, 'getProxyUrl') else ''}&wdict={self.e64(json.dumps(js))}"
                         url.extend([f'线路{i + 1}', purl])
                 else:
                     url = re.search(r"url='(.*?)'", data).group(1)

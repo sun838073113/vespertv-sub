@@ -1,5 +1,3 @@
-#!/usr/bin/python
-# -*- coding: utf-8 -*-
 import json
 import re
 import html
@@ -10,11 +8,10 @@ try:
 except Exception:
     import requests
     class BaseSpider(object):
-        def fetch(self, url, headers=None, params=None, timeout=15, **kwargs):
+        def fetch(self, url, headers=None, params=None, timeout=8, **kwargs):
             return requests.get(url, headers=headers, params=params, timeout=timeout, **kwargs)
 
 from lxml import etree
-
 
 class Spider(BaseSpider):
     def getName(self):
@@ -27,6 +24,7 @@ class Spider(BaseSpider):
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
             "Referer": self.host + "/",
             "Accept-Language": "zh-CN,zh;q=0.9",
+            "Accept-Encoding": "gzip, deflate",
         }
 
     def homeContent(self, filter):
@@ -48,7 +46,7 @@ class Spider(BaseSpider):
             "4": [{"key": "cate", "name": "类型", "value": self._opts([("全部", ""), ("国产动漫", "27"), ("日韩动漫", "28"), ("欧美动漫", "29"), ("其他动漫", "30")])}, {"key": "area", "name": "地区", "value": area}, {"key": "year", "name": "年代", "value": years}, {"key": "by", "name": "排序", "value": by}],
             "5": [{"key": "class", "name": "类型", "value": self._opts([("全部", ""), ("女频恋爱", "女频恋爱"), ("反转爽", "反转爽"), ("脑洞悬疑", "脑洞悬疑"), ("年代穿越", "年代穿越"), ("古装仙侠", "古装仙侠"), ("现代都市", "现代都市")])}, {"key": "year", "name": "年代", "value": years}, {"key": "by", "name": "排序", "value": by}],
         }
-        return {"class": classes, "filters": filters}
+        return {"class": classes, "filters": filters, "list": self.homeVideoContent().get("list", [])}
 
     def homeVideoContent(self):
         self.init()
@@ -170,7 +168,9 @@ class Spider(BaseSpider):
         return self.host + "/igosw/" + "-".join(fields) + ".html"
 
     def _text(self, url):
-        rsp = self.fetch(url, headers=self.header, timeout=15)
+        rsp = self.fetch(url, headers=self.header, timeout=8)
+        if hasattr(rsp, "content"):
+            return rsp.content.decode("utf-8", "ignore")
         if hasattr(rsp, "text"):
             return rsp.text
         if isinstance(rsp, dict):

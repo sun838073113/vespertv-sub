@@ -1,6 +1,4 @@
 
-# -*- coding: utf-8 -*-
-# FongMi/TVBox Python Spider - 嘀嗒影视 didahd.xyz
 import re, json, html, base64, binascii, hashlib, time
 from urllib.parse import urljoin, quote, unquote
 try:
@@ -14,10 +12,10 @@ try:
     from base.spider import Spider as BaseSpider
 except Exception:
     class BaseSpider(object):
-        def fetch(self, url, headers=None, timeout=15, **kwargs):
+        def fetch(self, url, headers=None, timeout=8, **kwargs):
             import requests
             return requests.get(url, headers=headers, timeout=timeout, verify=False)
-        def post(self, url, headers=None, data=None, timeout=15, **kwargs):
+        def post(self, url, headers=None, data=None, timeout=8, **kwargs):
             import requests
             return requests.post(url, headers=headers, data=data, timeout=timeout, verify=False)
 
@@ -27,7 +25,8 @@ class Spider(BaseSpider):
         self.headers = {
             'User-Agent':'Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36',
             'Referer':self.host + '/',
-            'Accept':'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
+            'Accept':'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'Accept-Encoding':'gzip, deflate'
         }
         self.classes = [
             {'type_id':'1','type_name':'电影'},
@@ -56,10 +55,9 @@ class Spider(BaseSpider):
         h = dict(self.headers)
         if referer: h['Referer'] = referer
         try:
-            r = self.fetch(url, headers=h, timeout=15)
+            r = self.fetch(url, headers=h, timeout=8)
             if hasattr(r, 'content'):
-                enc = getattr(r, 'encoding', None) or 'utf-8'
-                return r.content.decode(enc, 'ignore')
+                return r.content.decode('utf-8', 'ignore')
             return getattr(r, 'text', '') or ''
         except Exception as e:
             self.log('请求失败 %s %s' % (url, e)); return ''
@@ -71,12 +69,11 @@ class Spider(BaseSpider):
         h['Content-Type'] = 'application/x-www-form-urlencoded'
         try:
             if hasattr(super(), 'post'):
-                r = self.post(url, headers=h, data=data, timeout=15)
+                r = self.post(url, headers=h, data=data, timeout=8)
             else:
                 raise Exception('no post')
             if hasattr(r, 'content'):
-                enc = getattr(r, 'encoding', None) or 'utf-8'
-                return r.content.decode(enc, 'ignore')
+                return r.content.decode('utf-8', 'ignore')
             return getattr(r, 'text', '') or ''
         except Exception as e:
             self.log('POST失败 %s %s' % (url, e)); return ''
@@ -93,7 +90,7 @@ class Spider(BaseSpider):
         return urljoin(self.host, u)
 
     def homeContent(self, filter):
-        return {'class': self.classes, 'filters': self.makeFilters() if filter else {}}
+        return {'class': self.classes, 'filters': self.makeFilters() if filter else {}, 'list': self.homeVideoContent().get('list', [])}
 
     def makeFilters(self):
         years = [{'n':'全部','v':''}] + [{'n':str(y),'v':str(y)} for y in range(2026, 2009, -1)]
@@ -115,8 +112,6 @@ class Spider(BaseSpider):
         letter = str(ext.get('letter','') or '')
         year = str(ext.get('year','') or '')
         if any([area, by, lang, letter, year]):
-            # 真实 href 是 12 段 join：tid-area-by-lang-空-空-空-空-pg-空-空-year
-            # 例：/show/1-----------2025.html -> /show/1--------2---2025.html
             p = '' if pg == '1' else pg
             fields = [str(tid), area, by, lang, '', '', '', '', p, '', '', year]
             return self.host + '/show/' + '-'.join(fields) + '.html'
@@ -212,7 +207,6 @@ class Spider(BaseSpider):
             if enc == '1': url = unquote(url)
             elif enc == '2': url = unquote(base64.b64decode(url).decode('utf-8','ignore'))
             elif enc == '3' and re.fullmatch(r'[0-9a-fA-F]+', url or ''):
-                # didahd 的 artplayer 线路要求把 hex 原文作为 url 参数，解码值仅作备用
                 return url
         except Exception as e:
             self.log('播放器URL解码失败 %s' % e)
@@ -241,8 +235,8 @@ class Spider(BaseSpider):
             body = json.dumps({'vkey':vm.group(1), 'code':cm.group(1), 't':t, 'signature':hashlib.md5(str(t).encode('utf-8')).hexdigest()})
             h = dict(self.headers)
             h.update({'Referer':self.host + '/static/player/artplayer/', 'Origin':self.host, 'Content-Type':'application/json', 'Accept':'application/json,text/plain,*/*'})
-            r = self.post(api, headers=h, data=body, timeout=15)
-            text = r.content.decode(getattr(r, 'encoding', None) or 'utf-8', 'ignore') if hasattr(r, 'content') else (getattr(r, 'text', '') or '')
+            r = self.post(api, headers=h, data=body, timeout=8)
+            text = r.content.decode('utf-8', 'ignore') if hasattr(r, 'content') else (getattr(r, 'text', '') or '')
             js = json.loads(text)
             enc = (js or {}).get('url','')
             u = self.decodeArtUrl(enc, timestamp)
@@ -252,14 +246,11 @@ class Spider(BaseSpider):
             self.log('smartplay解析失败 %s' % e); return ''
 
     def makePlayHeader(self, url):
-        # 播放端优先“空防盗链头”：不主动带 Referer/Origin，避免第三方 CDN 因来源不匹配而限速/卡顿。
-        # 实测 didahd 的 didahd secure、天翼云、快手、超星、小红书分片均可用 UA-only；p.ananas 空 UA 可能 403，所以保留 UA。
         h = {'User-Agent':self.headers['User-Agent']}
         try:
             if re.search(r'\.m3u8(?:\?|$)|qd-tjwq-person\.tjtele\.com|ctyunxs\.cn|PERSONCLOUD|video_m3u8/secure\.php', url, re.I):
                 r = self.fetch(url, headers=h, timeout=8)
                 txt = r.content[:2048].decode('utf-8', 'ignore') if hasattr(r, 'content') else (getattr(r, 'text', '') or '')[:2048]
-                # 只做健康探测，不再返回 Referer/Origin；减少 EXO 分片请求卡顿。
                 if '#EXTM3U' not in txt and txt:
                     self.log('m3u8探测异常片段 ' + txt[:60].replace('\n',' '))
         except Exception as e:
@@ -287,7 +278,6 @@ class Spider(BaseSpider):
         except Exception as e:
             self.log('artplayer qualities解析失败 %s' % e)
         return ''
-
 
     def playerContent(self, flag, id, vipFlags):
         if self.isVideoFormat(id): return {'parse':0, 'url':id, 'header':self.makePlayHeader(id)}

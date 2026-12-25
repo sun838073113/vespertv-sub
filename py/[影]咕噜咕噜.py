@@ -1,27 +1,3 @@
-# -*- coding: utf-8 -*-
-"""
-咕噜咕噜 —— TVBox T3 源（type=3 Python 爬虫）。
-
-由上传的 T4 版「咕噜💕.py」改写：
-  · 接口层：VodHandler(home/category/detail/search/player) -> T3 Spider 五接口
-    (homeContent/categoryContent/detailContent/searchContent/playerContent)
-  · 依赖层：T3 运行时无 requests / pycryptodome，全部降级为纯标准库：
-    P-256 点运算(ECDH)、AES-256-CBC 握手、AES-256-GCM 会话、urllib HTTP、手动 gzip
-  · 协议逻辑（protobuf 编解码、握手、boot 线路表、搜索/详情/播放）原样保留
-
-协议要点（勿删）：
-  · handshake：本地生成 P-256 密钥对 -> ECC ECDH 协商共享密钥 -> HKDF 派生会话密钥
-  · 会话后所有请求 AES-GCM 加密（nonce+ciphertext+tag），内层 zlib raw-deflate
-  · 列表/详情/播放都走 POST（明文 http://103.45.132.22:19987/app/bn/v2）
-  · boot() 从服务器拉 players（线路表）+ parsers（解析器表）
-  · detail 有版本守卫：响应含 VERSION_GUARD_MARKERS 时拒绝（服务器要求升级）
-  · play：id 格式 "play_id@parser_id@vod_name@index"，分服务端/外部解析两种
-
-T3 运行说明：
-  - TVBox type=3 配置：api 填本文件公网 URL；searchable/quickSearch/filterable 按需
-  - 类名约定 Spider；文件底部另提供模块级函数双入口（drpy site 模式兼容）
-  - 命令行自检：python 咕噜💕-T3.py home | search 关键词 | category 分类 页 | detail id | play 解析器 id
-"""
 
 from __future__ import annotations
 
@@ -42,7 +18,7 @@ from urllib.parse import quote
 API_URL = "http://103.45.132.22:19987/app/bn/v2"
 HOST = "http://103.45.132.22:19987"
 USER_AGENT = "Dart/3.10 (dart:io)"
-APP_VERSION = "2.1.3"
+APP_VERSION = "2.3.0"
 BUILD_NUMBER = "20109"
 APP_SIGNATURE = "32E0AB4FF93A29CE0E6F0BFB01F2F1B788E76262731F3F30F509CB822428ED58"
 DEVICE_BUILD = "pangu-build-component-system-513739-s9vkd-rlxnj-p3rhm"
@@ -51,9 +27,6 @@ FALLBACK_PARSERS = {
     28: {"name": "咕噜金牌", "url": "http://111.170.58.215:5499/api.php?id=",
          "mode": "json", "result_key": "url", "server": False},
 }
-
-
-# ============ protobuf 工具 ============
 
 def _varint(value):
     if value < 0:
@@ -65,16 +38,13 @@ def _varint(value):
     output.append(value)
     return bytes(output)
 
-
 def _field_bytes(number, value):
     if isinstance(value, str):
         value = value.encode("utf-8")
     return _varint((number << 3) | 2) + _varint(len(value)) + value
 
-
 def _field_varint(number, value):
     return _varint(number << 3) + _varint(value)
-
 
 def _read_varint(data, position):
     value = 0
@@ -87,7 +57,6 @@ def _read_varint(data, position):
             return value, position
         shift += 7
     raise ValueError("invalid protobuf varint")
-
 
 def _parse_fields(data):
     fields = []
@@ -116,16 +85,13 @@ def _parse_fields(data):
         fields.append((number, wire, value))
     return fields
 
-
 def _field_values(data, number, wire=None):
     return [v for n, w, v in _parse_fields(data)
             if n == number and (wire is None or w == wire)]
 
-
 def _field_value(data, number, default=None, wire=None):
     values = _field_values(data, number, wire)
     return values[-1] if values else default
-
 
 def _text(value, default=""):
     if not isinstance(value, bytes):
@@ -135,7 +101,6 @@ def _text(value, default=""):
     except UnicodeDecodeError:
         return default
 
-
 def _packed_varints(data):
     values = []
     position = 0
@@ -144,21 +109,16 @@ def _packed_varints(data):
         values.append(value)
     return values
 
-
 def _raw_deflate(data):
     compressor = zlib.compressobj(level=9, method=zlib.DEFLATED, wbits=-15,
                                   memLevel=8, strategy=zlib.Z_RLE)
     return compressor.compress(data) + compressor.flush()
-
-
-# ============ 纯标准库密码学 ============
 
 def _xtime(a):
     b = a << 1
     if b & 0x100:
         b ^= 0x11B
     return b & 0xFF
-
 
 def _gf256_mul(a, b):
     result = 0
@@ -171,7 +131,6 @@ def _gf256_mul(a, b):
             a ^= 0x1B
         b >>= 1
     return result
-
 
 def _build_aes_tables():
     exp = [0] * 256
@@ -194,9 +153,7 @@ def _build_aes_tables():
         inv_sbox[sbox[i]] = i
     return bytes(sbox), bytes(inv_sbox)
 
-
 _SBOX, _INV_SBOX = _build_aes_tables()
-
 
 def _expand_key(key):
     rcon = 1
@@ -213,14 +170,12 @@ def _expand_key(key):
         words.append([words[-8][i] ^ temp[i] for i in range(4)])
     return [sum((words[i:i + 4]), []) for i in range(0, 60, 4)]
 
-
 def _shift_rows(state, encrypt=True):
     out = [0] * 16
     for r in range(4):
         for c in range(4):
             out[r + 4 * c] = state[r + 4 * ((c + (r if encrypt else -r)) % 4)]
     return out
-
 
 def _mix_columns(state):
     out = state[:]
@@ -236,22 +191,17 @@ def _mix_columns(state):
         out[3 + 4 * c] = e ^ t ^ _xtime(e ^ a)
     return out
 
-
 def _mul9(x):
     return _xtime(_xtime(_xtime(x))) ^ x
-
 
 def _mul11(x):
     return _xtime(_xtime(_xtime(x))) ^ _xtime(x) ^ x
 
-
 def _mul13(x):
     return _xtime(_xtime(_xtime(x))) ^ _xtime(_xtime(x)) ^ x
 
-
 def _mul14(x):
     return _xtime(_xtime(_xtime(x))) ^ _xtime(_xtime(x)) ^ _xtime(x)
-
 
 def _inv_mix_columns(state):
     out = state[:]
@@ -266,7 +216,6 @@ def _inv_mix_columns(state):
         out[3 + 4 * c] = _mul11(a) ^ _mul13(b) ^ _mul9(d) ^ _mul14(e)
     return out
 
-
 def _aes_encrypt_block(block, round_keys):
     state = [s ^ k for s, k in zip(block, round_keys[0])]
     for r in range(1, 14):
@@ -277,7 +226,6 @@ def _aes_encrypt_block(block, round_keys):
     state = [_SBOX[b] for b in state]
     state = _shift_rows(state, True)
     return bytes([s ^ k for s, k in zip(state, round_keys[14])])
-
 
 def _aes_decrypt_block(block, round_keys):
     state = [s ^ k for s, k in zip(block, round_keys[14])]
@@ -290,11 +238,9 @@ def _aes_decrypt_block(block, round_keys):
     state = [_INV_SBOX[b] for b in state]
     return bytes([s ^ k for s, k in zip(state, round_keys[0])])
 
-
 def _pkcs7_pad(data):
     size = 16 - (len(data) % 16)
     return data + bytes([size] * size)
-
 
 def _pkcs7_unpad(data):
     if not data:
@@ -303,7 +249,6 @@ def _pkcs7_unpad(data):
     if size < 1 or size > 16 or data[-size:] != bytes([size] * size):
         raise ValueError("invalid PKCS7 padding")
     return data[:-size]
-
 
 def _aes256_cbc_encrypt(key, iv, data):
     round_keys = _expand_key(key)
@@ -317,7 +262,6 @@ def _aes256_cbc_encrypt(key, iv, data):
         previous = enc
     return bytes(out)
 
-
 def _aes256_cbc_decrypt(key, iv, data):
     round_keys = _expand_key(key)
     previous = iv
@@ -329,9 +273,7 @@ def _aes256_cbc_decrypt(key, iv, data):
         previous = block
     return _pkcs7_unpad(bytes(out))
 
-
 _GCM_REDUCTION = 0xE1000000000000000000000000000000
-
 
 def _ghash_mul(x, y):
     z = 0
@@ -344,7 +286,6 @@ def _ghash_mul(x, y):
             y >>= 1
     return z
 
-
 def _ghash(h, aad, ciphertext):
     y = 0
     for i in range(0, len(aad), 16):
@@ -355,7 +296,6 @@ def _ghash(h, aad, ciphertext):
         y = _ghash_mul(y ^ block, h)
     lengths = (len(aad) * 8).to_bytes(8, "big") + (len(ciphertext) * 8).to_bytes(8, "big")
     return _ghash_mul(y ^ int.from_bytes(lengths, "big"), h)
-
 
 def _aes256_gcm_encrypt(key, nonce, data, aad=b""):
     round_keys = _expand_key(key)
@@ -373,7 +313,6 @@ def _aes256_gcm_encrypt(key, nonce, data, aad=b""):
     tag_block = _aes_encrypt_block(j0, round_keys)
     tag = (s ^ int.from_bytes(tag_block, "big")).to_bytes(16, "big")[:16]
     return ciphertext, tag
-
 
 def _aes256_gcm_decrypt(key, nonce, data, tag, aad=b""):
     round_keys = _expand_key(key)
@@ -393,16 +332,12 @@ def _aes256_gcm_decrypt(key, nonce, data, tag, aad=b""):
         out += bytes(b ^ k for b, k in zip(chunk, keystream))
     return bytes(out)
 
-
-# P-256 (secp256r1) 椭圆曲线
-
 _P256_P = 0xFFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF
 _P256_A = _P256_P - 3
 _P256_B = 0x5AC635D8AA3A93E7B3EBBD55769886BC651D06B0CC53B0F63BCE3C3E27D2604B
 _P256_N = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
 _P256_G = (0x6B17D1F2E12C4247F8BCE6E563A440F277037D812DEB33A0F4A13945D898C296,
            0x4FE342E2FE1A7F9B8EE7EB4A7C0F9E162BCE33576B315ECECBB6406837BF51F5)
-
 
 def _modinv(a, m):
     if m == 1:
@@ -417,7 +352,6 @@ def _modinv(a, m):
         raise ValueError("no modular inverse")
     return t % m
 
-
 def _p256_double(point):
     if point is None:
         return None
@@ -428,7 +362,6 @@ def _p256_double(point):
     x3 = (lam * lam - 2 * x) % _P256_P
     y3 = (lam * (x - x3) - y) % _P256_P
     return (x3, y3)
-
 
 def _p256_add(p1, p2):
     if p1 is None:
@@ -446,7 +379,6 @@ def _p256_add(p1, p2):
     y3 = (lam * (x1 - x3) - y1) % _P256_P
     return (x3, y3)
 
-
 def _p256_mul(k, point):
     result = None
     addend = point
@@ -457,17 +389,14 @@ def _p256_mul(k, point):
         k >>= 1
     return result
 
-
 def _p256_ecdh_x(private_d, server_point):
     shared = _p256_mul(private_d, server_point)
     if shared is None:
         raise ValueError("ECDH point at infinity")
     return shared[0].to_bytes(32, "big")
 
-
 def _sec1_export_public(point):
     return b"\x04" + point[0].to_bytes(32, "big") + point[1].to_bytes(32, "big")
-
 
 def _sec1_import_public(data):
     raw = bytes(data or b"")
@@ -486,15 +415,11 @@ def _sec1_import_public(data):
         return (x, y)
     raise ValueError("invalid P-256 SEC1 public key")
 
-
 def _derive_key(session_id, shared_x):
     prk = hmac.new(session_id.encode("ascii"), shared_x, hashlib.sha256).digest()
     return hmac.new(prk, b"v2-session\x01", hashlib.sha256).digest()
 
-
-# ============ HTTP（纯 urllib） ============
-
-def _http_post(url, body, headers, timeout=15):
+def _http_post(url, body, headers, timeout=10):
     request = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
         response = urllib.request.urlopen(request, timeout=timeout)
@@ -511,8 +436,7 @@ def _http_post(url, body, headers, timeout=15):
             pass
     return content
 
-
-def _http_get(url, headers, timeout=15):
+def _http_get(url, headers, timeout=10):
     request = urllib.request.Request(url, headers=headers, method="GET")
     try:
         response = urllib.request.urlopen(request, timeout=timeout)
@@ -529,11 +453,8 @@ def _http_get(url, headers, timeout=15):
             pass
     return response.status, content
 
-
-# ============ 协议客户端 ============
-
 class _GuluProtocol:
-    def __init__(self, timeout=15):
+    def __init__(self, timeout=10):
         self.timeout = timeout
         self.session_id = ""
         self.session_key = b""
@@ -547,7 +468,7 @@ class _GuluProtocol:
     def _post(self, body, header_name, header_value, extra_headers=None):
         headers = {
             "User-Agent": USER_AGENT, header_name: header_value,
-            "Content-Type": "application/x-protobuf", "Accept-Encoding": "gzip",
+            "Content-Type": "application/x-protobuf", "Accept-Encoding": "gzip, deflate",
             "Content-Length": str(len(body)), "Host": "103.45.132.22:19987",
         }
         if extra_headers:
@@ -741,11 +662,7 @@ class _GuluProtocol:
         self.session_key = b""
         self.request_id = 0
 
-
-# ============ T3 接口 ============
-
 class Spider:
-    """咕噜咕噜 T3 源（TVBox type=3 Python 爬虫）。"""
 
     source_name = "gulu"
     display_name = "咕噜咕噜"
@@ -767,7 +684,6 @@ class Spider:
         self.last_error = ""
 
     def init(self, extend=""):
-        """drpy 空闲刷新钩子：仅复位会话无关状态，不依赖本方法被执行。"""
         return None
 
     def _ensure_boot(self) -> None:
@@ -792,8 +708,6 @@ class Spider:
                 self.last_error = "%s" % e
                 return {"videos": [], "page": page, "pagecount": 1,
                         "limit": limit, "total": 0}
-
-    # ---- T3 契约 ----
 
     def homeContent(self, filter=False):
         classes = [{"type_id": tid, "type_name": nm} for tid, nm in self._categories]
@@ -895,8 +809,6 @@ class Spider:
                         url = ""
         return {"parse": 0, "url": url or "", "header": json.dumps(header)}
 
-    # ---- 工具 ----
-
     def _cards(self, videos, page, limit):
         cards = []
         for v in videos:
@@ -940,8 +852,6 @@ class Spider:
         return 4000
 
     def _play_header(self, url: str) -> dict:
-        # 多数第三方 CDN 带不带 Referer 都能播；但 picovr / ppvod / quark
-        # 带 Referer 反而 403（实测）。动态：这些域名去 Referer。
         _no_ref = ("picovr.com", "ppvod", "drive.quark.cn")
         h = {"User-Agent": USER_AGENT}
         if not (url and any(d in url for d in _no_ref)):
@@ -991,8 +901,6 @@ class Spider:
                     return found
         return ""
 
-    # ---- drpy 兼容辅助 ----
-
     def getName(self):
         return self.display_name
 
@@ -1011,11 +919,7 @@ class Spider:
     def destroy(self):
         return None
 
-
-# ============ 模块级双入口（drpy site 模式 / 旧内核兼容） ============
-
 _SINGLETON = None
-
 
 def _get_singleton():
     global _SINGLETON
@@ -1023,36 +927,25 @@ def _get_singleton():
         _SINGLETON = Spider()
     return _SINGLETON
 
-
 def homeContent(filter=False):
     return _get_singleton().homeContent(filter)
-
 
 def homeVideoContent():
     return _get_singleton().homeVideoContent()
 
-
 def categoryContent(tid, pg="1", filter=True, extend=""):
     return _get_singleton().categoryContent(tid, pg, filter, extend)
-
 
 def detailContent(ids, flags=None):
     return _get_singleton().detailContent(ids, flags)
 
-
 def searchContent(key, quick=False, pg="1"):
     return _get_singleton().searchContent(key, quick, pg)
-
 
 def playerContent(flag, id, vipFlags=None):
     return _get_singleton().playerContent(flag, id, vipFlags)
 
-
-# 类名别名（部分内核按小写 spider 约定取类）
 spider = Spider
-
-
-# ============ 命令行自检 ============
 
 if __name__ == "__main__":
     import argparse

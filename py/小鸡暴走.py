@@ -1,5 +1,5 @@
-# -*- coding: utf-8 -*-
-# by @嗷呜
+                       
+        
 import json
 import sys
 from base64 import b64decode, b64encode
@@ -21,10 +21,10 @@ class Spider(Spider):
         return "minijj"
 
     def isVideoFormat(self, url):
-        pass
+        return False
 
     def manualVideoCheck(self):
-        pass
+        return False
 
     def destroy(self):
         pass
@@ -47,7 +47,8 @@ class Spider(Spider):
         'sec-fetch-user': '?1',
         'sec-fetch-dest': 'document',
         'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
-        'priority': 'u=0, i'
+        'priority': 'u=0, i',
+        'Accept-Encoding': 'gzip, deflate'
     }
 
     def homeContent(self, filter):
@@ -84,6 +85,10 @@ class Spider(Spider):
 
         result['class'] = classes
         result['filters'] = filters
+        try:
+            result['list'] = self.homeVideoContent().get('list', [])
+        except Exception:
+            result['list'] = []
         return result
 
     def homeVideoContent(self):
@@ -96,10 +101,10 @@ class Spider(Spider):
         _area = extend.get('area', '')
         _year = extend.get('year', '')
 
-        # 構建篩選 URL，根據網站實際格式
-        # 基礎格式：/lm/{type}/sx---{year}-----{page}.html
-        # 如果有地區：/lm/{type}/sx------{area}--{page}.html
-        # 如果年份和地區同時存在：/lm/{type}/sx---{year}---{area}--{page}.html
+                           
+                                                     
+                                                      
+                                                                  
         if _year and _area:
             url = f'{self.host}/lm/{_type}/sx---{_year}---{_area}--{pg}.html'
         elif _year:
@@ -109,7 +114,7 @@ class Spider(Spider):
         else:
             url = f'{self.host}/lm/{_type}/sx--------{pg}.html'
 
-        print(f"篩選 URL: {url}")  # 調試用，確認 URL 是否正確
+        print(f"篩選 URL: {url}")                   
 
         data = self.getpq(url)
         vdata = self.getlist(data(".update_area_lists .i_list"))
@@ -238,14 +243,19 @@ class Spider(Spider):
             vlist.append({
                 'vod_id': i('a').attr('href'),
                 'vod_name': i('.meta-title').text(),
-                'vod_pic': i('img').attr('data-original'),
+                'vod_pic': (i('img').attr('data-original') or i('img').attr('src') or ''),
                 'vod_remarks': i('.meta-post').text().replace('', '').replace('', '').strip(),
             })
         return vlist
 
     def getpq(self, path=''):
         h = '' if path.startswith('http') else self.host
-        response = self.session.get(f'{h}{path}')
+        try:
+            response = self.session.get(f'{h}{path}', timeout=8)
+            if response.status_code >= 400:
+                return pq('')
+        except Exception:
+            return pq('')
         response.encoding = 'utf-8'
         text = response.text
         try:
