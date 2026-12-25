@@ -1,6 +1,3 @@
-# -*- coding: utf-8 -*-
-"""CatVod spider for zlys9.top (真狼影视)."""
-
 import hashlib
 import hmac
 import html
@@ -14,24 +11,16 @@ import socket
 import sys
 import time
 from urllib.parse import parse_qs, quote, unquote, urljoin, urlparse
-
 import requests
 import urllib3
 from lxml import etree
 from pyquery import PyQuery as pq
-
 sys.path.append('..')
 from base.spider import Spider
-
-
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-
-
 class Spider(Spider):
-
     HOST = 'https://zlys9.top'
     PAGE_SIZE = 36
-
     CLASS_INFO = (
         ('电视剧', 'tv', 2),
         ('电影', 'movie', 1),
@@ -41,7 +30,6 @@ class Spider(Spider):
     )
     CAT_TO_ALIAS = {1: 'movie', 2: 'tv', 3: 'variety', 4: 'anime'}
     ALIAS_TO_CAT = {alias: cat for _, alias, cat in CLASS_INFO}
-
     RANKS = {
         'movie': (('最近热映', 'rankhot'), ('最近上映', 'ranklatest'), ('最受好评', 'rankpoint')),
         'tv': (('最近热映', 'rankhot'), ('最近上映', 'ranklatest'), ('最受好评', 'rankpoint')),
@@ -85,7 +73,6 @@ class Spider(Spider):
         'anime': ('大陆', '日本', '美国'),
         'children': ('大陆', '日本', '美国'),
     }
-
     def __init__(self):
         self.host = self.HOST
         self.ext = ''
@@ -106,18 +93,16 @@ class Spider(Spider):
             ),
             'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
             'Cache-Control': 'no-cache',
+            'Accept-Encoding': 'gzip, deflate',
         }
         self.classes = [
             {'type_name': name, 'type_id': alias}
             for name, alias, _ in self.CLASS_INFO
         ]
-
     def getName(self):
         return '真狼影视'
-
     def getDependence(self):
         return []
-
     def setExtendInfo(self, extend):
         self.ext = extend or ''
         config = self._parse_config(extend)
@@ -128,7 +113,6 @@ class Spider(Spider):
         if self.host != previous_host:
             self.source_meta = {}
             self.source_meta_time = 0
-
         user_agent = str(
             config.get('userAgent') or config.get('User-Agent') or config.get('ua') or ''
         ).strip()
@@ -145,17 +129,13 @@ class Spider(Spider):
         )
         self._set_proxy(config.get('proxy'))
         return None
-
     def init(self, extend=''):
         self.setExtendInfo(extend if extend else self.ext)
         return None
-
     def homeLayout(self):
         return 0
-
     def manualVideoCheck(self):
         return False
-
     def isVideoFormat(self, url):
         value = unquote(str(url or '')).lower()
         path = urlparse(value).path
@@ -163,22 +143,23 @@ class Spider(Spider):
             marker in path or marker in value
             for marker in ('.m3u8', '.mp4', '.m4v', '.flv', '.webm', '.ts')
         )
-
     def destroy(self):
         try:
             self.session.close()
         except Exception:
             pass
-
     def homeContent(self, filter=False):
+        try:
+            lst = self.homeVideoContent().get('list') or []
+        except Exception:
+            lst = []
         return {
             'class': self.classes,
             'filters': self._filters() if filter else {},
+            'list': lst,
         }
-
     def getHomeContent(self, filter=False):
         return self.homeContent(filter)
-
     def homeVideoContent(self):
         try:
             response = self._request(self.host + '/', referer=self.host + '/')
@@ -186,8 +167,7 @@ class Spider(Spider):
         except Exception as error:
             self.log('真狼影视首页加载失败: %s' % error)
             return {'list': []}
-
-    def categoryContent(self, tid, pg, filter, extend):
+    def categoryContent(self, tid, pg=1, filter=False, extend=None):
         page = max(1, self._int(pg, 1))
         alias = self._category_alias(tid)
         params = {'page': page}
@@ -214,7 +194,6 @@ class Spider(Spider):
                 'list': [], 'page': page, 'pagecount': page,
                 'limit': self.PAGE_SIZE, 'total': 0,
             }
-
     def detailContent(self, ids):
         raw_id = str(ids[0] if ids else '').strip()
         if not raw_id:
@@ -232,7 +211,6 @@ class Spider(Spider):
                 item_id = item_id or str(data.get('id') or '').strip()
             if not alias or not item_id:
                 raise ValueError('详情地址缺少分类或视频 ID')
-
             doc = self._doc(response.text)
             detail = data.get('detail') if isinstance(data.get('detail'), dict) else {}
             fields = self._detail_dom_fields(doc)
@@ -249,7 +227,6 @@ class Spider(Spider):
             play_from, play_urls = self._playlists(alias, item_id, sources, detail)
             if not play_urls:
                 return {'list': []}
-
             pubdate = self._text(detail.get('pubdate'))
             year_match = re.search(r'\b(19|20)\d{2}\b', pubdate or fields.get('首播', ''))
             content = self._text(detail.get('description') or detail.get('comment'))
@@ -258,7 +235,6 @@ class Spider(Spider):
             update_text = self._text(data.get('updateText'))
             if not update_text:
                 update_text = self._clean(doc('.detail-hero__release').eq(0).text())
-
             vod = {
                 'vod_id': page_url,
                 'vod_name': title,
@@ -277,8 +253,7 @@ class Spider(Spider):
         except Exception as error:
             self.log('真狼影视详情加载失败: %s' % error)
             return {'list': []}
-
-    def searchContent(self, key, quick, pg='1'):
+    def searchContent(self, key, quick=False, pg='1'):
         page = max(1, self._int(pg, 1))
         keyword = str(key or '').strip()
         if not keyword:
@@ -314,11 +289,9 @@ class Spider(Spider):
                 'list': [], 'page': page, 'pagecount': 1,
                 'limit': self.PAGE_SIZE, 'total': 0,
             }
-
     def searchContentPage(self, key, quick, pg):
         return self.searchContent(key, quick, pg)
-
-    def playerContent(self, flag, id, vipFlags):
+    def playerContent(self, flag, id, vipFlags=None):
         value = str(id or '').strip()
         if '@Headers=' in value:
             value = value.split('@Headers=', 1)[0].strip()
@@ -328,7 +301,6 @@ class Spider(Spider):
             value = 'https:' + value
         if self._is_http(value) and self.isVideoFormat(value):
             return self._play_result(value, {}, allow_proxy=False)
-
         play_url = self._play_url(value)
         if not play_url:
             return {
@@ -340,7 +312,6 @@ class Spider(Spider):
                 'parse': 1, 'playUrl': '', 'url': play_url,
                 'header': self._page_headers(self.host + '/'),
             }
-
         last_error = None
         for attempt in range(2):
             try:
@@ -364,7 +335,6 @@ class Spider(Spider):
                 last_error = ValueError('播放页未返回媒体地址')
             except Exception as error:
                 last_error = error
-
         self.log('真狼影视播放解析失败: %s' % last_error)
         return {
             'parse': 1,
@@ -372,8 +342,7 @@ class Spider(Spider):
             'url': play_url,
             'header': self._page_headers(self.host + '/'),
         }
-
-    def localProxy(self, param):
+    def localProxy(self, param=None):
         try:
             proxy_type = str(param.get('type') or '')
             proxy_url = str(param.get('url') or '').strip()
@@ -391,14 +360,13 @@ class Spider(Spider):
             return [403, 'text/plain; charset=utf-8', b'forbidden']
         if not self._valid_remote_url(proxy_url):
             return [400, 'text/plain; charset=utf-8', b'invalid url']
-
         if proxy_type == 'zlys_m3u8':
             response = None
             try:
                 response = self._proxy_get(
                     proxy_url,
                     headers=self._media_headers(),
-                    timeout=(8, 30),
+                    timeout=(5, 15),
                 )
                 response.raise_for_status()
                 body = response.content.decode('utf-8-sig', errors='ignore')
@@ -412,14 +380,13 @@ class Spider(Spider):
             finally:
                 if response is not None:
                     response.close()
-
         if proxy_type == 'zlys_media':
             response = None
             try:
                 response = self._proxy_get(
                     proxy_url,
                     headers=self._media_headers(),
-                    timeout=(8, 35),
+                    timeout=(5, 15),
                 )
                 response.raise_for_status()
                 content = response.content
@@ -435,6 +402,7 @@ class Spider(Spider):
                         raise ValueError('媒体分片是图片且未找到 TS 数据')
                 return [200, content_type, content, {
                     'Cache-Control': 'no-cache',
+            'Accept-Encoding': 'gzip, deflate',
                     'Access-Control-Allow-Origin': '*',
                 }]
             except Exception as error:
@@ -443,7 +411,6 @@ class Spider(Spider):
             finally:
                 if response is not None:
                     response.close()
-
         if proxy_type == 'img':
             response = None
             try:
@@ -453,7 +420,7 @@ class Spider(Spider):
                         'User-Agent': self.headers['User-Agent'],
                         'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
                     },
-                    timeout=(8, 25),
+                    timeout=(5, 12),
                 )
                 response.raise_for_status()
                 return [
@@ -468,7 +435,6 @@ class Spider(Spider):
                 if response is not None:
                     response.close()
         return [404, 'text/plain; charset=utf-8', b'not found']
-
     def _proxy_get(self, url, headers, timeout):
         current = str(url or '').strip()
         for _ in range(6):
@@ -489,8 +455,7 @@ class Spider(Spider):
                 raise ValueError('上游重定向缺少地址')
             current = self._absolute_url(location, current)
         raise requests.TooManyRedirects('上游重定向次数过多')
-
-    def _request(self, url, params=None, referer=None, timeout=25):
+    def _request(self, url, params=None, referer=None, timeout=10):
         headers = dict(self.headers)
         headers['Referer'] = referer or headers.get('Referer') or self.host + '/'
         response = self.session.get(
@@ -505,7 +470,6 @@ class Spider(Spider):
         if not response.encoding or response.encoding.lower() in ('iso-8859-1', 'ascii'):
             response.encoding = 'utf-8'
         return response
-
     def _api(self, path, params=None):
         response = self._request(
             self.host.rstrip('/') + '/' + str(path or '').lstrip('/'),
@@ -516,7 +480,6 @@ class Spider(Spider):
         if not isinstance(payload, dict):
             raise ValueError('接口未返回 JSON 对象')
         return payload
-
     def _parse_cards(self, html_text, page_url):
         data = self._doc(html_text)
         cards = list(data('ul.movie-list--page li.video-card').items())
@@ -561,7 +524,6 @@ class Spider(Spider):
                 'type_name': category,
             })
         return videos
-
     def _search_video(self, item):
         item_id = str(item.get('id') or '').strip()
         cat = self._int(item.get('cat'), 0)
@@ -582,13 +544,11 @@ class Spider(Spider):
             'vod_remarks': remark,
             'vod_content': self._text(item.get('meta')),
         }
-
     def _detail_data(self, html_text):
         for item in self._walk_dicts(self._flight_records(html_text)):
             if isinstance(item.get('detail'), dict) and isinstance(item.get('sources'), list):
                 return item
         return {}
-
     def _player_data(self, html_text):
         fallback = {}
         external = {}
@@ -607,8 +567,6 @@ class Spider(Spider):
                 external = item
         if fallback:
             return fallback
-
-        # Keep a narrow fallback for a future Flight serialization change.
         marker = r'\\"engine\\":\\"art\\"'
         for engine_match in re.finditer(marker, str(html_text or ''), re.I):
             prefix = str(html_text or '')[:engine_match.start()]
@@ -630,7 +588,6 @@ class Spider(Spider):
                 if not external:
                     external = item
         return external
-
     def _flight_records(self, html_text):
         text = str(html_text or '')
         try:
@@ -640,7 +597,6 @@ class Spider(Spider):
             root = None
         if root is None:
             return []
-
         records = []
         marker = 'self.__next_f.push('
         for node in root.xpath('//script[not(@src)]'):
@@ -665,7 +621,6 @@ class Spider(Spider):
                 except Exception:
                     continue
         return records
-
     @staticmethod
     def _walk_dicts(values):
         stack = list(values or [])
@@ -676,7 +631,6 @@ class Spider(Spider):
                 stack.extend(value.values())
             elif isinstance(value, list):
                 stack.extend(value)
-
     def _playlists(self, alias, item_id, sources, detail):
         metadata = self._source_metadata()
         rows = []
@@ -690,7 +644,6 @@ class Spider(Spider):
                 continue
             rows.append((self._int(meta.get('sort'), 9999), index, source, meta))
         rows.sort(key=lambda item: (item[0], item[1]))
-
         play_from = []
         play_urls = []
         used_names = set()
@@ -704,7 +657,6 @@ class Spider(Spider):
                 source_name = '%s%d' % (base_name, suffix)
                 suffix += 1
             used_names.add(source_name)
-
             episodes = []
             used_plays = set()
             raw_episodes = source.get('episodes') or []
@@ -732,10 +684,8 @@ class Spider(Spider):
             if episodes:
                 play_from.append(source_name)
                 play_urls.append('#'.join(episodes))
-
         if play_urls:
             return play_from, play_urls
-
         playlinks = detail.get('playlinks') if isinstance(detail.get('playlinks'), dict) else {}
         for site, official_url in playlinks.items():
             if not self._is_http(official_url):
@@ -744,7 +694,6 @@ class Spider(Spider):
             play_from.append(name)
             play_urls.append('正片$' + str(official_url))
         return play_from, play_urls
-
     def _source_metadata(self):
         if self.source_meta and time.time() - self.source_meta_time < 1800:
             return self.source_meta
@@ -761,7 +710,6 @@ class Spider(Spider):
         except Exception as error:
             self.log('真狼影视线路配置加载失败: %s' % error)
         return self.source_meta
-
     def _episode_name(self, episode, play_num, total, cat):
         period = self._text(episode.get('period'))
         title = self._text(episode.get('name'))
@@ -776,7 +724,6 @@ class Spider(Spider):
         else:
             name = str(play_num)
         return name[:80]
-
     def _play_result(self, media_url, declared_headers, allow_proxy=False):
         media_url = self._absolute_url(media_url, self.host + '/')
         headers = self._media_headers(declared_headers)
@@ -799,16 +746,14 @@ class Spider(Spider):
                 'contentType': 'application/x-mpegURL',
             })
         return result
-
     def _manifest_proxy_url(self, media_url):
         return self._local_proxy_url('zlys_m3u8', media_url)
-
     def _local_proxy_url(self, proxy_type, remote_url):
         remote_url = str(remote_url or '').strip()
         if not self._is_http(remote_url):
             return ''
         try:
-            proxy = str(self.getProxyUrl() or '')
+            proxy = str(self.getProxyUrl() or '') if hasattr(self, 'getProxyUrl') else ''
         except Exception:
             proxy = ''
         if not proxy:
@@ -822,17 +767,14 @@ class Spider(Spider):
             quote(remote_url, safe=''),
             signature,
         )
-
     def _proxy_signature(self, proxy_type, remote_url):
         message = ('%s\n%s' % (proxy_type, remote_url)).encode('utf-8')
         return hmac.new(self.proxy_secret, message, hashlib.sha256).hexdigest()
-
     def _valid_proxy_signature(self, proxy_type, remote_url, signature):
         if not signature:
             return False
         expected = self._proxy_signature(proxy_type, remote_url)
         return hmac.compare_digest(expected, str(signature))
-
     def _rewrite_manifest(self, manifest, base_url):
         output = []
         next_is_playlist = False
@@ -844,7 +786,6 @@ class Spider(Spider):
                 tag = line.split(':', 1)[0].upper()
                 if tag == '#EXT-X-STREAM-INF':
                     next_is_playlist = True
-
                 def rewrite_uri(match):
                     remote_url = self._absolute_url(match.group(2), base_url)
                     proxy_type = ''
@@ -861,7 +802,6 @@ class Spider(Spider):
                     return 'URI=%s%s%s' % (
                         match.group(1), remote_url, match.group(1)
                     )
-
                 line = re.sub(
                     r'URI=(["\'])(.*?)(\1)',
                     rewrite_uri,
@@ -875,7 +815,6 @@ class Spider(Spider):
                 output.append(self._local_proxy_url(proxy_type, remote_url) or remote_url)
                 next_is_playlist = False
         return '\n'.join(output) + '\n'
-
     def _page_count(self, html_text, current):
         data = self._doc(html_text)
         pages = [max(1, self._int(current, 1))]
@@ -889,7 +828,6 @@ class Spider(Spider):
             except Exception:
                 continue
         return max(pages)
-
     def _detail_dom_fields(self, data):
         fields = {}
         for row in data('.detail-hero__meta-row').items():
@@ -898,7 +836,6 @@ class Spider(Spider):
             if key and value:
                 fields[key] = value
         return fields
-
     def _detail_url(self, value):
         value = html.unescape(str(value or '').strip())
         if self._is_http(value):
@@ -916,11 +853,9 @@ class Spider(Spider):
         if match:
             return '%s/detail/%s/%s' % (self.host, match.group(1), match.group(2))
         return '%s/detail/movie/%s' % (self.host, quote(value, safe=''))
-
     def _detail_parts(self, value):
         match = re.search(r'/detail/([^/?#]+)/([^/?#]+)', urlparse(str(value or '')).path, re.I)
         return (match.group(1).lower(), match.group(2)) if match else ('', '')
-
     def _is_site_url(self, value):
         try:
             target = urlparse(str(value or ''))
@@ -936,7 +871,6 @@ class Spider(Spider):
             )
         except Exception:
             return False
-
     def _play_url(self, value):
         value = html.unescape(str(value or '').strip())
         if self._is_http(value):
@@ -946,7 +880,6 @@ class Spider(Spider):
         if value.startswith('play/'):
             return urljoin(self.host + '/', '/' + value)
         return ''
-
     def _category_alias(self, value):
         raw = str(value or '').strip().lower()
         if self._is_http(raw):
@@ -958,7 +891,6 @@ class Spider(Spider):
         if raw.isdigit():
             raw = self.CAT_TO_ALIAS.get(self._int(raw), 'movie')
         return raw if raw in self.ALIAS_TO_CAT else 'movie'
-
     def _filters(self):
         years = [('全部', '')] + [(str(year), str(year)) for year in range(2026, 2006, -1)]
         years.append(('更早', 'lt_year'))
@@ -989,7 +921,6 @@ class Spider(Spider):
                 },
             ]
         return result
-
     def _doc(self, value):
         text = value.decode('utf-8', errors='ignore') if isinstance(value, bytes) else str(value or '')
         try:
@@ -998,13 +929,11 @@ class Spider(Spider):
             return pq(root) if root is not None else pq('<html></html>')
         except Exception:
             return pq('<html></html>')
-
     def _picture(self, value, page_url):
         raw = html.unescape(str(value or '').strip()).strip('`"\' ')
         if not raw or raw.lower().startswith('data:image'):
             return ''
         return self._absolute_url(raw, page_url or self.host + '/')
-
     def _best_picture(self, primary, fallbacks):
         values = [primary]
         if isinstance(fallbacks, list):
@@ -1014,7 +943,6 @@ class Spider(Spider):
             if raw and not urlparse(raw).path.endswith('.'):
                 return raw
         return str(primary or '').strip()
-
     def _media_headers(self, declared=None):
         result = {
             'User-Agent': self.headers['User-Agent'],
@@ -1028,14 +956,12 @@ class Spider(Spider):
                 if name and value is not None:
                     result[name] = str(value)
         return result
-
     def _page_headers(self, referer=''):
         return {
             'User-Agent': self.headers['User-Agent'],
             'Accept': self.headers.get('Accept', '*/*'),
             'Referer': referer or self.host + '/',
         }
-
     def _absolute_url(self, value, base=''):
         raw = html.unescape(str(value or '')).replace('\\/', '/').strip()
         raw = re.sub(r'^(https?):/{3,}', r'\1://', raw, flags=re.I)
@@ -1046,19 +972,15 @@ class Spider(Spider):
         if re.match(r'^[A-Za-z][A-Za-z0-9+.-]*:', raw):
             return raw
         return urljoin(base or self.host + '/', raw)
-
     @staticmethod
     def _is_http(value):
         return str(value or '').lower().startswith(('http://', 'https://'))
-
     @staticmethod
     def _looks_like_media(value):
         return bool(re.search(r'\.(?:m3u8|mp4|m4v|flv|webm|ts|php)(?:$|[?#])', str(value or ''), re.I))
-
     def _is_hls(self, value):
         path = urlparse(str(value or '')).path.lower()
         return path.endswith(('.m3u8', '.php')) or '.m3u8' in str(value or '').lower()
-
     @staticmethod
     def _valid_remote_url(value):
         try:
@@ -1089,8 +1011,6 @@ class Spider(Spider):
             for address in addresses:
                 if address.version == 6 and address.ipv4_mapped:
                     address = address.ipv4_mapped
-                # Clash-style fake DNS commonly maps public hostnames into
-                # 198.18.0.0/15 before forwarding them through its tunnel.
                 fake_dns = (
                     not literal_host
                     and address in ipaddress.ip_network('198.18.0.0/15')
@@ -1100,7 +1020,6 @@ class Spider(Spider):
             return True
         except Exception:
             return False
-
     @staticmethod
     def _strip_png_ts(data):
         content = bytes(data or b'')
@@ -1122,20 +1041,16 @@ class Spider(Spider):
             if size >= packet_size * 10:
                 return content[offset:offset + size]
         return None
-
     @staticmethod
     def _safe_part(value, fallback=''):
         result = re.sub(r'[$#]+', ' ', str(value or '')).strip()
         return result or fallback
-
     @staticmethod
     def _clean_title(value):
         return re.sub(r'\s*\((?:19|20)\d{2}\)\s*$', '', str(value or '')).strip()
-
     @staticmethod
     def _clean(value):
         return re.sub(r'\s+', ' ', html.unescape(str(value or ''))).strip()
-
     def _text(self, value):
         if value is None or value == '$undefined':
             return ''
@@ -1144,7 +1059,6 @@ class Spider(Spider):
         if isinstance(value, dict):
             return ''
         return self._clean(value)
-
     @staticmethod
     def _parse_config(value):
         if isinstance(value, dict):
@@ -1159,7 +1073,6 @@ class Spider(Spider):
         if text.startswith(('http://', 'https://')):
             return {'host': text}
         return {}
-
     def _set_proxy(self, value):
         proxy = str(value or '').strip()
         self.proxies = {}
@@ -1173,14 +1086,12 @@ class Spider(Spider):
             proxy = 'http://' + proxy
         self.proxies = {'http': proxy, 'https': proxy}
         self.session.proxies.update(self.proxies)
-
     @staticmethod
     def _int(value, default=0):
         try:
             return int(value)
         except Exception:
             return default
-
     @staticmethod
     def _mime(data, declared=''):
         if data.startswith(b'\xff\xd8\xff'):

@@ -1,11 +1,10 @@
-# -*- coding: utf-8 -*-
 import datetime, html, json, re, struct, time, zlib, requests
 from base.spider import Spider as BaseSpider
 from bs4 import BeautifulSoup
 
 SITES, TAG, UA = ['https://www.cd-zj.com', 'https://maihaolian.com', "https://zzztool.com"], "枫叶4K", "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/150.0.0.0 Mobile"
 SITE = SITES[0]
-HDRS = {"User-Agent": UA, "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", "Accept-Language": "zh-CN,zh;q=0.9", "Sec-Fetch-Dest": "document", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Site": "none", "Upgrade-Insecure-Requests": "1", "Referer": SITE + "/"}
+HDRS = {"User-Agent": UA, "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", "Accept-Language": "zh-CN,zh;q=0.9", "Sec-Fetch-Dest": "document", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Site": "none", "Upgrade-Insecure-Requests": "1", "Referer": SITE + "/", "Accept-Encoding": "gzip, deflate"}
 
 try:
     BeautifulSoup("<p></p>", 'lxml'); BS_PARSER = 'lxml'
@@ -121,7 +120,7 @@ class Spider(BaseSpider):
                     k, v = item.strip().split("=", 1)
                     if k.strip() and v.strip(): self.sess.cookies.set(k.strip(), v.strip())
         try:
-            r = self.sess.get(SITE + "/", headers=HDRS, timeout=20); r.encoding = 'utf-8'
+            r = self.sess.get(SITE + "/", headers=HDRS, timeout=10); r.encoding = 'utf-8'
             if "系统安全验证" in r.text: self._auto_verify()
         except Exception as e: self.log(f"[init] 初始化请求异常: {e}")
 
@@ -129,10 +128,10 @@ class Spider(BaseSpider):
 
     def _verify_once(self):
         try:
-            cap = self.sess.get(SITE + "/captcha.php?type=code&r=0.12345", headers={"User-Agent": UA, "Referer": SITE + "/"}, timeout=20).content
+            cap = self.sess.get(SITE + "/captcha.php?type=code&r=0.12345", headers={"User-Agent": UA, "Referer": SITE + "/", "Accept-Encoding": "gzip, deflate"}, timeout=10).content
             code = _recognize_captcha(cap)
             if not code: return False
-            resp = self.sess.post(SITE + "/captcha.php?type=verify", data={"check": code}, headers={"User-Agent": UA, "Referer": SITE + "/", "Content-Type": "application/x-www-form-urlencoded"}, timeout=20)
+            resp = self.sess.post(SITE + "/captcha.php?type=verify", data={"check": code}, headers={"User-Agent": UA, "Referer": SITE + "/", "Accept-Encoding": "gzip, deflate", "Content-Type": "application/x-www-form-urlencoded"}, timeout=10)
             resp.encoding = 'utf-8'
             try: return resp.json().get("code") == 1
             except Exception: return '"code":1' in resp.text
@@ -143,7 +142,7 @@ class Spider(BaseSpider):
             if self._verify_once():
                 time.sleep(1)
                 try:
-                    r2 = self.sess.get(SITE + "/", headers=HDRS, timeout=20); r2.encoding = 'utf-8'
+                    r2 = self.sess.get(SITE + "/", headers=HDRS, timeout=10); r2.encoding = 'utf-8'
                     if "系统安全验证" not in r2.text:
                         mac_v, ver_s = self.sess.cookies.get("mac_verify", ""), self.sess.cookies.get("verify_success", "1")
                         if mac_v: self.setCache("cd_zj_cookie", f"mac_verify={mac_v};verify_success={ver_s};")
@@ -152,12 +151,13 @@ class Spider(BaseSpider):
             time.sleep(1.5)
         return False
 
-    def homeContent(self, filter):
-        return {"class": [{"type_id": "4", "type_name": "动漫"}, {"type_id": "/label/qq", "type_name": "腾讯精选"}, {"type_id": "/label/bli", "type_name": "B站精选"}, {"type_id": "/label/youku", "type_name": "优酷精选"}, {"type_id": "2", "type_name": "电视剧"}, {"type_id": "1", "type_name": "电影"}, {"type_id": "3", "type_name": "综艺"}, {"type_id": "5", "type_name": "热门短剧"}], "filters": MY_FILTERS}
+    def homeContent(self, filter=False):
+        return {"class": [{"type_id": "4", "type_name": "动漫"}, {"type_id": "/label/qq", "type_name": "腾讯精选"}, {"type_id": "/label/bli", "type_name": "B站精选"}, {"type_id": "/label/youku", "type_name": "优酷精选"}, {"type_id": "2", "type_name": "电视剧"}, {"type_id": "1", "type_name": "电影"}, {"type_id": "3", "type_name": "综艺"}, {"type_id": "5", "type_name": "热门短剧"}], "filters": MY_FILTERS, "list": self.homeVideoContent().get("list", [])}
 
     def homeVideoContent(self): return self.categoryContent("", 1, False, {})
 
-    def categoryContent(self, tid, pg, filter, extend):
+    def categoryContent(self, tid, pg=1, filter=False, extend=None):
+        tid = str(tid or "")
         self.log(f"[categoryContent] tid: {tid}, pg: {pg}, extend: {extend}")
         page = int(pg) if str(pg).isdigit() else 1
         if not isinstance(extend, dict): extend = {}
@@ -168,8 +168,8 @@ class Spider(BaseSpider):
         url = f"{SITE}{tid}/page/{page}.html" if is_label else (SITE if target_type == "" else f"{SITE}/{type_prefix}/{target_type}-{area}-{orderby}-{clazz}-{lang}-{letter}---{page}---{year}.html")
 
         try:
-            r = self.sess.get(url, headers=HDRS, timeout=20); r.encoding = 'utf-8'
-            if self._check_and_refresh(r.text): r = self.sess.get(url, headers=HDRS, timeout=20); r.encoding = 'utf-8'
+            r = self.sess.get(url, headers=HDRS, timeout=10); r.encoding = 'utf-8'
+            if self._check_and_refresh(r.text): r = self.sess.get(url, headers=HDRS, timeout=10); r.encoding = 'utf-8'
             if "系统安全验证" not in r.text:
                 vods, totalpg = self._parseListHtml(r.text, 'zzz' in SITE, is_label, False)
                 return {"list": vods, "page": page, "pagecount": totalpg, "limit": 30, "total": totalpg * 30}
@@ -233,8 +233,8 @@ class Spider(BaseSpider):
         vid = str(ids[0] if isinstance(ids, (list, tuple)) else ids)
         url = vid if vid.startswith("http") else SITE + (vid if vid.startswith("/") else "/" + vid)
         try:
-            r = self.sess.get(url, headers=HDRS, timeout=20); r.encoding = 'utf-8'
-            if self._check_and_refresh(r.text): r = self.sess.get(url, headers=HDRS, timeout=20); r.encoding = 'utf-8'
+            r = self.sess.get(url, headers=HDRS, timeout=10); r.encoding = 'utf-8'
+            if self._check_and_refresh(r.text): r = self.sess.get(url, headers=HDRS, timeout=10); r.encoding = 'utf-8'
             soup = BeautifulSoup(r.text, BS_PARSER)
             if 'zzztool' in url or 'zzz' in SITE:
                 director, actor, remarks = '', '', ''
@@ -269,11 +269,11 @@ class Spider(BaseSpider):
                 return {"list": [{"vod_id": vid, "vod_name": title_el.get_text(strip=True) if title_el else "未知标题", "vod_pic": html.unescape(pic_el.get("data-src") or pic_el.get("src")) if pic_el else "", "vod_actor": vod_actor, "vod_remarks": vod_remarks, "vod_content": content_el.get_text(strip=True) if content_el else "", "vod_play_from": play_info["vod_play_from"], "vod_play_url": play_info["vod_play_url"]}]}
         except Exception as e: self.log(f"[detailContent] 异常: {e}"); return {"list": []}
 
-    def searchContent(self, key, quick, pg="1"):
-        if int(pg) >= 2: return {"list": [], "pagecount": 1}
+    def searchContent(self, key, quick=False, pg="1"):
+        if int(pg or 1) >= 2: return {"list": [], "pagecount": 1}
         try:
-            r = self.sess.get(f"{SITE}/{'search' if 'zzz' in SITE else 'cupfox-search'}/-------------.html?wd={requests.utils.quote(key)}", headers=HDRS, timeout=20); r.encoding = 'utf-8'
-            if self._check_and_refresh(r.text): r = self.sess.get(f"{SITE}/{'search' if 'zzz' in SITE else 'cupfox-search'}/-------------.html?wd={requests.utils.quote(key)}", headers=HDRS, timeout=20); r.encoding = 'utf-8'
+            r = self.sess.get(f"{SITE}/{'search' if 'zzz' in SITE else 'cupfox-search'}/-------------.html?wd={requests.utils.quote(key)}", headers=HDRS, timeout=10); r.encoding = 'utf-8'
+            if self._check_and_refresh(r.text): r = self.sess.get(f"{SITE}/{'search' if 'zzz' in SITE else 'cupfox-search'}/-------------.html?wd={requests.utils.quote(key)}", headers=HDRS, timeout=10); r.encoding = 'utf-8'
             vods, pagecount = self._parseListHtml(r.text, 'zzz' in SITE, False, True)
             return {"list": vods, "pagecount": pagecount}
         except Exception as e: self.log(f"[searchContent] 异常: {e}"); return {"list": [], "pagecount": 1}
@@ -284,25 +284,26 @@ class Spider(BaseSpider):
             parse_api_url = PARSE_MAP.get(line_key)
             if not parse_api_url: return ""
             target_url = f"{parse_api_url}/player/?url={url}"
-            res = self.sess.get(target_url, headers=HDRS, timeout=20); res.encoding = 'utf-8'
+            res = self.sess.get(target_url, headers=HDRS, timeout=10); res.encoding = 'utf-8'
             if not res.text: return ""
             soup = BeautifulSoup(res.text, BS_PARSER)
             player_data = soup.select_one('#player-data')
             token = player_data.get('data-te') if player_data else None
             if not token and (token_m := RE_TOKEN.search(res.text)): token = token_m.group(1)
             if not token: return ""
-            post_resp = self.sess.post(f"{parse_api_url}/player/mplayer.php", data={"url": url, "token": token}, headers={"Content-Type": "application/x-www-form-urlencoded; charset=UTF-8", "User-Agent": UA, "Referer": target_url}, timeout=20)
+            post_resp = self.sess.post(f"{parse_api_url}/player/mplayer.php", data={"url": url, "token": token}, headers={"Content-Type": "application/x-www-form-urlencoded; charset=UTF-8", "User-Agent": UA, "Referer": target_url, "Accept-Encoding": "gzip, deflate"}, timeout=10)
             post_resp.encoding = 'utf-8'
             if not post_resp.text: return ""
             parse_play_url = post_resp.json().get("url", "")
             return (parse_api_url + parse_play_url) if parse_play_url.startswith('/playproxy.php') else parse_play_url
         except Exception as e: self.log(f"[_parsePlayUrl] 错误: {e}"); return ""
 
-    def playerContent(self, flag, id, vipFlags):
+    def playerContent(self, flag, id, vipFlags=None):
+        id = str(id or "")
         play_url = id if id.startswith("http") else SITE + (id if id.startswith("/") else "/" + id)
         try:
-            r = self.sess.get(play_url, headers=HDRS, timeout=20); r.encoding = 'utf-8'
-            if self._check_and_refresh(r.text): r = self.sess.get(play_url, headers=HDRS, timeout=20); r.encoding = 'utf-8'
+            r = self.sess.get(play_url, headers=HDRS, timeout=10); r.encoding = 'utf-8'
+            if self._check_and_refresh(r.text): r = self.sess.get(play_url, headers=HDRS, timeout=10); r.encoding = 'utf-8'
             t = r.text
             match = RE_PLAYER_AAAA.search(t)
             url = match.group(1).replace('\\/', '/') if match else ""
@@ -312,3 +313,21 @@ class Spider(BaseSpider):
             real_url = self._parsePlayUrl(url) or url
             return {"parse": 0 if ("m3u" in real_url or ".mp4" in real_url) else 1, "url": real_url, "header": f"User-Agent: {UA}\r\nReferer: {SITE}/"}
         except Exception as e: self.log(f"[playerContent] 异常: {e}"); return {"parse": 0, "msg": str(e)}
+
+    def localProxy(self, param=None):
+        return {}
+
+    def isVideoFormat(self, url):
+        return False
+
+    def manualVideoCheck(self):
+        return False
+
+    def getProxyUrl(self):
+        try:
+            return super().getProxyUrl() if hasattr(super(), 'getProxyUrl') else ''
+        except Exception:
+            return ''
+
+    def destroy(self):
+        pass

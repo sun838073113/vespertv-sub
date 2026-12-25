@@ -1,5 +1,3 @@
-# coding = utf-8
-#!/usr/bin/python
 import re
 import sys
 import json
@@ -30,11 +28,9 @@ class Spider(Spider):
         self.host_index = 0
         self.host = self.hosts[self.host_index]
 
-        # AES 固定密钥（与Java版一致）
         self.AES_KEY = 'OITxa5OqAYjhswxx'
         self.AES_IV = 'rCMNwZASNBKZ8mXV'
 
-        # RSA 公钥/私钥
         self.RSA_PUBLIC_KEY = "MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDUM5+/y8sPsWkd1/RQS64X259EUwxFXFE5HlA65MqrxnPs0JqoSRojSDy5QhwvROlaD6TwRQHKMY2OAZ6SnQeUJsChTEFIR9qUkwrs3/MVUMxjsv6JS6Oe/juclyJGTgVmDhB55EafXsD0SQYVj/QXXsxR6ewR5E2kL52yAAD4yQIDAQAB"
         self.RSA_PRIVATE_KEY = """-----BEGIN RSA PRIVATE KEY-----
 MIICdgIBADANBgkqhkiG9w0BAQEFAASCAmAwggJcAgEAAoGAe6hKrWLi1zQmjTT1
@@ -55,9 +51,8 @@ t5lYKfpe8k83ZA==
 
         self.DEVICE_OLD_KEY = "aLFBMWpxBrIDAD1Si/KVvm41"
 
-        # 设备信息（随机生成）
         self.deviceId = str(864150060000000 + random.randint(0, 9999))
-        self.deviceKey = ''.join(random.choices('0123456789ABCDEF', k=40))  # 20字节hex大写
+        self.deviceKey = ''.join(random.choices('0123456789ABCDEF', k=40))
         self.token = ""
         self.token_id = ""
         self.registered = False
@@ -73,13 +68,13 @@ t5lYKfpe8k83ZA==
             'PackageName': 'com.ae06aebdbb.y286327f5a.ofe849883320260517',
             'Ver': '3.0.3.2',
             'api-ver': '3.0.3.2',
-            'Referer': self.host
+            'Referer': self.host,
+            'Accept-Encoding': 'gzip, deflate'
         }
 
         self.cache = {}
-        self.cache_timeout = 300
+        self.cache_ttl = 300
 
-        # 初始化token
         self.init_token()
 
     def getName(self):
@@ -88,22 +83,17 @@ t5lYKfpe8k83ZA==
     def init(self, extend=''):
         pass
 
-    # ---------- 设备注册与认证 ----------
     def init_token(self):
-        """初始化token：注册设备 -> 刷新"""
         print("===== 初始化设备认证 =====")
         try:
             if not self.registered:
                 self.sign_up()
-            # 刷新获取最终token
             self.refresh_token()
         except Exception as e:
             print(f"初始化token失败: {e}")
-            # 兜底使用原有硬编码（几乎没用）
             self.token = '024212ef0975c5306a1434e113a46463.bc77313e11a248558a6ca244ca980944ec3421fa480c50e0229ad91f1cb15aea582603202cd71796885c9e5163e500f1b72f737059aff1ddb8beea47c5a331d6760540345b7f88b2302a0e6e09589f9dcf3ff9175d8c905f990203f5fc04748008ea7a366571cbf5b09509a873dcfba3cf1d5590385f5f7ef6e01d1850974aa220eb5178c89e61c24411af9b9a19435e.06fde789ece48d9b33c5dc857e04e9b5838f08264d928b87237d3476c4484b46'
 
     def sign_up(self):
-        """注册设备"""
         print("注册新设备...")
         params = {
             "new_key": self.deviceKey,
@@ -116,7 +106,6 @@ t5lYKfpe8k83ZA==
         self.registered = True
 
     def sign_in(self):
-        """登录设备"""
         print("设备登录...")
         params = {
             "new_key": self.deviceKey,
@@ -126,7 +115,6 @@ t5lYKfpe8k83ZA==
         self._apply_auth(result)
 
     def _apply_auth(self, result):
-        """从认证响应中提取token"""
         new_token = result.get('token', '')
         if not new_token:
             raise Exception("认证失败，无token返回: {}".format(result))
@@ -134,21 +122,17 @@ t5lYKfpe8k83ZA==
         new_token_id = result.get('app_user_id', '')
         if new_token_id:
             self.token_id = new_token_id
-        print(f"获取token成功, token前缀: {self.token[:30]}...")
+        pass
 
     def refresh_token(self):
-        """刷新token"""
         print("刷新token...")
         result = self._auth_request('/App/Authentication/Authenticator/refresh', {})
         self._apply_auth(result)
 
     def _auth_request(self, path, params):
-        """认证类请求（不需要ensure_token）"""
         return self._send_encrypted_request(params, path, is_auth=True)
 
-    # ---------- 业务请求核心（修复加密与签名） ----------
     def ensure_token(self):
-        """确保token有效，如未就绪则重新获取"""
         if not self.token or not self.token_id:
             if self.registered:
                 self.sign_in()
@@ -157,37 +141,27 @@ t5lYKfpe8k83ZA==
             self.refresh_token()
 
     def _send_encrypted_request(self, data, path, is_auth=False):
-        """
-        发送加密请求，返回解密后的字典
-        :param data: 业务参数字典
-        :param path: 请求路径
-        :param is_auth: 是否为认证类请求（signUp/signIn/refresh），此时不使用ensure_token
-        """
         try:
             if not is_auth:
                 self.ensure_token()
 
-            # 1. 将参数转为JSON并AES加密
             json_params = json.dumps(data)
             encrypted = self.aes_encrypt(json_params, self.AES_KEY, self.AES_IV)
-            request_key = encrypted.upper()  # Java中是bytesToHex(encrypted).toUpperCase()
+            request_key = encrypted.upper()
 
-            # 2. 生成keys (RSA加密 iv/key JSON)
             key_json = json.dumps({"iv": self.AES_IV, "key": self.AES_KEY})
             keys = self.rsa_encrypt(key_json, self.RSA_PUBLIC_KEY)
 
-            # 3. 生成签名
             t = str(int(time.time()))
             sign_str = f"token_id=,token={self.token},phone_type=1,request_key={request_key},app_id=1,time={t},keys={keys}*&zvdvdvddbfikkkumtmdwqppp?|4Y!s!2br"
-            signature = self.get_md5(sign_str)  # 已改为大写
+            signature = self.get_md5(sign_str)
 
-            # 4. 构建请求体
             body = {
                 'token': self.token,
                 'token_id': '',
                 'phone_type': '1',
                 'time': t,
-                'phone_model': 'xiaomi-25031',  # 与Java版保持一致
+                'phone_model': 'xiaomi-25031',
                 'keys': keys,
                 'request_key': request_key,
                 'signature': signature,
@@ -195,18 +169,15 @@ t5lYKfpe8k83ZA==
                 'ad_version': '1'
             }
 
-            # 5. 发送请求
             url = f"{self.host}{path}"
-            response = self.post(url, headers=self.header, data=body, timeout=10)
+            response = self.post(url, headers=self.header, data=body, timeout=8)
 
             if response.status_code != 200:
                 raise Exception(f"HTTP {response.status_code}")
 
             resp_json = response.json()
-            # 检查业务code（若不为200可能token过期）
             if 'code' in resp_json and resp_json['code'] != 200:
                 print(f"业务错误码: {resp_json['code']}, 信息: {resp_json}")
-                # 如果不是认证请求，尝试重新获取token后重试一次（这里简单处理，外层get_data已有重试）
                 raise Exception("业务错误")
 
             data_section = resp_json.get('data')
@@ -216,7 +187,6 @@ t5lYKfpe8k83ZA==
             encrypted_response = data_section.get('response_key', '')
             encrypted_keys = data_section.get('keys', '')
 
-            # 6. 解密响应
             decrypted_keys_json = self.rsa_decrypt(encrypted_keys, self.RSA_PRIVATE_KEY)
             key_info = json.loads(decrypted_keys_json)
             resp_key = key_info['key']
@@ -229,17 +199,16 @@ t5lYKfpe8k83ZA==
             return None
 
     def get_data(self, data, path, use_cache=True):
-        """带重试和域名轮询的数据获取（保持原框架）"""
         try:
             cache_key = f"{path}_{hash(str(data))}" if use_cache else None
             if use_cache and cache_key in self.cache:
                 cached_data, timestamp = self.cache[cache_key]
-                if time.time() - timestamp < self.cache_timeout:
+                if time.time() - timestamp < self.cache_ttl:
                     return cached_data
 
-            for attempt in range(3):
+            for attempt in range(1):
                 tried = 0
-                while tried < len(self.hosts):
+                while tried < min(2, len(self.hosts)):
                     self.host = self.hosts[self.host_index]
                     self.header['Referer'] = self.host
                     result = self._send_encrypted_request(data, path)
@@ -249,12 +218,10 @@ t5lYKfpe8k83ZA==
                             self.cache[cache_key] = (result, time.time())
                         return result
 
-                    # 切换到下一个域名
                     self.host_index = (self.host_index + 1) % len(self.hosts)
                     tried += 1
 
-                # 所有域名失败，尝试重新认证并重试
-                if attempt < 2:
+                if attempt < 1:
                     print("所有域名失败，尝试重新认证...")
                     try:
                         self.ensure_token()
@@ -268,7 +235,6 @@ t5lYKfpe8k83ZA==
             print(f"get_data异常: {e}")
             return None
 
-    # ---------- 加解密工具 ----------
     def aes_encrypt(self, text, key, iv):
         try:
             key_bytes = key.encode('utf-8')
@@ -293,7 +259,6 @@ t5lYKfpe8k83ZA==
             return ""
 
     def rsa_encrypt(self, text, public_key_str):
-        """RSA公钥加密（PKCS1v1.5）"""
         try:
             key = RSA.import_key("-----BEGIN PUBLIC KEY-----\n" + public_key_str + "\n-----END PUBLIC KEY-----")
             cipher = PKCS1_v1_5.new(key)
@@ -304,7 +269,6 @@ t5lYKfpe8k83ZA==
             return ""
 
     def rsa_decrypt(self, encrypted_data, private_key_str):
-        """RSA私钥解密"""
         try:
             encrypted_bytes = base64.b64decode(encrypted_data)
             rsa_key = RSA.import_key(private_key_str)
@@ -316,10 +280,9 @@ t5lYKfpe8k83ZA==
             return ""
 
     def get_md5(self, text):
-        return hashlib.md5(text.encode()).hexdigest().upper()  # 与Java一致大写
+        return hashlib.md5(text.encode()).hexdigest().upper()
 
-    # ---------- 业务方法（不变） ----------
-    def homeContent(self, filter):
+    def homeContent(self, filter=False):
         result = {}
         classes = [
             {"type_name": "电影", "type_id": "1"},
@@ -350,28 +313,41 @@ t5lYKfpe8k83ZA==
                     {"n": "2005", "v": "2005"}, {"n": "更早", "v": "2004"}
                 ]},
                 {"key": "sort", "name": "排序", "value": [
-                    {"n": "最新", "v": "d_id"}, {"n": "最热", "v": "d_hits"}, {"n": "推荐", "v": "d_score"}
+                    {"n": "最热", "v": "d_hits"}, {"n": "最新", "v": "d_id"}, {"n": "推荐", "v": "d_score"}
                 ]}
             ]
         result['filters'] = filters
+        try:
+            result['list'] = self.categoryContent('1', 1, False, {}).get('list', [])[:30]
+        except Exception:
+            result['list'] = []
         return result
 
     def homeVideoContent(self):
-        return {'list': []}
+        try:
+            return {'list': self.categoryContent('1', 1, False, {}).get('list', [])[:30]}
+        except Exception:
+            return {'list': []}
+    def isVideoFormat(self, url):
+        return bool(url) and any(x in str(url).lower() for x in ('.m3u8', '.mp4'))
 
-    def categoryContent(self, tid, pg, filter, extend):
+    def categoryContent(self, tid, pg=1, filter=False, extend=None):
+        if not isinstance(extend, dict):
+            extend = {}
         videos = []
         try:
             body = {
                 "area": extend.get('area', '0'),
                 "year": extend.get('year', '0'),
                 "pageSize": "30",
-                "sort": extend.get('sort', 'd_id'),
+                "sort": extend.get('sort') or 'd_hits',
                 "page": str(pg),
                 "tid": tid
             }
             cache_key = f"category_{tid}_{pg}_{hash(str(body))}"
             data = self.get_cached_data(cache_key, body, '/App/IndexList/indexList')
+            if not data or not data.get('list'):
+                data = self.get_data(body, '/App/IndexList/indexList', use_cache=False)
             if data and 'list' in data:
                 for item in data['list']:
                     vod_continu = item.get('vod_continu', 0)
@@ -393,8 +369,11 @@ t5lYKfpe8k83ZA==
             t = str(int(time.time()))
             body1 = {"token_id": self.token_id, "vod_id": vod_id, "mobile_time": t, "token": self.token}
             qdata = self.get_data(body1, '/App/IndexPlay/playInfo')
-            body2 = {"vurl_cloud_id": "2", "vod_d_id": vod_id}
-            jdata = self.get_data(body2, '/App/Resource/Vurl/show')
+            jdata = None
+            for _cid in ("2",):
+                jdata = self.get_data({"vurl_cloud_id": _cid, "vod_d_id": vod_id}, '/App/Resource/Vurl/show', use_cache=False)
+                if jdata and jdata.get('list'):
+                    break
             if not qdata or 'vodInfo' not in qdata:
                 return {'list': []}
             vod = qdata['vodInfo']
@@ -415,9 +394,10 @@ t5lYKfpe8k83ZA==
                     if 'play' in item:
                         n, p = [], []
                         for key, value in item['play'].items():
-                            if 'param' in value and value['param']:
+                            _pv = value.get('param') or value.get('url') or value.get('playurl') if isinstance(value, dict) else value
+                            if _pv:
                                 n.append(key)
-                                p.append(value['param'])
+                                p.append(_pv)
                         if p:
                             play_name = str(index + 1) if len(jdata['list']) != 1 else vod.get('vod_name', '')
                             play_url = f"{p[-1]}||{'@'.join(n)}"
@@ -428,7 +408,7 @@ t5lYKfpe8k83ZA==
             print(f"获取详情失败: {e}")
             return {'list': []}
 
-    def searchContent(self, key, quick, pg=1):
+    def searchContent(self, key, quick=False, pg=1):
         videos = []
         try:
             body = {"keywords": key, "order_val": "1", "page": str(pg)}
@@ -447,7 +427,7 @@ t5lYKfpe8k83ZA==
             print(f"搜索失败: {e}")
         return {'list': videos, 'page': int(pg), 'pagecount': 9999, 'limit': 30, 'total': 999999}
 
-    def playerContent(self, flag, id, vipFlags):
+    def playerContent(self, flag, id, vipFlags=None):
         try:
             parts = id.split('||')
             if len(parts) < 2:
@@ -476,16 +456,16 @@ t5lYKfpe8k83ZA==
         return any(url.lower().endswith(fmt) for fmt in video_formats)
 
     def manualVideoCheck(self):
-        pass
+        return False
 
-    def localProxy(self, params):
-        return None
+    def localProxy(self, params=None):
+        return [200, 'text/plain', {}, b'']
 
     def get_cached_data(self, cache_key, data, path):
         current_time = time.time()
         if cache_key in self.cache:
             cached_data, timestamp = self.cache[cache_key]
-            if current_time - timestamp < self.cache_timeout:
+            if current_time - timestamp < self.cache_ttl:
                 return cached_data
         result = self.get_data(data, path)
         if result:

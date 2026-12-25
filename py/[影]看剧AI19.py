@@ -1,6 +1,3 @@
-# -*- coding: utf-8 -*-
-# 看剧AI kanju19.com (hipy t4 py源)
-# 协议: HMAC-SHA256 请求签名; 剧集token经 /v1/playback/resolve 解析多线路
 import sys
 import time
 import math
@@ -8,7 +5,6 @@ import hmac
 import hashlib
 import secrets
 import urllib.parse
-
 sys.path.append('..')
 try:
     from base.spider import Spider
@@ -17,12 +13,10 @@ except ImportError:
         def fetch(self, url, headers=None, **kw):
             import requests as rq
             kw.pop('timeout', None)
-            r = rq.get(url, headers=headers, timeout=15, **kw)
+            r = rq.get(url, headers=headers, timeout=8, **kw)
             r.encoding = 'utf-8'
             return r
-
 import requests
-
 HOSTS = [
     "https://kanju19.com",
     "https://main.kanju13.com",
@@ -38,12 +32,10 @@ CLIENT = {
     "x-ai-movie-build-version": "dianyingtiantang-v2026.08.11.1-8cbb0b0d407e-672e67d62528",
     "x-ai-movie-protocol-version": "2026-07-05.library-v2.playback-v1",
 }
-
 CATEGORIES = {
     "movie": "电影", "series": "电视剧", "short_drama": "短剧",
     "anime": "动漫", "variety": "综艺", "documentary": "纪录片",
 }
-
 GENRES = {
     "movie": ["动作", "冒险", "剧情", "喜剧", "奇幻", "古装", "家庭", "科幻"],
     "series": ["动作", "冒险", "剧情", "刑侦", "古装", "历史", "台剧", "悬疑"],
@@ -52,40 +44,32 @@ GENRES = {
     "variety": ["大陆综艺", "真人秀", "情感", "爱情", "社交观察"],
     "documentary": ["历史", "纪录片"],
 }
-
-
 class Spider(Spider):
     def init(self, extend=""):
         self._hi = 0
         for i, h in enumerate(HOSTS):
             try:
-                r = requests.get(h + "/v1/runtime/bootstrap", headers={"User-Agent": UA}, timeout=(5, 10))
+                r = requests.get(h + "/v1/runtime/bootstrap", headers={"User-Agent": UA, "Accept-Encoding": "gzip, deflate"}, timeout=(3, 5))
                 if r.status_code == 200:
                     self._hi = i
                     break
             except Exception:
                 continue
         return ""
-
     def getName(self):
         return "看剧AI19"
-
     def isVideoFormat(self, url):
-        pass
-
+        return False
     def manualVideoCheck(self):
-        pass
-
+        return False
     def _host(self):
         return HOSTS[getattr(self, '_hi', 0)]
-
     def _sign(self, method, path):
         ts = str(int(time.time() * 1000))
         nonce = secrets.token_hex(16)
         msg = "%s\n%s\n%s\n%s" % (method, path, ts, nonce)
         sig = hmac.new(KEY.encode(), msg.encode(), hashlib.sha256).hexdigest()
         return ts, nonce, sig
-
     def _req(self, method, path, body=None):
         for _ in range(len(HOSTS)):
             host = self._host()
@@ -93,23 +77,22 @@ class Spider(Spider):
                 ts, nonce, sig = self._sign(method, path)
                 hdrs = {
                     "User-Agent": UA, "Accept": "application/json",
-                    "Referer": host + "/",
+                    "Referer": host + "/", "Accept-Encoding": "gzip, deflate",
                     "x-ai-movie-timestamp": ts, "x-ai-movie-nonce": nonce,
                     "x-ai-movie-signature": sig,
                 }
                 hdrs.update(CLIENT)
                 if body is not None:
                     hdrs["Content-Type"] = "application/json"
-                    r = requests.post(host + path, json=body, headers=hdrs, timeout=10)
+                    r = requests.post(host + path, json=body, headers=hdrs, timeout=8)
                 else:
-                    r = requests.get(host + path, headers=hdrs, timeout=10)
+                    r = requests.get(host + path, headers=hdrs, timeout=8)
                 if r.status_code in (200, 201):
                     return r.json()
             except Exception:
                 pass
             self._hi = (self._hi + 1) % len(HOSTS)
         return {}
-
     def _vod(self, c):
         return {
             "vod_id": c.get("id", ""),
@@ -120,7 +103,6 @@ class Spider(Spider):
             "vod_area": c.get("area") or "",
             "vod_class": "/".join((c.get("genres") or [])[:3]),
         }
-
     def homeContent(self, filter=False):
         cls = []
         for k, v in CATEGORIES.items():
@@ -128,9 +110,15 @@ class Spider(Spider):
                 "type_id": k, "type_name": v,
                 "subs": [{"type_id": "%s:%s" % (k, g), "type_name": g} for g in GENRES[k]],
             })
-        return {"class": cls, "list": []}
-
+        try:
+            lst = self.homeVideoContent().get("list") or []
+        except Exception:
+            lst = []
+        return {"class": cls, "list": lst}
     def homeVideoContent(self):
+        now = time.time()
+        if getattr(self, '_hv_t', 0) > now - 300 and getattr(self, '_hv', None):
+            return self._hv
         seen, lst = set(), []
         j = self._req("GET", "/v1/feed/home")
         for s in (j.get("sections") or []):
@@ -144,8 +132,8 @@ class Spider(Spider):
             if v["vod_id"] and v["vod_id"] not in seen:
                 seen.add(v["vod_id"])
                 lst.append(v)
-        return {"list": lst}
-
+        self._hv, self._hv_t = {"list": lst}, now
+        return self._hv
     def categoryContent(self, tid, pg=1, filter=False, extend=""):
         try:
             pn = max(int(str(pg)), 1)
@@ -170,7 +158,6 @@ class Spider(Spider):
             "total": total,
             "list": [self._vod(c) for c in cards],
         }
-
     def detailContent(self, ids):
         if isinstance(ids, list):
             vid = ids[0] if ids else ""
@@ -220,7 +207,6 @@ class Spider(Spider):
             "vod_remarks": remark,
             "vod_play_from": play_from, "vod_play_url": play_url,
         }]}
-
     def searchContent(self, key, quick=False, pg="1"):
         k = str(key or "").strip()
         if not k:
@@ -231,18 +217,15 @@ class Spider(Spider):
             pn = 1
         j = self._req("GET", "/v1/browse/catalog?q=%s&page=%d&limit=20" % (urllib.parse.quote(k), pn))
         return {"list": [self._vod(c) for c in (j.get("cards") or [])]}
-
     def playerContent(self, flag, id, vipFlags=None):
         tok = str(id or "").strip()
         if not tok:
             return {"parse": 1, "playUrl": "", "url": "", "header": {"User-Agent": UA}}
         rj = self._req("GET", "/v1/playback/resolve/%s" % tok)
         lines = rj.get("line_options") or []
-
         def resolve_line(ticket):
             rj2 = self._req("POST", "/v1/playback/resolve-line", {"ticket": ticket})
             return ((rj2.get("line") or {}).get("url") or "").strip()
-
         def pick(cands):
             for lo in cands:
                 u = (lo.get("url") or "").strip()
@@ -251,7 +234,6 @@ class Spider(Spider):
                 if u.startswith("http"):
                     return u
             return ""
-
         ordered = []
         if flag:
             ordered += [lo for lo in lines if (lo.get("provider_name") or "") == str(flag)]
@@ -261,7 +243,7 @@ class Spider(Spider):
         if not url:
             murl = YJ_M3U8 % tok
             try:
-                r = requests.get(murl, headers={"User-Agent": UA}, timeout=8)
+                r = requests.get(murl, headers={"User-Agent": UA, "Accept-Encoding": "gzip, deflate"}, timeout=8)
                 if r.status_code == 200 and "#EXTM3U" in r.text:
                     url = murl
             except Exception:
@@ -275,6 +257,5 @@ class Spider(Spider):
             "url": url,
             "header": {"User-Agent": UA, "Referer": self._host() + "/"},
         }
-
-    def localProxy(self, param):
+    def localProxy(self, param=None):
         return None

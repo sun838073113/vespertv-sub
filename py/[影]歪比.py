@@ -1,14 +1,4 @@
-"""
-@header({
-  searchable: 1,
-  filterable: 1,
-  quickSearch: 1,
-  title: '歪比影视',
-  lang: 'hipy',
-})
-"""
 
-# -*- coding: utf-8 -*-
 import re
 import json
 import hashlib
@@ -16,7 +6,6 @@ import base64
 import time
 from base.spider import Spider
 
-# ---------- 纯Python实现的RC4和AES（无需第三方库） ----------
 def rc4_crypt(data, key):
     S = list(range(256))
     j = 0
@@ -35,7 +24,6 @@ def rc4_crypt(data, key):
 def aes_cbc_decrypt(data, key, iv):
     raise NotImplementedError("AES解密需要 pycryptodome 库")
 
-# 尝试导入官方库
 try:
     from Crypto.Cipher import ARC4, AES
     from Crypto.Util.Padding import unpad
@@ -60,12 +48,14 @@ class Spider(Spider):
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
         "Accept-Language": "zh-CN,zh;q=0.9",
         "Referer": BASE_URL + "/",
+        "Accept-Encoding": "gzip, deflate",
         "Connection": "keep-alive",
     }
 
     play_headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
         "Referer": BASE_URL + "/",
+        "Accept-Encoding": "gzip, deflate",
         "Accept": "*/*",
     }
 
@@ -74,7 +64,6 @@ class Spider(Spider):
 
     _cookies = ""
 
-    # ---------- 加密工具 ----------
     def _md5(self, s):
         return hashlib.md5(s.encode('utf-8')).hexdigest()
 
@@ -95,10 +84,9 @@ class Spider(Spider):
             raise Exception("AES解密需要 pycryptodome 库")
         return aes_cbc_decrypt(data, key, iv)
 
-    # ---------- 页面请求 ----------
     def _fetch_cookies(self):
         try:
-            headers = {"User-Agent": self.def_headers["User-Agent"], "Accept": "text/html", "Referer": self.BASE_URL + "/"}
+            headers = {"User-Agent": self.def_headers["User-Agent"], "Accept": "text/html", "Accept-Encoding": "gzip, deflate", "Referer": self.BASE_URL + "/"}
             resp = self.fetch(self.BASE_URL, headers=headers)
             cookie_list = []
             if hasattr(resp.headers, "get_all"):
@@ -128,7 +116,6 @@ class Spider(Spider):
             print(f"[歪比影视] 请求失败: {url}, {e}")
             return ""
 
-    # ---------- 工具函数：清理HTML标签 ----------
     def _clean_html(self, text):
         if not text:
             return ""
@@ -136,7 +123,6 @@ class Spider(Spider):
         text = re.sub(r'\s+', ' ', text).strip()
         return text
 
-    # ---------- 解析函数 ----------
     def _parse_video_list(self, html):
         """通用解析（用于首页/分类页）"""
         videos = []
@@ -155,24 +141,19 @@ class Spider(Spider):
     def _parse_search_list(self, html):
         """专门解析搜索页（参考JS选择器）"""
         videos = []
-        # 匹配每个 .module-card-item.module-item
         items = re.finditer(r'<div[^>]*class="[^"]*module-card-item[^"]*module-item[^"]*"[^>]*>(.*?)</div>\s*(?=<div class="module-card-item|$)', html, re.DOTALL)
         for item in items:
             block = item.group(1)
-            # 提取链接
             link_match = re.search(r'<a[^>]*href="(/detail/[^"]+\.html)"', block)
             if not link_match:
                 continue
             vod_id = link_match.group(1).replace("/detail/", "").replace(".html", "")
-            # 提取标题
             title_match = re.search(r'<div[^>]*class="[^"]*module-card-item-title[^"]*"[^>]*>.*?<strong>([^<]*)</strong>', block, re.DOTALL)
             vod_name = title_match.group(1).strip() if title_match else "未知"
-            # 提取图片
             pic_match = re.search(r'<img[^>]*data-original="([^"]+)"', block)
             vod_pic = pic_match.group(1) if pic_match else ""
             if vod_pic and vod_pic.startswith("//"):
                 vod_pic = "https:" + vod_pic
-            # 提取备注
             note_match = re.search(r'<div[^>]*class="[^"]*module-item-note[^"]*"[^>]*>([^<]*)</div>', block)
             vod_remarks = note_match.group(1).strip() if note_match else ""
             videos.append({
@@ -189,7 +170,6 @@ class Spider(Spider):
         """
         sources = []
 
-        # 1. 提取线路名称（按顺序）- 优先使用 data-dropdown-value
         source_names = []
         for m in re.finditer(r'data-dropdown-value="([^"]+)"', html):
             name = m.group(1).strip()
@@ -210,7 +190,6 @@ class Spider(Spider):
         if not source_names:
             source_names = ["默认"]
 
-        # 去重保持顺序
         seen = set()
         unique_names = []
         for name in source_names:
@@ -219,7 +198,6 @@ class Spider(Spider):
                 unique_names.append(name)
         source_names = unique_names
 
-        # 2. 提取所有 module-list 块
         list_blocks = []
         start_tag = '<div class="module-list sort-list tab-list his-tab-list" id="panel1">'
         pos = 0
@@ -291,13 +269,11 @@ class Spider(Spider):
                 if '/vplay/' in b:
                     list_blocks.append(b)
 
-        # 3. 对齐名称与块数量
         if len(source_names) > len(list_blocks):
             source_names = source_names[:len(list_blocks)]
         while len(source_names) < len(list_blocks):
             source_names.append(f"源{len(source_names)+1}")
 
-        # 4. 解析每个块的集数
         for idx, block in enumerate(list_blocks):
             eps = []
             for m in re.finditer(r'<a[^>]*href="(/vplay/(\d+)-(\d+)-(\d+)\.html)"[^>]*>.*?<span>([^<]*)</span>', block):
@@ -327,7 +303,6 @@ class Spider(Spider):
 
         return sources
 
-    # ---------- 播放地址获取 ----------
     def _get_play_url(self, vod_id, sid, nid):
         try:
             play_page = f"{self.BASE_URL}/vplay/{vod_id}-{sid}-{nid}.html"
@@ -373,7 +348,7 @@ class Spider(Spider):
                 api_url = f"https://{domain}/player/api.php"
                 headers = {
                     "User-Agent": self.play_headers["User-Agent"],
-                    "Accept": "application/json, text/javascript, */*; q=0.01",
+                    "Accept": "application/json, text/javascript, */*; q=0.01", "Accept-Encoding": "gzip, deflate",
                     "Origin": f"https://{domain}",
                     "X-Requested-With": "XMLHttpRequest",
                     "Content-Type": "application/x-www-form-urlencoded"
@@ -399,13 +374,12 @@ class Spider(Spider):
             print(f"[歪比影视] 获取播放地址异常: {e}")
             return None
 
-    # ---------- TVBox接口 ----------
     def init(self, extend=''):
         self._fetch_cookies()
         print("[歪比影视] 初始化完成")
 
-    def homeContent(self, filter):
-        return {"class": [{"type_id": tid, "type_name": name} for tid, name in self.CATEGORY_NAMES.items()]}
+    def homeContent(self, filter=False):
+        return {"class": [{"type_id": tid, "type_name": name} for tid, name in self.CATEGORY_NAMES.items()], "list": self.homeVideoContent().get("list", [])}
 
     def homeVideoContent(self):
         try:
@@ -421,7 +395,8 @@ class Spider(Spider):
             print(f"[歪比影视] homeVideoContent 异常: {e}")
             return {"list": []}
 
-    def categoryContent(self, tid, pg, filter, extend):
+    def categoryContent(self, tid, pg=1, filter=False, extend=None):
+        tid = str(tid or "")
         try:
             pg = int(pg)
             if tid not in self.CATEGORY_MAP:
@@ -441,14 +416,14 @@ class Spider(Spider):
             print(f"[歪比影视] categoryContent 异常: {e}")
             return {"list": [], "pagecount": 1, "page": pg}
 
-    def searchContent(self, key, quick, pg='1'):
+    def searchContent(self, key, quick=False, pg='1'):
         try:
             pg = int(pg)
-            url = f"{self.BASE_URL}/search/{key}-------------.html"
+            import urllib.parse as _up
+            url = f"{self.BASE_URL}/search/{_up.quote(str(key or ''))}-------------.html"
             html = self._fetch_html(url)
             if not html:
                 return {"list": [], "page": pg}
-            # 使用专门解析搜索页的方法
             videos = self._parse_search_list(html)
             return {"list": videos, "page": pg}
         except Exception as e:
@@ -457,7 +432,7 @@ class Spider(Spider):
 
     def detailContent(self, ids):
         try:
-            vod_id = ids[0]
+            vod_id = str(ids[0] if isinstance(ids, (list, tuple)) and ids else ids or "")
             url = f"{self.BASE_URL}/detail/{vod_id}.html"
             html = self._fetch_html(url)
             if not html:
@@ -507,7 +482,8 @@ class Spider(Spider):
             print(f"[歪比影视] detailContent 异常: {e}")
             return {"list": []}
 
-    def playerContent(self, flag, vid, vip_flags):
+    def playerContent(self, flag, vid, vip_flags=None):
+        vid = str(vid or "")
         try:
             parts = vid.split("-")
             if len(parts) != 3:
@@ -525,13 +501,19 @@ class Spider(Spider):
         return "歪比影视"
 
     def isVideoFormat(self, url):
-        pass
+        return False
 
     def manualVideoCheck(self):
-        pass
+        return False
 
     def destroy(self):
         pass
 
-    def localProxy(self, param):
-        pass
+    def localProxy(self, param=None):
+        return {}
+
+    def getProxyUrl(self):
+        try:
+            return super().getProxyUrl() if hasattr(super(), 'getProxyUrl') else ''
+        except Exception:
+            return ""

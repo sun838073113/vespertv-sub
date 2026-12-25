@@ -1,11 +1,10 @@
-# -*- coding: utf-8 -*-
 
 import sys
 import requests
 from lxml import etree
 import json
 import re
-from urllib.parse import urlencode
+from urllib.parse import urlencode, quote
 sys.path.append('..')
 from base.spider import Spider
 
@@ -18,6 +17,7 @@ class Spider(Spider):
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
             "Accept-Language": "zh-CN,zh;q=0.9",
             "Connection": "keep-alive",
+            "Accept-Encoding": "gzip, deflate",
         }
         self.placeholder_pic = 'https://image.tmdb.org/t/p/w600_and_h900_bestv2/placeholder.jpg'
 
@@ -31,12 +31,12 @@ class Spider(Spider):
         return []
 
     def isVideoFormat(self, url):
-        return url.endswith('.m3u8') or url.endswith('.mp4')
+        return bool(url) and (str(url).endswith('.m3u8') or str(url).endswith('.mp4'))
 
     def manualVideoCheck(self):
         return False
 
-    def homeContent(self, filter):
+    def homeContent(self, filter=False):
         categories = "电影$movie#电视剧$tv#综艺$show#动漫$anime"
         class_list = [{'type_id': v.split('$')[1], 'type_name': v.split('$')[0]} for v in categories.split('#')]
         filters = {
@@ -61,12 +61,16 @@ class Spider(Spider):
                 {'key': 'year', 'name': '年份', 'value': [{'n': v, 'v': v} for v in ["2025", "2024", "2023", "2022", "2021", "2020", "2019-2015", "2014-2010", "2009-2000", "90年代", "80年代", "更早"]]}
             ]
         }
-        return {'class': class_list, 'filters': filters if filter else {}}
+        try:
+            lst = self.homeVideoContent().get('list', [])
+        except Exception:
+            lst = []
+        return {'class': class_list, 'filters': filters if filter else {}, 'list': lst}
 
     def homeVideoContent(self):
         result = {'list': []}
         try:
-            res = requests.get(self.home_url, headers=self.headers)
+            res = requests.get(self.home_url, headers=self.headers, timeout=10)
             res.encoding = 'utf-8'
             root = etree.HTML(res.text)
             data_list = root.xpath('//div[contains(@class, "qy-mod-link-wrap")]/a')
@@ -94,7 +98,13 @@ class Spider(Spider):
             print(f"Error in homeVideoContent: {e}")
         return result
 
-    def categoryContent(self, tid, pg, filter, ext):
+    def categoryContent(self, tid, pg=1, filter=False, ext=None):
+        if not isinstance(ext, dict):
+            ext = {}
+        try:
+            pg = max(int(str(pg)), 1)
+        except Exception:
+            pg = 1
         result = {'list': []}
         _year = ext.get('year', '')
         _class = ext.get('class', '')
@@ -108,7 +118,6 @@ class Spider(Spider):
         }
         url = f"{self.home_url}/filter.html?{urlencode(params)}"
         
-        # 如果頁碼超過 5，直接返回空結果
         if int(pg) > 5:
             result['page'] = int(pg)
             result['pagecount'] = 5
@@ -117,7 +126,7 @@ class Spider(Spider):
             return result
         
         try:
-            res = requests.get(url, headers=self.headers)
+            res = requests.get(url, headers=self.headers, timeout=10)
             res.encoding = 'utf-8'
             print(f"categoryContent URL: {url}")
             print(f"categoryContent Response Status: {res.status_code}")
@@ -150,10 +159,9 @@ class Spider(Spider):
                     'vod_remarks': vod_remarks
                 })
             
-            # 假設每頁最多 48 個項目，網站分頁上限為 5 頁
             current_items = len(data_list)
-            total_pages = 5  # 網站分頁上限為 5
-            if current_items < 48:  # 如果當前頁項目少於 48，假設是最後一頁
+            total_pages = 5
+            if current_items < 48:
                 total_pages = int(pg)
             total_items = (int(pg) - 1) * 48 + current_items if total_pages == int(pg) else total_pages * 48
             
@@ -168,10 +176,10 @@ class Spider(Spider):
 
     def detailContent(self, array):
         result = {'list': []}
-        ids = array[0]
+        ids = array[0] if isinstance(array, (list, tuple)) and array else str(array or '')
         detail_url = f"{self.home_url}{ids}"
         try:
-            res = requests.get(detail_url, headers=self.headers)
+            res = requests.get(detail_url, headers=self.headers, timeout=10)
             res.encoding = 'utf-8'
             root = etree.HTML(res.text)
             vod_name = root.xpath('//div[@class="right-title"]/text()')[0].strip() if root.xpath('//div[@class="right-title"]') else "未知"
@@ -199,7 +207,7 @@ class Spider(Spider):
                     'vod_director': vod_director,
                     'vod_content': vod_content,
                     'vod_play_from': '泥視頻',
-                    'vod_play_url': '第1集$https://www.nivod.cc/vodplay/202552243/ep1'
+                    'vod_play_url': ''
                 }
             else:
                 play_from = set()
@@ -210,7 +218,7 @@ class Spider(Spider):
                     vod_id = ids.split('/')[2]
                     ep_id = ep_url.split('/')[-1]
                     xhr_url = f"{self.home_url}/xhr_playinfo/{vod_id}-{ep_id}"
-                    res = requests.get(xhr_url, headers=self.headers)
+                    res = requests.get(xhr_url, headers=self.headers, timeout=10)
                     res.encoding = 'utf-8'
                     data = res.json()
                     if 'pdatas' in data and data['pdatas']:
@@ -250,11 +258,11 @@ class Spider(Spider):
             })
         return result
 
-    def searchContent(self, key, quick, pg='1'):
+    def searchContent(self, key, quick=False, pg='1'):
         result = {'list': []}
         try:
-            search_url = f"{self.home_url}/search_x.html?keyword={key}&page={pg}"
-            res = requests.get(search_url, headers=self.headers)
+            search_url = f"{self.home_url}/search_x.html?keyword={quote(str(key))}&page={pg}"
+            res = requests.get(search_url, headers=self.headers, timeout=10)
             res.encoding = 'utf-8'
             root = etree.HTML(res.text)
             data_list = root.xpath('//a[contains(@class, "qy-mod-link")]')
@@ -280,14 +288,14 @@ class Spider(Spider):
             print(f"Error in searchContent: {e}")
         return result
 
-    def playerContent(self, flag, id, vipFlags):
+    def playerContent(self, flag, id, vipFlags=None):
         result = {}
         try:
             play_url = id.split('$')[1] if '$' in id else id
             result = {
                 'url': play_url,
                 'header': json.dumps(self.headers),
-                'parse': 0,
+                'parse': 0 if ('.m3u8' in play_url.lower() or '.mp4' in play_url.lower()) else 1,
                 'playUrl': ''
             }
         except Exception as e:
@@ -295,7 +303,7 @@ class Spider(Spider):
             result = {'url': '', 'parse': 0}
         return result
 
-    def localProxy(self, param):
+    def localProxy(self, param=None):
         return [200, "video/MP2T", {}, b""]
 
     def destroy(self):

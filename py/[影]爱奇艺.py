@@ -1,12 +1,9 @@
-# coding=utf-8
-# !/usr/bin/python
-# by嗷呜
 import random
 import sys
 from base64 import b64encode, b64decode
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pprint import pprint
-from urllib.parse import urlencode
+from urllib.parse import urlencode, quote
 
 sys.path.append('..')
 from base.spider import Spider
@@ -16,16 +13,16 @@ class Spider(Spider):
 
     def init(self, extend=""):
         self.did = self.random_str(32)
-        pass
+        self.sid = ''
 
     def getName(self):
-        pass
+        return '爱奇艺'
 
     def isVideoFormat(self, url):
-        pass
+        return bool(url) and ('.m3u8' in str(url).lower() or '.mp4' in str(url).lower())
 
     def manualVideoCheck(self):
-        pass
+        return False
 
     def destroy(self):
         pass
@@ -40,9 +37,10 @@ class Spider(Spider):
         'Origin': rhost,
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36',
         'Referer': f'{rhost}/',
+        'Accept-Encoding': 'gzip, deflate',
     }
 
-    def homeContent(self, filter):
+    def homeContent(self, filter=False):
         result = {}
         cateManual = {
             "全部": "1009",
@@ -67,6 +65,10 @@ class Spider(Spider):
                 if len(ft):filters[id] = ft
         result['class'] = classes
         result['filters'] = filters
+        try:
+            result['list'] = self.homeVideoContent().get('list', [])[:30]
+        except Exception:
+            result['list'] = []
         return result
 
     def homeVideoContent(self):
@@ -87,7 +89,19 @@ class Spider(Spider):
                     })
         return {'list':vlist}
 
-    def categoryContent(self, tid, pg, filter, extend):
+    def categoryContent(self, tid, pg=1, filter=False, extend=None):
+        if isinstance(extend, str):
+            try:
+                import json as _json
+                extend = _json.loads(extend) if extend.strip().startswith('{') else {}
+            except Exception:
+                extend = {}
+        if not isinstance(extend, dict):
+            extend = {}
+        if not hasattr(self, 'did'):
+            self.did = self.random_str(32)
+        if not hasattr(self, 'sid'):
+            self.sid = ''
         if pg == "1":
             self.sid = ''
         new_data = {'mode':'24'}
@@ -102,14 +116,14 @@ class Spider(Spider):
                         new_data[k] = v
         path=f'/portal/lw/videolib/data?uid=&passport_id=&ret_num=60&version=13.014.21150&device_id={self.did}&channel_id={tid}&page_id={pg}&session={self.sid}&os=&conduit_id=&vip=0&auth&recent_selected_tag=&ad=%5B%7B%22lm%22:%225%22,%22ai%22:%225%22,%22fp%22:%226%22,%22sei%22:%22Sa867aa9d326e2bd8654d8c2a8636055e%22,%22position%22:%22library%22%7D%5D&adExt=%7B%22r%22:%221.2.1-ares6-pure%22%7D&dfp=a12f96215b2f7842a98c082799ca0c3d9236be00946701b106829754d8ece3aaf8&filter={urlencode(new_data)}'
         data=self.fetch(f'{self.hhost}{path}', headers=self.headers).json()
-        self.sid = data['session']
+        self.sid = data.get('session', '') if isinstance(data, dict) else ''
         videos = []
-        for i in data['data']:
+        for i in (data.get('data') or []) if isinstance(data, dict) else []:
             id = i.get('firstId') or i.get('tv_id')
             if not id:
-                id=i.get('play_url').split(';')[0].split('=')[-1]
+                id=(i.get('play_url') or '').split(';')[0].split('=')[-1]
             if id and not i.get('h'):
-                id=f'{id}@{self.e64(i.get("page_url"))}'
+                id=f'{id}@{self.e64(i.get("page_url") or "")}'
                 videos.append({
                     'vod_id': id,
                     'vod_name': i.get('display_name'),
@@ -126,17 +140,14 @@ class Spider(Spider):
         return result
 
     def detailContent(self, ids):
-        ids = ids[0].split('@')
+        _orig = ids[0] if isinstance(ids, (list, tuple)) and ids else str(ids or '')
+        ids = str(_orig).split('@')
         ids[-1] = self.d64(ids[-1])
         data = self.fetch(f'{self.dhost}/h5/mina/baidu/play/body/v1/{ids[0]}/', headers=self.headers).json()
-        # t=str(int(time.time()*1000))
-        # e = 'ad_ext={"r":"1.2.1-ares6-pure"}&ad_param=[{"azt":"730","azd":"1000000000942","lm":1,"position":"related"},{"azt":"731","azd":"1000000000943","lm":1,"position":"recommend"},{"azt":"734","azd":"1000000000910","lm":1,"position":"middlecard"},{"azt":"738","azd":"1000000000911","lm":1,"position":"bottomcard"},{"azt":"612","azd":"1000000000695","lm":2,"position":"recommend_full"},{"azt":"","azd":"1000000000912","lm":1,"position":"rcd_image"}]&app_mode=standard&app_version=13.014.21150&auth_cookie=&conduit_id=&device_id='+self.did+'&entity_id='+ids[0]+'&entity_type=1&filter=&ext=&os=&src=pca_tvg&timestamp=' + t + '&user_id=0&vip_status=0&vip_type=-1&secret_key=howcuteitis'
-        # sign=self.md5(e).upper()
-        # path=f'/tvg/v2/lw/base_info?entity_id={ids[0]}&device_id={self.did}&auth_cookie&user_id=0&vip_type=-1&vip_status=0&conduit_id&app_version=13.014.21150&ext&app_mode=standard&timestamp={t}&src=pca_tvg&os&ad_param=%5B%7B%22azt%22:%22730%22,%22azd%22:%221000000000942%22,%22lm%22:1,%22position%22:%22related%22%7D,%7B%22azt%22:%22731%22,%22azd%22:%221000000000943%22,%22lm%22:1,%22position%22:%22recommend%22%7D,%7B%22azt%22:%22734%22,%22azd%22:%221000000000910%22,%22lm%22:1,%22position%22:%22middlecard%22%7D,%7B%22azt%22:%22738%22,%22azd%22:%221000000000911%22,%22lm%22:1,%22position%22:%22bottomcard%22%7D,%7B%22azt%22:%22612%22,%22azd%22:%221000000000695%22,%22lm%22:2,%22position%22:%22recommend_full%22%7D,%7B%22azt%22:%22%22,%22azd%22:%221000000000912%22,%22lm%22:1,%22position%22:%22rcd_image%22%7D%5D&ad_ext=%7B%22r%22:%221.2.1-ares6-pure%22%7D&sign={sign}'
-        # vdata=self.fetch(f'{self.hhost}{path}', headers=self.headers).json()
-        # print(vdata)
         v=data['data']['playInfo']
         vod = {
+            'vod_id': _orig,
+            'vod_pic': v.get('albumImageUrl') or v.get('imageUrl') or v.get('pic') or '',
             'vod_name': v.get('albumName'),
             'type_name': v.get('tags'),
             'vod_year': v.get('albumYear'),
@@ -173,6 +184,8 @@ class Spider(Spider):
             vdata=self.fetch(f'{self.dhost}/h5/mina/baidu/play/head/v1/{ids[0]}/', headers=self.headers).json()
             v=vdata['data']['playInfo']
             vod = {
+                'vod_id': _orig,
+                'vod_pic': v.get('imageUrl') or v.get('albumImageUrl') or v.get('pic') or '',
                 'vod_name': v.get('shortTitle'),
                 'type_name': v.get('channelName'),
                 'vod_year': v.get('year'),
@@ -185,8 +198,8 @@ class Spider(Spider):
             }
         return {'list':[vod]}
 
-    def searchContent(self, key, quick, pg="1"):
-        data=self.fetch(f'{self.hhost}/portal/lw/search/homePageV3?key={key}&current_page={pg}&mode=1&source=input&suggest=&version=13.014.21150&pageNum={pg}&pageSize=25&pu=&u={self.did}&scale=150&token=&userVip=0&conduit=&vipType=-1&os=&osShortName=win10&dataType=&appMode=', headers=self.headers).json()
+    def searchContent(self, key, quick=False, pg="1"):
+        data=self.fetch(f'{self.hhost}/portal/lw/search/homePageV3?key={quote(str(key))}&current_page={pg}&mode=1&source=input&suggest=&version=13.014.21150&pageNum={pg}&pageSize=25&pu=&u={self.did}&scale=150&token=&userVip=0&conduit=&vipType=-1&os=&osShortName=win10&dataType=&appMode=', headers=self.headers).json()
         videos = []
         vdata=data['data']['templates']
         for i in data['data']['templates']:
@@ -206,12 +219,14 @@ class Spider(Spider):
                 })
         return {'list':videos,'page':pg}
 
-    def playerContent(self, flag, id, vipFlags):
-        video_url = f'https://jx.xmflv.com/?url={id}'
-        return {'parse': 1, 'url': video_url, 'header': ''}
+    def playerContent(self, flag, id, vipFlags=None):
+        u = str(id or '')
+        if '.m3u8' in u.lower() or '.mp4' in u.lower():
+            return {'parse': 0, 'url': u, 'header': {'User-Agent': self.headers['User-Agent'], 'Referer': self.rhost + '/'}}
+        return {'parse': 1, 'url': f'https://jx.xmflv.com/?url={quote(u, safe="")}', 'header': {'User-Agent': self.headers['User-Agent'], 'Referer': self.rhost + '/'}}
 
-    def localProxy(self, param):
-        pass
+    def localProxy(self, param=None):
+        return [200, 'text/plain', {}, b'']
 
     def fetch_page_data(self, page, id):
         try:
@@ -224,7 +239,6 @@ class Spider(Spider):
     def getf(self,body):
         data=self.fetch(f'{self.hhost}/portal/lw/videolib/tag?channel_id={body["type_id"]}&tagAdd=&selected_tag_name=&version=13.014.21150&device={self.did}&uid=', headers=self.headers).json()
         ft = []
-        # for i in data[:-1]:
         for i in data:
             try:
                 value_array = [{"n": value['text'], "v": self.e64(value['tag_param'])} for value in i['tags'] if

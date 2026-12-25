@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 import sys, re, json, time
 from urllib.parse import urljoin, quote
 
@@ -10,7 +9,7 @@ except ImportError:
         def fetch(self, url, headers=None, **kw):
             import requests as rq
             kw.pop('timeout', None)
-            r = rq.get(url, headers=headers, timeout=15, **kw)
+            r = rq.get(url, headers=headers, timeout=10, **kw)
             r.encoding = 'utf-8'
             return r
 
@@ -22,7 +21,9 @@ PLAYABLE = {"1", "2", "3", "4", "5", "6"}
 PARSERS = {"JD4K": "https://fgsrg.hzqingshan.com/player/", "JD2K": "https://fgsrg.hzqingshan.com/player/", "co": "https://zzrs.mfdyvip.com/player/", "BBA": "https://zzrs.mfdyvip.com/player/", "YYNB": "https://zzrs.mfdyvip.com/player/", "youku": "https://zzrs.mfdyvip.com/player/", "qq": "https://zzrs.mfdyvip.com/player/", "bilibili": "https://zzrs.mfdyvip.com/player/", "qiyi": "https://zzrs.mfdyvip.com/player/"}
 
 class Spider(Spider):
-    def _fetch(self, url, headers=None, timeout=15):
+    def _fetch(self, url, headers=None, timeout=10):
+        headers = dict(headers or {})
+        headers.setdefault("Accept-Encoding", "gzip, deflate")
         for fn in (lambda: self.fetch(url, headers=headers, verify=False), lambda: self.fetch(url, verify=False)):
             try:
                 r = fn()
@@ -50,22 +51,18 @@ class Spider(Spider):
 
     def init(self, extend=""):
         global HOST
-        for h in HOSTS:
-            try:
-                if "枫叶影院" in self._fetch(h, {"User-Agent": UA}):
-                    HOST = h
-                    break
-            except:
-                pass
+        try:
+            if "枫叶影院" in self._fetch(HOSTS[0], {"User-Agent": UA}, timeout=6):
+                HOST = HOSTS[0]
+        except Exception:
+            pass
 
     def _html(self, path):
         url = path if path.startswith("http") else HOST + path
         headers = {"User-Agent": UA, "Connection": "close", "Referer": HOST + "/"}
-        for _ in range(2):
-            h = self._fetch(url, headers)
-            if h and "系统安全验证" not in h and not h.startswith("403"):
-                return h
-            time.sleep(1)
+        h = self._fetch(url, headers)
+        if h and "系统安全验证" not in h and not h.startswith("403"):
+            return h
         return ""
 
     def _pic(self, u):
@@ -188,7 +185,7 @@ class Spider(Spider):
             return ""
         try:
             import requests as rq
-            r = rq.post(base + "mplayer.php", data={"url": code, "token": m.group(1)}, headers={"User-Agent": UA, "Referer": base}, timeout=15, verify=False)
+            r = rq.post(base + "mplayer.php", data={"url": code, "token": m.group(1)}, headers={"User-Agent": UA, "Referer": base}, timeout=10, verify=False)
             j = r.json()
         except:
             try:
@@ -196,7 +193,7 @@ class Spider(Spider):
                 import urllib.parse as up
                 data = up.urlencode({"url": code, "token": m.group(1)}).encode()
                 req = uq.Request(base + "mplayer.php", data=data, headers={"User-Agent": UA, "Referer": base, "Content-Type": "application/x-www-form-urlencoded"})
-                j = json.loads(uq.urlopen(req, timeout=15).read().decode("utf-8", "ignore"))
+                j = json.loads(uq.urlopen(req, timeout=10).read().decode("utf-8", "ignore"))
             except:
                 return ""
         if j.get("code") == 200 and j.get("url"):
@@ -250,7 +247,22 @@ class Spider(Spider):
             return {"parse": 0, "url": m3u8.group(1)}
         return {"parse": 0, "url": ""}
 
-    def localProxy(self, param):
+    def localProxy(self, param=None):
+        return {}
+
+    def isVideoFormat(self, url):
+        return False
+
+    def manualVideoCheck(self):
+        return False
+
+    def getProxyUrl(self):
+        try:
+            return super().getProxyUrl() if hasattr(super(), 'getProxyUrl') else ''
+        except Exception:
+            return ""
+
+    def destroy(self):
         pass
 
     def _pagecount(self, html, current_page=1):

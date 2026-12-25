@@ -1,16 +1,3 @@
-# -*- coding: utf-8 -*-
-"""
-短剧网(htjht.com) Python Spider v2 — 兼容 FongMi/TV (T3) 与 WebHomeTV / PeekPro (T4)
-站点: https://www.htjht.com/
-
-v2 修复:
-  - 重复内容: ① ID+剧名双重去重(治同剧多ID) ② 相邻页重叠检测自动判定真实末页
-    (治翻页后站点重复返回最后一页) ③ 列表解析改为 <li> 块级解析(治封面串位)
-  - 速度: 移除 apparent_encoding 慢速编码探测 / 超时收紧 8s /
-    分类页缓存60s / 详情缓存 / Session 复用
-  - 搜索: 候选地址扩展至 8 种主流CMS规则, 命中自动缓存
-"""
-
 import sys
 import json
 import re
@@ -20,7 +7,7 @@ import threading
 
 sys.path.append('..')
 
-# ===== 兼容导入 =====
+
 try:
     from base.spider import Spider
 except ImportError:
@@ -38,12 +25,8 @@ except ImportError:
             r.encoding = 'utf-8'
             return r
 
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, unquote
 
-
-# ============================================================
-# 常量
-# ============================================================
 
 HOST = "https://www.htjht.com"
 UA = ("Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 "
@@ -95,24 +78,20 @@ for c in CLASSES:
         _BY_FILTER,
     ]
 
-# 搜索候选: 8 种主流CMS规则, 逐个尝试, 命中缓存
+
 SEARCH_URLS = [
-    lambda wd: HOST + "/vod/search.html?wd=" + quote(wd, safe=""),          # 苹果CMS
-    lambda wd: HOST + "/?m=vod-search-wd-" + quote(wd, safe="") + ".html",  # 海洋CMS伪静态
+    lambda wd: HOST + "/vod/search.html?wd=" + quote(wd, safe=""),          
+    lambda wd: HOST + "/?m=vod-search-wd-" + quote(wd, safe="") + ".html",  
     lambda wd: HOST + "/index.php?m=vod-search-wd-" + quote(wd, safe="") + ".html",
-    lambda wd: HOST + "/search.php?searchword=" + quote(wd, safe=""),       # 海洋CMS旧版
+    lambda wd: HOST + "/search.php?searchword=" + quote(wd, safe=""),       
     lambda wd: HOST + "/?m=vod-search&wd=" + quote(wd, safe=""),
     lambda wd: HOST + "/search/" + quote(wd, safe=""),
     lambda wd: HOST + "/s/" + quote(wd, safe=""),
-    lambda wd: HOST + "/e/search/index.php?keyboard=" + quote(wd, safe="") + "&show=title",  # 帝国CMS
+    lambda wd: HOST + "/e/search/index.php?keyboard=" + quote(wd, safe="") + "&show=title",  
 ]
 
 API = HOST + "/api.php/provide/vod/"
 
-
-# ============================================================
-# Spider 主类
-# ============================================================
 
 class Spider(Spider):
 
@@ -126,6 +105,7 @@ class Spider(Spider):
             "Referer": HOST + "/",
             "Accept": "text/html,application/json,*/*",
             "Accept-Language": "zh-CN,zh;q=0.9",
+            "Accept-Encoding": "gzip, deflate",
         }
         self._sess = None
         try:
@@ -139,11 +119,11 @@ class Spider(Spider):
         self._api_state = 0
         self._search_ok = None
         self._home_cache, self._home_time = [], 0
-        self._cat_cache = {}        # 分类页缓存 60s
-        self._detail_cache = {}     # 详情缓存(避免APP重复进详情反复请求)
-        self._last_ids = set()      # 上一页ID集合(末页重叠检测)
+        self._cat_cache = {}        
+        self._detail_cache = {}     
+        self._last_ids = set()      
 
-    # ===== 网络工具(快速编码, 不用 apparent_encoding) =====
+
     def _fetch(self, url, timeout=8):
         if self._sess is not None:
             return self._sess.get(url, headers=self.header, timeout=timeout)
@@ -179,7 +159,7 @@ class Spider(Spider):
             return HOST + url
         return url
 
-    # ===== 苹果CMS API 探测 =====
+
     def _api_json(self, params):
         if self._api_state == -1:
             return None
@@ -192,7 +172,7 @@ class Spider(Spider):
         self._api_state = -1
         return None
 
-    # ===== 列表解析 v2: <li> 块级解析, ID+名称双重去重 =====
+
     def _parse_list(self, html):
         items = []
         seen_id, seen_name = set(), set()
@@ -203,7 +183,7 @@ class Spider(Spider):
             vid, start, end = m.group(1), m.start(), m.end()
             if vid in seen_id:
                 continue
-            # 定位所在 <li> 块, 避免 ±600 窗口串位
+
             li0 = html.rfind('<li', max(0, start - 3000), start)
             li1 = html.find('</li>', end)
             block = html[li0 if li0 > 0 else max(0, start - 300):
@@ -233,11 +213,11 @@ class Spider(Spider):
                     name = am.group(1).strip()
 
             norm = re.sub(r'[\s\W_]+', '', name)
-            # 同名不同ID / 同ID重复入口 → 全部跳过
+
             if norm and norm in seen_name:
                 continue
             if not name and not pic:
-                continue  # 栏目/广告链接
+                continue  
             seen_id.add(vid)
             if norm:
                 seen_name.add(norm)
@@ -253,7 +233,7 @@ class Spider(Spider):
             })
         return items
 
-    # ===== 详情页解析 =====
+
     def _parse_detail(self, html, vid):
         if not html:
             return None
@@ -302,10 +282,13 @@ class Spider(Spider):
         d["play_from"], d["play_url"] = play_from, play_url
         return d
 
-    # ===== 播放页直链提取 =====
+
     def _parse_play_url(self, html):
         if not html:
             return ""
+        m = re.search(r'unescape\(\s*["\']([^"\']+?\.(?:m3u8|mp4|flv)[^"\']*)["\']\s*\)', html, re.I)
+        if m:
+            return unquote(m.group(1)).replace("\\/", "/")
         m = re.search(r'player_aaaa\s*=\s*(\{.*?\})', html, re.S)
         if m:
             try:
@@ -337,7 +320,7 @@ class Spider(Spider):
         m = re.search(r'(https?://[^"\'<>\s]+?\.mp4[^"\'<>\s]*)', html)
         if m:
             return m.group(1)
-        # iframe 直链兜底
+
         m = re.search(r'<iframe[^>]+src="(https?://[^"]+?\.(?:m3u8|mp4)[^"]*)"', html)
         if m:
             return m.group(1)
@@ -365,9 +348,7 @@ class Spider(Spider):
     def _card(it):
         return {k: v for k, v in it.items() if not k.startswith("_")}
 
-    # ============================================================
-    # 首页
-    # ============================================================
+
     def homeContent(self, filter):
         return {"class": CLASSES, "filters": FILTERS, "list": self.homeVideoContent().get("list", [])}
 
@@ -411,7 +392,7 @@ class Spider(Spider):
         for t in threads:
             t.join(timeout=10)
 
-        # ID + 剧名双重去重(不同分类页也常出现同一部剧)
+
         seen_id, seen_name, vods = set(), set(), []
         for it in merged:
             norm = re.sub(r'[\s\W_]+', '', it.get("vod_name", ""))
@@ -425,9 +406,7 @@ class Spider(Spider):
         self._home_time = now
         return {"list": self._home_cache}
 
-    # ============================================================
-    # 分类
-    # ============================================================
+
     def categoryContent(self, tid, pg, filter, extend):
         try:
             page = max(int(pg or 1), 1)
@@ -442,7 +421,7 @@ class Spider(Spider):
             except Exception:
                 ext = {}
 
-        # 分类页缓存 60s(翻页/回退不重复请求)
+
         ckey = "%s|%d|%s|%s|%s" % (tid, page, ext.get("class", ""), ext.get("year", ""), ext.get("by", ""))
         ck = self._cat_cache.get(ckey)
         if ck and int(time.time()) - ck[0] < 60:
@@ -475,7 +454,7 @@ class Spider(Spider):
         html = self._html("%s/azdjsku/%s-%d.html" % (HOST, tid, page), timeout=10)
         items = self._parse_list(html)
 
-        # ★ 末页重叠检测: 当前页与上一页ID重合过半 = 站点重复返回, 已到末页
+
         cur_ids = set(it["vod_id"] for it in items)
         if page > 1 and cur_ids and self._last_ids:
             overlap = len(cur_ids & self._last_ids) / float(len(cur_ids))
@@ -494,16 +473,14 @@ class Spider(Spider):
         elif len(items) < 12 and page > 1:
             pagecount = page
         else:
-            pagecount = page + 1   # 让APP继续尝试下一页, 交给重叠检测兜底
+            pagecount = page + 1   
 
         result = {"list": [self._card(it) for it in items], "page": page,
                   "pagecount": pagecount, "limit": 20, "total": page * 20}
         self._cat_cache[ckey] = (int(time.time()), result)
         return result
 
-    # ============================================================
-    # 详情
-    # ============================================================
+
     def detailContent(self, ids):
         if isinstance(ids, str):
             ids = [ids]
@@ -559,10 +536,8 @@ class Spider(Spider):
         self._detail_cache[vid] = vod
         return {"list": [vod]}
 
-    # ============================================================
-    # 搜索
-    # ============================================================
-    def searchContent(self, key, quick, pg="1"):
+
+    def searchContent(self, key, quick=False, pg="1"):
         key = (key or "").strip()
         if not key:
             return {"list": []}
@@ -579,7 +554,15 @@ class Spider(Spider):
                 })
             return {"list": vods}
 
-        # 候选地址逐个尝试, 命中后缓存不再探测
+
+        try:
+            if self._sess is not None:
+                r = self._sess.post(HOST + "/search.php", data={"searchword": key}, headers=self.header, timeout=8)
+                items = self._parse_list(r.text)
+                if items:
+                    return {"list": [self._card(it) for it in items[:30]]}
+        except Exception:
+            pass
         order = [self._search_ok] if self._search_ok else SEARCH_URLS
         order = [o for o in order if o]
         for make in order:
@@ -592,15 +575,13 @@ class Spider(Spider):
                 return {"list": [self._card(it) for it in items[:30]]}
         return {"list": []}
 
-    # ============================================================
-    # 播放
-    # ============================================================
-    def playerContent(self, flag, id, vipFlags):
+
+    def playerContent(self, flag, id, vipFlags=None):
         url = str(id or "").replace("\\/", "/")
         if not url:
             return {"parse": 0, "playUrl": "", "url": ""}
 
-        # 1) 直链直出
+
         if re.search(r'\.(m3u8|mp4|flv)', url, re.I):
             is_m3u8 = ".m3u8" in url.lower()
             return {
@@ -610,7 +591,7 @@ class Spider(Spider):
                 "contentType": "application/x-mpegURL" if is_m3u8 else "",
             }
 
-        # 2) 站内播放页: 8s 单次请求提取直链, 不重试(保证点播速度)
+
         if "/adeplay/" in url:
             play_page = self._abs(url)
             html = self._html(play_page, timeout=8)
@@ -628,12 +609,18 @@ class Spider(Spider):
             return {"parse": 1, "playUrl": "", "url": play_page,
                     "header": {"User-Agent": UA, "Referer": HOST + "/"}}
 
-        # 3) 其他外链 → 壳子嗅探
+
         return {"parse": 1, "playUrl": "", "url": url,
                 "header": {"User-Agent": UA, "Referer": HOST + "/"}}
 
-    def localProxy(self, param):
+    def localProxy(self, param=None):
         return [200, "video/MP2T", b"", ""]
+
+    def isVideoFormat(self, url):
+        return bool(re.search(r'\.(m3u8|mp4|flv)(\?|$)', url or '', re.I))
+
+    def manualVideoCheck(self):
+        return False
 
     def destroy(self):
         try:

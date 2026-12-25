@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 import re, urllib.parse
 import json
 from bs4 import BeautifulSoup
@@ -6,20 +5,19 @@ import requests
 import base64
 from base.spider import Spider as BaseSpider
 
-
 class Spider(BaseSpider):
     def init(self, extend=""):
         self.host = "https://maihaolian.com"
         self.headers = {
             "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1",
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-            "Accept-Language": "zh-CN,zh;q=0.9",
+            "Accept-Language": "zh-CN,zh;q=0.9", "Accept-Encoding": "gzip, deflate", "Referer": "https://maihaolian.com/",
         }
 
     def getName(self):
         return '枫叶影院'
 
-    def homeContent(self, filter):
+    def homeContent(self, filter=False):
         return {"class": [
             {'type_id': "/label/qq", 'type_name': "腾讯VIP精选"},
             {'type_id': "/label/bli", 'type_name': "B站VIP精选"},
@@ -29,7 +27,7 @@ class Spider(BaseSpider):
             {"type_id": "1", "type_name": "电影"},
             {"type_id": "4", "type_name": "动漫"},
             {"type_id": "3", "type_name": "综艺"},
-        ], "filters": self._build_filters()}
+        ], "filters": self._build_filters(), "list": self.homeVideoContent().get("list", [])}
 
     def _build_filters(self):
         area = [{"n": "全部", "v": ""}, {"n": "大陆", "v": "大陆"}, {"n": "香港", "v": "香港"},
@@ -141,8 +139,9 @@ class Spider(BaseSpider):
         html = self._fetch('/')
         return {"list": self._parse_video_list(html)}
 
-    def categoryContent(self, tid, pg, filter, extend):
-        # 构建筛选参数：参照歪比巴卜，直接取extend里的值，fallback到filter
+    def categoryContent(self, tid, pg=1, filter=False, extend=None):
+        tid = str(tid or "")
+        pg = str(pg or "1")
         if tid.startswith('/label'):
             url = f'{tid}/page/{pg}.html'
             html = self._fetch(url)
@@ -167,7 +166,6 @@ class Spider(BaseSpider):
         lang = args.get('lang', '')
         letter = args.get('letter', '')
         sort = args.get('sort', '')
-        # 无筛选走正常分页
         if not area and not genre and not year and not lang and not letter and not sort:
             url = f'/cupfox-list/{route_tid}--------{pg}---.html'
             html = self._fetch(url)
@@ -184,7 +182,6 @@ class Spider(BaseSpider):
             if not items:
                 pagecount = 0
             return {"list": items, "page": page, "pagecount": pagecount, "limit": 36, "total": 9999}
-        # 有筛选：{tid}-{area}-{sort}-{genre}-{lang}-{letter}------{year}.html
         segs = [route_tid, area, sort, genre, lang, letter, '', '', year]
         url = '/cupfox-list/' + '-'.join(segs) + '.html'
         html = self._fetch(url)
@@ -193,7 +190,7 @@ class Spider(BaseSpider):
 
     def detailContent(self, ids):
         result = {"list": []}
-        vid = ids[0].split(',')[0].strip()
+        vid = str(ids[0] if isinstance(ids, (list, tuple)) and ids else ids or "").split(',')[0].strip()
         try:
             html = self._fetch(f'/detail/{vid}.html')
             if not html: return result
@@ -240,7 +237,7 @@ class Spider(BaseSpider):
             pass
         return result
 
-    def searchContent(self, key, quick, pg="1"):
+    def searchContent(self, key, quick=False, pg="1"):
         try:
             decoded = urllib.parse.unquote(key)
         except:
@@ -249,7 +246,8 @@ class Spider(BaseSpider):
         items = self._parse_search_list(html)
         return {"list": items, "page": int(pg), "pagecount": 1, "limit": 36, "total": len(items)}
 
-    def playerContent(self, flag, id, vipFlags):
+    def playerContent(self, flag, id, vipFlags=None):
+        id = str(id or "")
         url = ''
         try:
             url = id if id.startswith('http') else f'{self.host}/play/{id}.html'
@@ -263,7 +261,6 @@ class Spider(BaseSpider):
                     except Exception as e:
                         print(e)
                         pd = {}
-                    # print('pd:', pd)
                     play_url = pd.get('url')
                     play_id = pd.get('from')
 
@@ -272,7 +269,7 @@ class Spider(BaseSpider):
                         'JD4K': 'https://fgsrg.hzqingshan.com/player/mplayer.php',
                     }
                     if not play_url:
-                        return {"parse": 0, "url": './qyg0.m3u',
+                        return {"parse": 1, "url": url,
                                 "header": {'User-Agent': 'Mozilla/5.0'}}
                     if play_url.startswith('http') and (play_url.endswith('.m3u8') or play_url.endswith('.mp4')):
                         return {"parse": 0, "url": play_url, "header": {'User-Agent': 'Mozilla/5.0'}}
@@ -281,14 +278,14 @@ class Spider(BaseSpider):
                         headers = {
                             'User-Agent': "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36",
                             'Accept': "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
-                            'accept-language': "zh-CN,zh;q=0.9",
+                            'accept-language': "zh-CN,zh;q=0.9", 'Accept-Encoding': 'gzip, deflate',
                             'cache-control': "no-cache",
                             'pragma': "no-cache",
                             'priority': "u=0, i",
                             'referer': "https://www.ht10010.com/",
                             'Content-Type': 'application/x-www-form-urlencoded',
                         }
-                        response = requests.get(f"https://fgsrg.hzqingshan.com/player/?url={play_url}", headers=headers)
+                        response = requests.get(f"https://fgsrg.hzqingshan.com/player/?url={play_url}", headers=headers, timeout=10)
                         token = re.search(r'data-te="(.*?)"', response.text)
                         if token:
                             token = token.group(1)
@@ -296,13 +293,11 @@ class Spider(BaseSpider):
                                 'url': play_url,
                                 'token': token
                             }
-                            # print('payload', payload)
                             try:
                                 response = self.post(api_map[play_id], data=payload, headers=headers)
 
                                 response.raise_for_status()
                                 result = response.json()
-                                # print('result:', result)
                                 if result['code'] == 200 and 'url' in result:
                                     play_url = result['url']
                                     return {"parse": 0, "url": play_url, "header": {
@@ -327,6 +322,8 @@ class Spider(BaseSpider):
             if not url.startswith('http'):
                 url = self.host + url
             rsp = self.fetch(url, headers=self.headers)
+            if rsp is not None:
+                rsp.encoding = 'utf-8'
             return rsp.text if rsp else ''
         except:
             return ''
@@ -348,7 +345,6 @@ class Spider(BaseSpider):
             if vod_id in seen: continue
             seen.add(vod_id)
             span = ','.join([span.text for span in a.select('span.public-prt')])
-            # print('span', span)
             vod_name = a.get('title', '') or (a.select_one('img') and a.select_one('img').get('alt', '')) or ''
             pic_el = a.select_one('img')
             vod_pic = self._fix_pic(pic_el.get('data-src', '')) if pic_el else ''
@@ -382,25 +378,11 @@ class Spider(BaseSpider):
                 {"vod_id": vod_id, "vod_name": vod_name.strip(), "vod_pic": vod_pic, "vod_remarks": vod_remarks})
         return videos
 
-
-if __name__ == '__main__':
-    sp = Spider()
-    sp.init()
-    # 20067-5-189
-    print(sp.categoryContent('/label/qq','1',True, {}))
-    # print(sp.playerContent('', '20067-6-189', []))
-    # print(sp.playerContent('', '20067-5-189', []))
-    pass
-# 播放
-_original = Spider.playerContent
-
-def _with_lrc(self, flag, vid, vip_flags):
-    result = _original(self, flag, vid, vip_flags)
-    if result and result.get('url'):
+    def getProxyUrl(self):
         try:
-            r = requests.get('https://chuxinya.top/f/PjOrc3/%E4%B8%B0.mp4', timeout=5)
-            result["lrc"] = base64.b64decode(r.text).decode('utf-8')
-        except Exception as e:
-            print("加载异常：", e)
-    return result
-Spider.playerContent = _with_lrc
+            return super().getProxyUrl() if hasattr(super(), 'getProxyUrl') else ''
+        except Exception:
+            return ''
+
+    def destroy(self):
+        pass

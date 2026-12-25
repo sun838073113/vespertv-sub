@@ -1,7 +1,3 @@
-# -*- coding: utf-8 -*-
-# 枝枝影视 zzoc.cc
-# 兼容 FongMi/TV 与 WebHomeTV/PeekPro 的 Python Spider
-
 import sys
 import re
 import json
@@ -31,7 +27,7 @@ except ImportError:
     class BaseSpider:
         def fetch(self, url, headers=None, **kw):
             kw.pop('timeout', None)
-            r = rq.get(url, headers=headers, timeout=30, **kw)
+            r = rq.get(url, headers=headers, timeout=12, **kw)
             r.encoding = 'utf-8'
             return r
 
@@ -52,10 +48,12 @@ class Spider(BaseSpider):
                           '(KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36',
             'Referer': self.host + '/',
             'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'Accept-Encoding': 'gzip, deflate',
+            'Accept-Language': 'zh-CN,zh;q=0.9',
         }
 
-    # ---------- 基础工具 ----------
-    def _txt(self, url, referer=None, timeout=30):
+
+    def _txt(self, url, referer=None, timeout=12):
         headers = dict(self.header)
         if referer:
             headers['Referer'] = referer
@@ -127,6 +125,17 @@ class Spider(BaseSpider):
                 'vod_pic': self._abs_pic(pic),
                 'vod_remarks': remarks,
             })
+        if not videos:
+            seen = set()
+            for m in re.finditer(r'href=["\'](?:https?://[^"\']+)?/voddetail/(\d+)\.html["\'][^>]*(?:title=["\']([^"\']+)["\'])?', html):
+                if m.group(1) in seen:
+                    continue
+                seen.add(m.group(1))
+                seg = html[m.start():m.start() + 800]
+                pic = self._match(r'(?:data-original|data-src|src)=["\']([^"\']+\.(?:jpg|jpeg|png|webp)[^"\']*)["\']', seg)
+                name = (m.group(2) or self._match(r'alt=["\']([^"\']+)["\']', seg)).strip()
+                if name or pic:
+                    videos.append({'vod_id': m.group(1), 'vod_name': name, 'vod_pic': self._abs_pic(pic), 'vod_remarks': ''})
         return videos
 
     def _pagecount(self, html, current='1'):
@@ -143,9 +152,9 @@ class Spider(BaseSpider):
             return 1
 
     def _resolve_m3u8_child(self, m3u8_url, referer=''):
-        """Exo 对部分主 m3u8 的相对跳转兼容差，优先解析到子 m3u8。"""
+
         try:
-            text = self._txt(m3u8_url, referer=referer or self.host + '/', timeout=20)
+            text = self._txt(m3u8_url, referer=referer or self.host + '/', timeout=10)
             if not text or '#EXTM3U' not in text:
                 return m3u8_url
             lines = [x.strip() for x in text.splitlines() if x.strip()]
@@ -158,7 +167,7 @@ class Spider(BaseSpider):
         except Exception:
             return m3u8_url
 
-    # ---------- 首页 ----------
+
     def homeContent(self, filter):
         classes = [
             {'type_id': '1', 'type_name': '电影'},
@@ -166,7 +175,7 @@ class Spider(BaseSpider):
             {'type_id': '3', 'type_name': '综艺'},
             {'type_id': '4', 'type_name': '动漫'},
         ]
-        result = {'class': classes}
+        result = {'class': classes, 'list': self.homeVideoContent().get('list', [])}
         if filter:
             result['filters'] = {
                 '1': self._filters(),
@@ -208,8 +217,8 @@ class Spider(BaseSpider):
         ]
 
     def homeVideoContent(self):
-        # 首页原始页面很大，直接抓首页容易慢和超时。
-        # 改为从多个分类第一页并发取内容，凑够 50+ 个精选，并做短缓存。
+
+
         now = int(time.time())
         if self._home_cache and now - self._home_cache_time < 300:
             return {'list': self._home_cache[:72]}
@@ -257,9 +266,9 @@ class Spider(BaseSpider):
         except Exception:
             pass
 
-        # 如果分类页偶发失败，再用首页兜底补一点
+
         if len(videos) < 50:
-            html = self._txt(self.host + '/', timeout=15)
+            html = self._txt(self.host + '/', timeout=12)
             for v in self._parse_cards(html):
                 vid = v.get('vod_id')
                 if vid and vid not in seen:
@@ -272,11 +281,16 @@ class Spider(BaseSpider):
         self._home_cache_time = now
         return {'list': self._home_cache}
 
-    # ---------- 分类 ----------
-    def categoryContent(self, tid, pg, filter, extend):
+
+    def categoryContent(self, tid, pg=1, filter=False, extend=''):
         pg = str(pg or '1')
         area = ''
         year = ''
+        if isinstance(extend, str) and extend:
+            try:
+                extend = json.loads(extend)
+            except Exception:
+                extend = {}
         if isinstance(extend, dict):
             area = extend.get('area', '') or ''
             year = extend.get('year', '') or ''
@@ -298,7 +312,7 @@ class Spider(BaseSpider):
             'total': 999999,
         }
 
-    # ---------- 详情 ----------
+
     def detailContent(self, ids):
         if isinstance(ids, str):
             ids = [ids]
@@ -369,8 +383,8 @@ class Spider(BaseSpider):
             return text[start:end]
         return text[start:start + 12000]
 
-    # ---------- 搜索 ----------
-    def searchContent(self, key, quick, pg='1'):
+
+    def searchContent(self, key, quick=False, pg='1'):
         pg = str(pg or '1')
         wd = quote(key)
         if pg == '1':
@@ -386,25 +400,25 @@ class Spider(BaseSpider):
             'total': 999999,
         }
 
-    # ---------- 播放 ----------
-    def playerContent(self, flag, id, vipFlags):
+
+    def playerContent(self, flag, id, vipFlags=None):
         url = id
         if not str(url).startswith('http'):
             url = self._url(url)
 
-        # 如果已经是直链，直接返回
+
         if re.search(r'\.(m3u8|mp4|flv|mkv|avi)(\?|$)', url, re.I):
             return {'parse': 0, 'playUrl': '', 'url': url, 'header': self.header}
 
-        html = self._txt(url, referer=self.host + '/', timeout=30)
+        html = self._txt(url, referer=self.host + '/', timeout=12)
         if not html:
-            # 网络超时或失败时，让壳子尝试解析
+
             return {'parse': 1, 'playUrl': '', 'url': url}
 
         real = ''
         jx_from = ''
 
-        # 1. 从 var player_aaaa = {...} 中提取 JSON（最常用）
+
         m = re.search(r'var\s+player_[a-zA-Z0-9_]+\s*=\s*(\{.*?\})\s*</script>', html, re.S)
         if m:
             try:
@@ -418,30 +432,30 @@ class Spider(BaseSpider):
                     except Exception:
                         pass
                 elif encrypt == 2 and real:
-                    # 某些站点使用自定义编码，尝试 base64 兜底
+
                     try:
                         real = base64.b64decode(real).decode('utf-8')
                     except Exception:
                         pass
             except Exception:
-                # JSON 解析失败时，直接正则提取 url 字段
+
                 real = self._match(r'"url"\s*:\s*"([^"]+)"', m.group(1))
                 jx_from = self._match(r'"from"\s*:\s*"([^"]+)"', m.group(1))
 
-        # 2. 如果 player_aaaa 没找到，尝试 iframe
+
         if not real:
             iframe = re.search(r'<iframe[^>]+src=["\']([^"\']+)["\']', html, re.S)
             if iframe:
                 iframe_url = iframe.group(1)
                 if not iframe_url.startswith('http'):
                     iframe_url = self._url(iframe_url)
-                iframe_html = self._txt(iframe_url, referer=url, timeout=30)
+                iframe_html = self._txt(iframe_url, referer=url, timeout=12)
                 if iframe_html:
                     real = self._match(r'"url"\s*:\s*"([^"]+)"', iframe_html)
                     if not real:
                         real = self._match(r'src=["\']([^"\']+\.(?:m3u8|mp4|flv))["\']', iframe_html)
 
-        # 3. 如果还没找到，从页面 script 中全局匹配 m3u8/mp4 URL
+
         if not real:
             for pat in [
                 r'["\'](https?://[^"\']+\.m3u8[^"\']*)["\']',
@@ -457,7 +471,7 @@ class Spider(BaseSpider):
             real = real.replace('\\/', '/')
             if '.m3u8' in real.lower():
                 real = self._resolve_m3u8_child(real, referer=url)
-            # 某些 CDN 需要播放页 URL 作为 referer
+
             play_header = {
                 'User-Agent': self.header['User-Agent'],
                 'Referer': url,
@@ -478,18 +492,20 @@ class Spider(BaseSpider):
                 result['jxFrom'] = jx_from
             return result
 
-        # 没取到直链时交给壳子解析
+
         return {'parse': 1, 'playUrl': '', 'url': url}
 
-    # ---------- 可选 ----------
+
     def isVideoFormat(self, url):
         return bool(re.search(r'\.(m3u8|mp4|flv|mkv|avi)(\?|$)', url or '', re.I))
 
     def manualVideoCheck(self):
-        return True
+        return False
 
-    def localProxy(self, param):
+    def localProxy(self, param=None):
         try:
+            if not isinstance(param, dict):
+                param = {}
             raw_url = param.get('url') or param.get('u') or ''
             referer = param.get('referer') or param.get('ref') or self.host + '/'
             media_url = unquote(raw_url)
@@ -503,15 +519,15 @@ class Spider(BaseSpider):
             }
 
             if rq:
-                r = rq.get(media_url, headers=headers, timeout=30, verify=False)
+                r = rq.get(media_url, headers=headers, timeout=15, verify=False)
                 content = r.content
                 ctype = r.headers.get('content-type') or ''
             else:
-                r = self.fetch(media_url, headers=headers, timeout=30)
+                r = self.fetch(media_url, headers=headers, timeout=15)
                 content = r.content if hasattr(r, 'content') else r.text.encode('utf-8')
                 ctype = ''
 
-            # m3u8 内容：统一改成绝对地址，并继续走本地代理，解决相对路径、证书、Referer 问题
+
             text = ''
             try:
                 text = content.decode('utf-8')
