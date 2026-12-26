@@ -1,11 +1,3 @@
-# -*- coding: utf-8 -*-
-# ============================================================
-# 模块名称：大师兄影视 旗舰正式版爬虫
-# 目标站点：http://www.dsxys8.com/
-# 核心技术：HTTP 协议降级绕过 CF TLS 校验 + 增强型多级元数据萃取 + 二级子类全联动
-# 品牌标识：ZakaTV | TG群: https://t.me/+3t5XRPPo9mlkZDRl
-# 展现规格：横向海报 (ratio: 1.78)
-# ============================================================
 
 import ast
 import base64
@@ -28,8 +20,6 @@ except ImportError:
     class BaseSpider:
         def __init__(self):
             pass
-        def getProxyUrl(self):
-            return ""
 
 
 class Spider(BaseSpider):
@@ -38,7 +28,6 @@ class Spider(BaseSpider):
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
         "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     )
-    # 主分类列表（补全理论片，ID: 20）
     CLASSES = [
         {"type_name": "电影", "type_id": "1"},
         {"type_name": "连续剧", "type_id": "2"},
@@ -48,7 +37,6 @@ class Spider(BaseSpider):
         {"type_name": "理论片", "type_id": "20"},
     ]
 
-    # 二级子分类筛选字典（基于真实探针萃取数据构建）
     FILTERS = {
         "1": [
             {
@@ -145,7 +133,7 @@ class Spider(BaseSpider):
         self.host = raw_host
         self.ua = str(config.get("ua") or self.DEFAULT_UA).strip()
         self.cookie = str(config.get("cookie") or "").strip()
-        self.timeout = self._safe_int(config.get("timeout"), 15, 5, 60)
+        self.timeout = self._safe_int(config.get("timeout"), 12, 5, 15)
         self.use_cffi = self._as_bool(config.get("use_cffi"), False)
         self.proxy_enabled = self._as_bool(config.get("proxy"), False)
         self.session = requests.Session()
@@ -342,7 +330,12 @@ class Spider(BaseSpider):
         return records
 
     def homeContent(self, filter=False):
-        return {"class": list(self.CLASSES), "filters": self.FILTERS}
+        result = {"class": list(self.CLASSES), "filters": self.FILTERS}
+        try:
+            result["list"] = self.homeVideoContent().get("list", [])
+        except Exception:
+            result["list"] = []
+        return result
 
     def homeVideoContent(self):
         source = self._get_text(self.host + "/", referer=self.host + "/")
@@ -357,7 +350,6 @@ class Spider(BaseSpider):
             except Exception:
                 ext = {}
 
-        # 核心联动：若用户点击了筛选栏中的子分类，则使用选中的具体子分类 ID
         target_tid = str(ext.get("sub_tid") or tid or "1").strip()
 
         paths = [

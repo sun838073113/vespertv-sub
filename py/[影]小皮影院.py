@@ -1,9 +1,6 @@
-                 
-                       
 import re, requests, urllib.parse
 from lxml import etree
 from base.spider import Spider
-
 class Spider(Spider):
     def getName(self): return "小皮影院"
     def init(self, extend=""):
@@ -141,7 +138,7 @@ class Spider(Spider):
                     items = tree.xpath('//a[contains(@href,"/p/")]')
                     el = list(dict.fromkeys([f'{"".join(a.xpath(".//text()")).strip()}${self._fix(a.get("href",""))}' for a in items]))
                     if el: srcs.append("云播"); eps.append("#".join(el))
-                res["list"].append({"vod_id": vid, "vod_name": name, "vod_pic": pic, "vod_play_from": "$$$".join(srcs), "vod_play_url": "$$$".join(eps)})
+                res["list"].append({"vod_id": str(vid), "vod_name": name, "vod_pic": pic, "vod_play_from": "$$$".join(srcs), "vod_play_url": "$$$".join(eps)})
             except: continue
         return res
     def homeVideoContent(self):

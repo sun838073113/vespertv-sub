@@ -1,11 +1,3 @@
-# coding=utf-8
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-TVBox / 蜂蜜影视 (FongMi TV) 原生 Python 源脚本
-站点: 奇优影院 (全量主分类 + 真实热播/更新大网格 + 理论片/热播播放完美修复终极交付版)
-"""
-
 import sys
 import os
 import re
@@ -16,7 +8,6 @@ import zlib
 import urllib.request
 import urllib.parse
 from urllib.parse import quote, unquote, urljoin
-
 try:
     from base.spider import Spider as SpiderBase
 except ImportError:
@@ -24,16 +15,13 @@ except ImportError:
         def getCache(self, key): return None
         def setCache(self, key, value): return "fail"
         def delCache(self, key): return "fail"
-
 def format_remarks(brand="ZakaTV", meta=""):
     clean_meta = str(meta or "").strip()
     clean_meta = re.sub(r"[\r\n\t]+", " ", clean_meta).strip()
     if clean_meta:
         return "%s | %s" % (brand, clean_meta)
     return brand
-
 class Spider(SpiderBase):
-
     def __init__(self):
         super(Spider, self).__init__()
         self.siteUrl = "https://www.qyvod.com"
@@ -41,28 +29,21 @@ class Spider(SpiderBase):
         self.brandActor = "📺TG群: https://t.me/+3t5XRPPo9mlkZDRl"
         self.brandDirector = "📺ZakaTV"
         self._ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-
         self.ctx = ssl.create_default_context()
         self.ctx.check_hostname = False
         self.ctx.verify_mode = ssl.CERT_NONE
-
         self.opener = urllib.request.build_opener(
             urllib.request.HTTPSHandler(context=self.ctx)
         )
-
     def init(self, extend=""):
         pass
-
     def getName(self):
         return "奇优影院·Zaka版"
-
     def isVideoFormat(self, url):
         low = (url or "").lower()
         return any(k in low for k in (".m3u8", ".mp4", ".flv", ".mkv", ".avi", ".ts", ".mpd", "index.png"))
-
     def manualVideoCheck(self):
         return False
-
     def _fetch(self, url, referer="", data=None):
         if not url:
             return {"code": 0, "text": "", "bytes": b""}
@@ -70,14 +51,12 @@ class Spider(SpiderBase):
             url = "https:" + url
         elif url.startswith("/"):
             url = self.siteUrl + url
-
         headers = {
             "User-Agent": self._ua,
             "Referer": referer if referer else (self.siteUrl + "/"),
             "Accept": "*/*",
             "Accept-Encoding": "gzip, deflate"
         }
-
         req_body = None
         if data is not None:
             if isinstance(data, dict):
@@ -86,10 +65,9 @@ class Spider(SpiderBase):
             elif isinstance(data, str):
                 req_body = data.encode("utf-8")
                 headers["Content-Type"] = "application/x-www-form-urlencoded"
-
         try:
             req = urllib.request.Request(url, data=req_body, headers=headers)
-            with self.opener.open(req, timeout=12) as resp:
+            with self.opener.open(req, timeout=10) as resp:
                 code = resp.getcode()
                 raw = resp.read()
                 enc = resp.headers.get("Content-Encoding", "").lower()
@@ -121,7 +99,6 @@ class Spider(SpiderBase):
                 return {"code": e.code, "text": "", "bytes": b""}
         except Exception:
             return {"code": -1, "text": "", "bytes": b""}
-
     def _fix_pic(self, path):
         if not path:
             return ""
@@ -131,15 +108,12 @@ class Spider(SpiderBase):
         if path.startswith("/"):
             return self.siteUrl + path
         return path
-
     def _parse_vodlist(self, html):
         videos = []
         seen = set()
-
         blocks = re.findall(r'(<a[^>]+class=["\'][^"\']*(?:vodlist_thumb|ranklist_img|ranklist_thumb)[^"\']*["\'][\s\S]*?</a>)', html)
         if not blocks:
             blocks = re.findall(r'(<a[^>]+href=["\']/qyvod/\d+\.html["\'][\s\S]*?</a>)', html)
-
         for blk in blocks:
             href_m = re.search(r'href=["\'](/qyvod/\d+\.html)["\']', blk)
             if not href_m:
@@ -148,20 +122,15 @@ class Spider(SpiderBase):
             if href in seen:
                 continue
             seen.add(href)
-
             title_m = re.search(r'title=["\']([^"\']+)["\']', blk)
             title = title_m.group(1).strip() if title_m else ""
-
             pic_m = re.search(r'data-original=["\']([^"\']+)["\']', blk) or re.search(r'src=["\']([^"\']+)["\']', blk)
             pic = self._fix_pic(pic_m.group(1).strip() if pic_m else "")
-
             rem_m = re.search(r'<span[^>]+class=["\'][^"\']*pic_text[^"\']*["\'][^>]*>([^<]+)</span>', blk)
             remark = rem_m.group(1).strip() if rem_m else ""
-
             if not title:
                 t_sub = re.findall(r'title=["\']([^"\']+)["\']', html[html.find(href):html.find(href)+200])
                 title = t_sub[0] if t_sub else ""
-
             if title:
                 videos.append({
                     "vod_id": href,
@@ -170,9 +139,7 @@ class Spider(SpiderBase):
                     "vod_remarks": format_remarks("ZakaTV", remark),
                     "style": {"type": "rect", "ratio": 0.75}
                 })
-
         return videos
-
     def homeContent(self, filter):
         cateManual = [
             {"type_name": "电影", "type_id": "1"},
@@ -183,7 +150,6 @@ class Spider(SpiderBase):
             {"type_name": "最新更新", "type_id": "map"},
             {"type_name": "热播排行", "type_id": "rank"}
         ]
-
         area_values = [
             {"n": "全部", "v": ""}, {"n": "大陆", "v": "大陆"}, {"n": "香港", "v": "香港"},
             {"n": "台湾", "v": "台湾"}, {"n": "美国", "v": "美国"}, {"n": "韩国", "v": "韩国"},
@@ -192,17 +158,14 @@ class Spider(SpiderBase):
             {"n": "加拿大", "v": "加拿大"}, {"n": "西班牙", "v": "西班牙"}, {"n": "俄罗斯", "v": "俄罗斯"},
             {"n": "其它", "v": "其它"}
         ]
-
         year_values = [{"n": "全部", "v": ""}]
         for y in range(2026, 2012, -1):
             year_values.append({"n": str(y), "v": str(y)})
-
         by_values = [
             {"n": "按最新", "v": "time"},
             {"n": "按最热", "v": "hits"},
             {"n": "按评分", "v": "score"}
         ]
-
         class_filters = {
             "1": [
                 {"n": "全部", "v": ""}, {"n": "动作片", "v": "动作"}, {"n": "喜剧片", "v": "喜剧"},
@@ -227,7 +190,6 @@ class Spider(SpiderBase):
                 {"n": "全部", "v": ""}
             ]
         }
-
         filters = {}
         for item in cateManual:
             tid = item["type_id"]
@@ -239,9 +201,7 @@ class Spider(SpiderBase):
             filters[tid].append({"key": "area", "name": "地区", "value": area_values})
             filters[tid].append({"key": "year", "name": "年份", "value": year_values})
             filters[tid].append({"key": "by", "name": "排序", "value": by_values})
-
-        return {"class": cateManual, "filters": filters}
-
+        return {"class": cateManual, "filters": filters, "list": self.homeVideoContent().get("list", [])}
     def homeVideoContent(self):
         try:
             res = self._fetch(self.siteUrl + "/")
@@ -249,43 +209,36 @@ class Spider(SpiderBase):
             return {"list": self._parse_vodlist(html)[:24]}
         except Exception:
             return {"list": []}
-
     def categoryContent(self, tid, pg, filter, extend):
         page = int(pg) if pg else 1
         videos = []
         total_page = 1
-
         extend = extend or {}
         cls_val = extend.get("class", "")
         area_val = extend.get("area", "")
         year_val = extend.get("year", "")
         by_val = extend.get("by", "")
-
         try:
             if tid == "map":
                 if page <= 1:
                     url = "%s/qyshow/1--time---------.html" % self.siteUrl
                 else:
                     url = "%s/qyshow/1--time--------%d---.html" % (self.siteUrl, page)
-
                 res = self._fetch(url)
                 html = res.get("text", "")
                 videos = self._parse_vodlist(html)
                 pages_found = re.findall(r'/qyshow/\d+--time--------(\d+)---.html', html)
                 total_page = max([int(p) for p in pages_found if p.isdigit()]) if pages_found else (page + 1)
-
             elif tid == "rank":
                 if page <= 1:
                     url = "%s/qyshow/1--hits---------.html" % self.siteUrl
                 else:
                     url = "%s/qyshow/1--hits--------%d---.html" % (self.siteUrl, page)
-
                 res = self._fetch(url)
                 html = res.get("text", "")
                 videos = self._parse_vodlist(html)
                 pages_found = re.findall(r'/qyshow/\d+--hits--------(\d+)---.html', html)
                 total_page = max([int(p) for p in pages_found if p.isdigit()]) if pages_found else (page + 1)
-
             else:
                 has_sub = any([cls_val, area_val, year_val, by_val, page > 1])
                 if has_sub:
@@ -296,11 +249,9 @@ class Spider(SpiderBase):
                     )
                 else:
                     url = "%s/qylist/%s.html" % (self.siteUrl, tid)
-
                 res = self._fetch(url)
                 html = res.get("text", "")
                 videos = self._parse_vodlist(html)
-
                 pages_found = re.findall(r'/qyshow/[^"]*-----(\d+)---[^"]*\.html', html)
                 if not pages_found:
                     pages_found = re.findall(r'/qyshow/\d+--------(\d+)---.html', html)
@@ -308,10 +259,8 @@ class Spider(SpiderBase):
                     total_page = max([int(p) for p in pages_found if p.isdigit()])
                 else:
                     total_page = page + 1 if len(videos) > 0 else 1
-
         except Exception:
             pass
-
         return {
             "page": page,
             "pagecount": total_page if total_page > 0 else 1,
@@ -319,7 +268,6 @@ class Spider(SpiderBase):
             "total": 9999 if len(videos) > 0 else 0,
             "list": videos
         }
-
     def detailContent(self, array):
         tid = array[0] if isinstance(array, (list, tuple)) else str(array)
         if not tid:
@@ -330,31 +278,23 @@ class Spider(SpiderBase):
             html = res.get("text", "")
             if not html:
                 return {"list": []}
-
             title_m = re.search(r'<h1[^>]*>([^<]+)</h1>', html) or re.search(r'<title>《?(.*?)》?-', html)
             title = title_m.group(1).strip() if title_m else ""
-
             pic_m = re.search(r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)["\']', html)
             if not pic_m:
                 pic_m = re.search(r'data-original=["\']([^"\']+)["\']', html) or re.search(r'src=["\']([^"\']+)["\']', html)
             pic = self._fix_pic(pic_m.group(1).strip() if pic_m else "")
-
             area_m = re.search(r'<meta[^>]+property=["\']og:video:area["\'][^>]+content=["\']([^"\']+)["\']', html)
             area = area_m.group(1).strip() if area_m else ""
-
             year_m = re.search(r'年份[：:]\s*</span>\s*(\d{4})', html) or re.search(r'(\d{4})', html)
             year = year_m.group(1).strip() if year_m else ""
-
             desc_m = re.search(r'<meta[^>]+property=["\']og:description["\'][^>]+content=["\']([^"\']+)["\']', html)
             desc = desc_m.group(1).strip() if desc_m else ""
-
             playFrom = []
             playUrl = []
-
             playlist_blocks = re.findall(r'<ul[^>]+class=["\'][^"\']*(?:playlist|content_playlist)[^"\']*["\'][^>]*>([\s\S]*?)</ul>', html)
             if not playlist_blocks:
                 playlist_blocks = re.findall(r'<ul[^>]+class=["\'][^"\']*clearfix[^"\']*["\'][^>]*>([\s\S]*?)</ul>', html)
-
             for idx, ul_body in enumerate(playlist_blocks):
                 ep_matches = re.findall(r'<a[^>]+href=["\']([^"\']*(?:qyplay|\.html)[^"\']*)["\'][^>]*>([\s\S]*?)</a>', ul_body)
                 episodes = []
@@ -363,14 +303,11 @@ class Spider(SpiderBase):
                     if not clean_ep:
                         ep_num_m = re.search(r'-(\d+)-(\d+)\.html', ep_href)
                         clean_ep = ("第%s集" % ep_num_m.group(2)) if ep_num_m else "正片"
-
                     if not any(bad in ep_href for bad in ("javascript", "#")) and "qyplay" in ep_href:
                         episodes.append("%s$%s" % (clean_ep, ep_href))
-
                 if episodes:
                     playFrom.append("播放线路 %d" % (idx + 1))
                     playUrl.append("#".join(episodes))
-
             if not playFrom:
                 all_qyplay = re.findall(r'href=["\'](/qyplay/[^"\']+)["\']', html)
                 if all_qyplay:
@@ -385,15 +322,13 @@ class Spider(SpiderBase):
                     if episodes:
                         playFrom.append("默认线路")
                         playUrl.append("#".join(episodes))
-
             full_desc = (
                 "【🔥 官方交流群: %s】\n"
                 "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
                 "%s"
             ) % (self.tgGroup, desc)
-
             vod = {
-                "vod_id": tid,
+                "vod_id": str(tid),
                 "vod_name": title,
                 "vod_pic": pic,
                 "vod_year": year,
@@ -408,7 +343,6 @@ class Spider(SpiderBase):
             return {"list": [vod]}
         except Exception:
             return {"list": []}
-
     def searchContent(self, key, quick, page="1"):
         try:
             url = "%s/search.php" % self.siteUrl
@@ -420,15 +354,11 @@ class Spider(SpiderBase):
             return {"list": self._parse_vodlist(html)}
         except Exception:
             return {"list": []}
-
     def playerContent(self, flag, id, vipFlags):
         play_path = str(id).strip()
         full_url = self.siteUrl + play_path if not play_path.startswith("http") else play_path
-
         res = self._fetch(full_url)
         html = res.get("text", "")
-
-        # 1. 深度解析 player_aaaa 提取直链
         p_json = re.search(r'var\s+player_aaaa\s*=\s*(\{[\s\S]*?\});', html) or re.search(r'player_data\s*=\s*(\{[\s\S]*?\});', html)
         if p_json:
             try:
@@ -436,7 +366,6 @@ class Spider(SpiderBase):
                 real_m3u8 = p_obj.get("url", "")
                 if real_m3u8 and ".m3u8" in real_m3u8:
                     clean_m3u8 = real_m3u8.replace("\\/", "/")
-                    # 关键修正：切片 CDN 直连，使用客户端原生 User-Agent 播放，杜绝被主站 Referer 丢包拦截
                     return {
                         "parse": 0,
                         "url": clean_m3u8,
@@ -446,8 +375,6 @@ class Spider(SpiderBase):
                     }
             except Exception:
                 pass
-
-        # 2. 从页面 script 或 iframe 提取直链
         m3u8_m = re.search(r'https?://[^\s"\'<>]+\.m3u8[^\s"\'<>]*', html)
         if m3u8_m:
             return {
@@ -455,7 +382,6 @@ class Spider(SpiderBase):
                 "url": m3u8_m.group(0),
                 "header": {"User-Agent": self._ua}
             }
-
         iframes = re.findall(r'<iframe[^>]+src=["\']([^"\']+)["\']', html)
         for ifr in iframes:
             ifr_url = ifr if ifr.startswith("http") else urljoin(full_url, ifr)
@@ -468,13 +394,10 @@ class Spider(SpiderBase):
                     "url": m3u8_m.group(0),
                     "header": {"User-Agent": self._ua}
                 }
-
-        # 3. 兜底解析
         return {
             "parse": 1,
             "url": full_url,
             "header": {"User-Agent": self._ua}
         }
-
     def localProxy(self, params):
         return [404, "text/plain; charset=utf-8", "Proxy not configured"]

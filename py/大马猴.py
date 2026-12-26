@@ -264,7 +264,12 @@ class Spider(Spider):
             videos = self._vod_list(j)
             if videos:
                 return {'list': videos, 'page': int(page)}
-        return {'list': [], 'page': int(page)}
+        j = self._api_get('/api.php/web/search/suggest', {'keyword': wd}, self.host + '/search?keyword=' + quote(wd))
+        videos = []
+        for item in self._as_list(j):
+            if isinstance(item, dict) and item.get('id') and item.get('name'):
+                videos.append({'vod_id': str(item['id']), 'vod_name': self._clean_text(item['name']), 'vod_pic': str(item.get('pic') or ''), 'vod_remarks': str(item.get('remarks') or ''), 'vod_year': str(item.get('year') or ''), 'type_name': self._clean_text(item.get('type') or '')})
+        return {'list': videos, 'page': int(page)}
     def _first_detail(self, ids):
         vid = str(ids[0] if isinstance(ids, list) else ids)
         j = self._api_get('/api.php/web/vod/get_detail', {'vod_id': vid}, self.host + '/play/' + vid)
@@ -384,8 +389,8 @@ class Spider(Spider):
             'vod_actor': self._clean_text(detail.get('vod_actor') or ''),
             'vod_director': self._clean_text(detail.get('vod_director') or ''),
             'vod_content': self._html2text(detail.get('vod_content') or ''),
-            'vod_play_from': '$$$'.join([x[0] for x in sources]),
-            'vod_play_url': '$$$'.join([x[1] for x in sources]),
+            'vod_play_from': '$$$'.join([x[0] for x in sources]) or '站内播放',
+            'vod_play_url': '$$$'.join([x[1] for x in sources]) or ('播放$' + self.host + '/play/' + vid),
         }
         return {'list': [vod]}
     def playerContent(self, flag, id, vipFlags):

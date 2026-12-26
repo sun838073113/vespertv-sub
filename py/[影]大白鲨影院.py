@@ -65,7 +65,7 @@ class Spider(Spider):
             return r.text if r.status_code == 200 else ''
         except Exception:
             return ''
-    def _get(self, url, timeout=15000):
+    def _get(self, url, timeout=15):
         try:
             r = self.fetch(url, headers={'User-Agent': self.ua, 'Referer': self.ref, 'Accept-Encoding': 'gzip, deflate'}, timeout=timeout)
         except TypeError:

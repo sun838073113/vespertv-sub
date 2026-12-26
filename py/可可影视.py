@@ -1,6 +1,3 @@
-# coding=utf-8
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 
 import sys
 import re
@@ -31,7 +28,8 @@ class Spider(Spider):
         self.session = requests.Session()
         self.session.headers.update({
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-            'Referer': 'https://103.51.147.112:51120/'
+            'Referer': 'https://103.51.147.112:51120/',
+            'Accept-Encoding': 'gzip, deflate'
         })
         self.cateManual = {
             '电影': '1',
@@ -85,13 +83,14 @@ class Spider(Spider):
                 'type_id': str(v),
                 'type_name': k
             })
+        result['list'] = self.homeVideoContent().get('list', [])
         return result
 
     def homeVideoContent(self):
         videos = []
         try:
             url = f'{self.site}/channel/1.html'
-            r = self.session.get(url, timeout=15, verify=False)
+            r = self.session.get(url, timeout=10, verify=False)
             r.encoding = 'utf-8'
             doc = pq(r.text)
             items = doc('.module-item')
@@ -129,7 +128,7 @@ class Spider(Spider):
         page = int(pg) if pg else 1
         try:
             url = f'{self.site}/channel/{tid}.html?page={page}'
-            r = self.session.get(url, timeout=15, verify=False)
+            r = self.session.get(url, timeout=10, verify=False)
             r.encoding = 'utf-8'
             doc = pq(r.text)
             items = doc('.module-item')
@@ -172,7 +171,7 @@ class Spider(Spider):
             return result
         try:
             url = f'{self.site}/detail/{vid}.html'
-            r = self.session.get(url, timeout=15, verify=False)
+            r = self.session.get(url, timeout=10, verify=False)
             r.encoding = 'utf-8'
             html = r.text
 
@@ -265,7 +264,7 @@ class Spider(Spider):
             if id and not id.startswith('http'):
                 play_url = self.site + id
 
-            r = self.session.get(play_url, timeout=15, verify=False)
+            r = self.session.get(play_url, timeout=10, verify=False)
             r.encoding = 'utf-8'
 
             video_url = ''
@@ -323,7 +322,7 @@ class Spider(Spider):
         page = int(pg) if pg else 1
         try:
             search_url = f'{self.site}/search?k={quote(key)}'
-            r = self.session.get(search_url, timeout=15, verify=False)
+            r = self.session.get(search_url, timeout=10, verify=False)
             r.encoding = 'utf-8'
             t_match = re.search(r'name="t" value="([^"]+)"', r.text)
             t = t_match.group(1) if t_match else ''
@@ -332,7 +331,7 @@ class Spider(Spider):
                 url = f'{self.site}/search?k={quote(key)}&t={quote(t)}'
                 if page > 1:
                     url += f'&page={page}'
-                r = self.session.get(url, timeout=15, verify=False)
+                r = self.session.get(url, timeout=10, verify=False)
                 r.encoding = 'utf-8'
 
             doc = pq(r.text)

@@ -1,10 +1,3 @@
-#coding=utf-8
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-TVBox / 影视仓  Python源脚本
-站点: 可可影视 (103.51.147.112:51120)
-"""
 
 import sys
 import re
@@ -16,7 +9,6 @@ from pyquery import PyQuery as pq
 sys.path.append('..')
 from base.spider import Spider
 
-# 禁用SSL警告
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 class Spider(Spider):
@@ -27,7 +19,8 @@ class Spider(Spider):
         self.session = requests.Session()
         self.session.headers.update({
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-            'Referer': 'https://103.51.147.112:51120/'
+            'Referer': 'https://103.51.147.112:51120/',
+            'Accept-Encoding': 'gzip, deflate'
         })
         self.cateManual = {
             '电影': '1',
@@ -36,7 +29,6 @@ class Spider(Spider):
             '综艺纪录': '4',
             '短剧': '6'
         }
-        # 隐晦的站点标识
         self._mark = chr(26143) + chr(27827)
 
     def init(self, extend=""):
@@ -58,13 +50,14 @@ class Spider(Spider):
                 'type_id': str(v),
                 'type_name': k
             })
+        result['list'] = self.homeVideoContent().get('list', [])
         return result
 
     def homeVideoContent(self):
         videos = []
         try:
             url = f'{self.site}/channel/1.html'
-            r = self.session.get(url, timeout=15, verify=False)
+            r = self.session.get(url, timeout=10, verify=False)
             r.encoding = 'utf-8'
             doc = pq(r.text)
             items = doc('.module-item')
@@ -77,7 +70,6 @@ class Spider(Spider):
                     continue
                 seen.add(vid)
 
-                # 标题
                 titles = item.find('.v-item-title')
                 title = ''
                 for j in range(len(titles)):
@@ -86,7 +78,6 @@ class Spider(Spider):
                         title = t
                         break
 
-                # 图片
                 pic = ''
                 imgs = item.find('img')
                 for j in range(len(imgs)):
@@ -98,7 +89,6 @@ class Spider(Spider):
                 if pic and pic.startswith('/'):
                     pic = 'https://vres.zyxpedu.com' + pic
 
-                # 备注
                 note = ''
                 bottom = item.find('.v-item-bottom span')
                 if bottom.length:
@@ -120,7 +110,7 @@ class Spider(Spider):
         page = int(pg) if pg else 1
         try:
             url = f'{self.site}/channel/{tid}.html?page={page}'
-            r = self.session.get(url, timeout=15, verify=False)
+            r = self.session.get(url, timeout=10, verify=False)
             r.encoding = 'utf-8'
             doc = pq(r.text)
             items = doc('.module-item')
@@ -131,7 +121,6 @@ class Spider(Spider):
                 if not vid:
                     continue
 
-                # 标题
                 titles = item.find('.v-item-title')
                 title = ''
                 for j in range(len(titles)):
@@ -140,7 +129,6 @@ class Spider(Spider):
                         title = t
                         break
 
-                # 图片
                 pic = ''
                 imgs = item.find('img')
                 for j in range(len(imgs)):
@@ -152,7 +140,6 @@ class Spider(Spider):
                 if pic and pic.startswith('/'):
                     pic = 'https://vres.zyxpedu.com' + pic
 
-                # 备注
                 note = ''
                 bottom = item.find('.v-item-bottom span')
                 if bottom.length:
@@ -169,7 +156,6 @@ class Spider(Spider):
             print(f'categoryContent error: {e}')
 
         result['page'] = page
-        # 修复：满页24条说明还有下一页，否则已到尾页
         result['pagecount'] = page + 1 if len(result['list']) >= 24 else page
         result['limit'] = len(result['list'])
         result['total'] = len(result['list'])
@@ -182,20 +168,17 @@ class Spider(Spider):
             return result
         try:
             url = f'{self.site}/detail/{vid}.html'
-            r = self.session.get(url, timeout=15, verify=False)
+            r = self.session.get(url, timeout=10, verify=False)
             r.encoding = 'utf-8'
             html = r.text
 
-            # 标题：从title标签提取，最可靠
             title = ''
             title_match = re.search(r'<title>(.+?)</title>', html)
             if title_match:
                 title = title_match.group(1).split('-')[0].strip()
-                # 去掉特殊字符水印
                 title = re.sub(r'[𝕜𝕜𝕪𝕤𝟘𝟙𝕔𝕠𝕞.\s]+', ' ', title).strip()
                 title = re.sub(r'\s+', ' ', title).strip()
 
-            # 图片：从og:image提取
             pic = ''
             og_img = re.search(r'<meta\s+property="og:image"\s+content="([^"]+)"', html)
             if og_img:
@@ -203,22 +186,18 @@ class Spider(Spider):
                 if pic.startswith('/'):
                     pic = 'https://vres.zyxpedu.com' + pic
 
-            # 简介：从meta description提取
             desc = ''
             desc_match = re.search(r'<meta\s+name="description"\s+content="([^"]+)"', html)
             if desc_match:
                 desc = desc_match.group(1).strip()
 
-            # 播放线路和集数
             play_from = []
             play_url = []
             episodes_by_sid = {}
             sids_in_order = []
             seen_sids = set()
 
-            # 纯正则提取所有播放链接
             all_play = re.findall(r'<a[^>]+href="(/play/\d+-(\d+)-(\d+)\.html)"[^>]+class="episode-item"[^>]*>(.*?)</a>', html, re.DOTALL)
-            # 如果没匹配到，试试class在href前面的情况
             if not all_play:
                 all_play = re.findall(r'<a[^>]+class="episode-item"[^>]+href="(/play/\d+-(\d+)-(\d+)\.html)"[^>]*>(.*?)</a>', html, re.DOTALL)
             for href, sid, nid, link_html in all_play:
@@ -232,7 +211,6 @@ class Spider(Spider):
                     seen_sids.add(sid)
                     sids_in_order.append(sid)
 
-            # 线路名称
             source_labels = []
             all_labels = re.findall(r'class="source-item-label"[^>]*>([^<]+)</', html)
             for label in all_labels:
@@ -246,7 +224,6 @@ class Spider(Spider):
                         line_name = source_labels[i]
                     else:
                         line_name = f'线路{sid}'
-                    # 跳过4K线路（只有APP端能用）
                     if line_name == '4K':
                         continue
                     play_from.append(line_name)
@@ -278,7 +255,7 @@ class Spider(Spider):
             if id and not id.startswith('http'):
                 play_url = self.site + id
 
-            r = self.session.get(play_url, timeout=15, verify=False)
+            r = self.session.get(play_url, timeout=10, verify=False)
             r.encoding = 'utf-8'
 
             video_url = ''
@@ -295,7 +272,6 @@ class Spider(Spider):
                     video_url = m.group(1)
                     break
 
-            # 修复：使用非捕获组 (?:m3u8|mp4)，避免 re.findall 只返回捕获组内容
             if not video_url:
                 all_urls = re.findall(r'https?://[^\s"\'<>]+\.(?:m3u8|mp4)[^\s"\'<>]*', r.text)
                 if all_urls:
@@ -306,7 +282,6 @@ class Spider(Spider):
                     if not video_url:
                         video_url = all_urls[0]
 
-            # 修复：处理相对路径视频URL
             if video_url and not video_url.startswith('http'):
                 if video_url.startswith('/'):
                     video_url = self.site + video_url
@@ -344,9 +319,8 @@ class Spider(Spider):
         result = {'list': [], 'parse': 0, 'jx': 0}
         page = int(pg) if pg else 1
         try:
-            # 先访问搜索页获取token
             search_url = f'{self.site}/search?k={quote(key)}'
-            r = self.session.get(search_url, timeout=15, verify=False)
+            r = self.session.get(search_url, timeout=10, verify=False)
             r.encoding = 'utf-8'
             t_match = re.search(r'name="t" value="([^"]+)"', r.text)
             t = t_match.group(1) if t_match else ''
@@ -355,13 +329,12 @@ class Spider(Spider):
                 url = f'{self.site}/search?k={quote(key)}&t={quote(t)}'
                 if page > 1:
                     url += f'&page={page}'
-                r = self.session.get(url, timeout=15, verify=False)
+                r = self.session.get(url, timeout=10, verify=False)
                 r.encoding = 'utf-8'
 
             doc = pq(r.text)
             items = doc('.search-result-item')
             for item in items.items():
-                # 修复：兼容 href 在元素本身或子级 <a> 标签上的情况
                 href = item.attr('href') or ''
                 if not href:
                     a_tag = item.find('a')
@@ -372,7 +345,6 @@ class Spider(Spider):
                 if not vid:
                     continue
 
-                # 标题
                 title = ''
                 title_elem = item.find('.title')
                 if title_elem.length:
@@ -383,7 +355,6 @@ class Spider(Spider):
                         title = img.attr('alt') or img.attr('title') or ''
                         title = title.strip()
 
-                # 图片
                 pic = ''
                 imgs = item.find('img')
                 for j in range(len(imgs)):

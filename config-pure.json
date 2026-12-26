@@ -3884,17 +3884,6 @@
    "playerType": 2
   },
   {
-   "key": "huangsecangkudongtaiban",
-   "name": "影视｜huangsecangkudongtaiban",
-   "type": 3,
-   "api": "./py/huangsecangkudongtaiban.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
    "key": "hubff",
    "name": "影视｜hubff",
    "type": 3,
@@ -6546,17 +6535,6 @@
    "playerType": 2
   },
   {
-   "key": "哇哇",
-   "name": "影视｜哇哇",
-   "type": 3,
-   "api": "./py/%E5%93%87%E5%93%87.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
    "key": "哈密瓜",
    "name": "影视｜哈密瓜",
    "type": 3,
@@ -7173,17 +7151,6 @@
    "playerType": 2
   },
   {
-   "key": "小红影视.min",
-   "name": "影视｜小红影视.min",
-   "type": 3,
-   "api": "./py/%E5%B0%8F%E7%BA%A2%E5%BD%B1%E8%A7%86.min.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
    "key": "小红影视",
    "name": "影视｜小红影视",
    "type": 3,
@@ -7360,17 +7327,6 @@
    "playerType": 2
   },
   {
-   "key": "山楂4k",
-   "name": "影视｜山楂4k",
-   "type": 3,
-   "api": "./py/%E5%B1%B1%E6%A5%824k.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
    "key": "山楂影视",
    "name": "影视｜山楂影视",
    "type": 3,
@@ -7529,17 +7485,6 @@
    "name": "影视｜影探4K",
    "type": 3,
    "api": "./py/%E5%BD%B1%E6%8E%A24K.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
-   "key": "影探聚合增加片帝河豚",
-   "name": "影视｜影探聚合增加片帝河豚",
-   "type": 3,
-   "api": "./py/%E5%BD%B1%E6%8E%A2%E8%81%9A%E5%90%88%E5%A2%9E%E5%8A%A0%E7%89%87%E5%B8%9D%E6%B2%B3%E8%B1%9A.py",
    "searchable": 1,
    "quickSearch": 1,
    "filterable": 1,

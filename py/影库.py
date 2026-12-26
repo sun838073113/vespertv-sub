@@ -1,10 +1,6 @@
-# -*- coding: utf-8 -*-
-"""
-tvbox 插件 - 蛋挞TV（兼容基类修正版）
-站点: https://www.dantatv.cc
-"""
 import json
 import sys
+import requests
 from base64 import b64encode, b64decode
 
 sys.path.append('..')
@@ -18,7 +14,7 @@ class Spider(Spider):
         pass
 
     def getName(self):
-        pass
+        return "影库"
 
     def isVideoFormat(self, url):
         pass
@@ -29,13 +25,12 @@ class Spider(Spider):
     def destroy(self):
         pass
 
-    # ---------- 辅助函数 ----------
     def getheader(self, content_type=None):
         headers = {
             'Unique-Origin': 'B9A378A8C39BDA1277D2D6185FCE2695',
             'User-Agent': 'okhttp/4.1.0/luob.app',
             'Connection': 'Keep-Alive',
-            'Accept-Encoding': 'gzip',
+            'Accept-Encoding': 'gzip, deflate',
         }
         if content_type:
             headers['Content-Type'] = content_type
@@ -59,7 +54,6 @@ class Spider(Spider):
             print(f"Base64解码错误: {str(e)}")
             return ""
 
-    # ---------- 首页（固定分类） ----------
     def homeContent(self, filter):
         classes = [
             {"type_name": "剧集",     "type_id": "1"},
@@ -69,14 +63,13 @@ class Spider(Spider):
             {"type_name": "综艺",     "type_id": "5"},
             {"type_name": "体育赛事", "type_id": "29"},
         ]
-        return {"class": classes, "filters": {}}
+        return {"class": classes, "filters": {}, "list": self.homeVideoContent().get("list", [])}
 
-    # ---------- 首页推荐视频 ----------
     def homeVideoContent(self):
         url = f"{self.host}/api/index"
         headers = self.getheader()
         try:
-            resp = self.fetch(url, headers=headers)
+            resp = requests.get(url, headers=headers, timeout=12)
             data = resp.json()
             vod_list = []
             if data.get('data'):
@@ -87,7 +80,6 @@ class Spider(Spider):
             vod_list = []
         return {'list': vod_list}
 
-    # ---------- 分类页（POST请求改用 self.post） ----------
     def categoryContent(self, tid, pg, filter, extend=None):
         if extend is None:
             extend = {}
@@ -103,8 +95,7 @@ class Spider(Spider):
         url = f"{self.host}/api/search/type"
         headers = self.getheader(content_type='application/json')
         try:
-            # 使用基类的 post 方法（若基类无 post，可改为 requests.post 自行实现）
-            resp = self.post(url, headers=headers, data=json.dumps(body).encode('utf-8'))
+            resp = requests.post(url, headers=headers, data=json.dumps(body).encode('utf-8'), timeout=12)
             data = resp.json()
             vod_list = [self._vod_to_common(item) for item in data.get('data', [])]
         except Exception as e:
@@ -118,13 +109,12 @@ class Spider(Spider):
             'total': 999999
         }
 
-    # ---------- 详情页 ----------
     def detailContent(self, ids):
         vod_id = ids[0]
         url = f"{self.host}/api/vod/play?vodId={vod_id}"
         headers = self.getheader()
         try:
-            resp = self.fetch(url, headers=headers)
+            resp = requests.get(url, headers=headers, timeout=12)
             data = resp.json()
             vod = data.get('data', {}).get('dantaVod', {})
         except Exception as e:
@@ -135,7 +125,7 @@ class Spider(Spider):
             return {'list': []}
 
         info = {
-            'vod_id': vod.get('vodId'),
+            'vod_id': str(vod.get('vodId') or ''),
             'vod_name': vod.get('vodName'),
             'vod_pic': self._fix_pic(vod.get('vodPic')),
             'vod_actor': vod.get('vodActor'),
@@ -176,13 +166,12 @@ class Spider(Spider):
         info['vod_play_url'] = '$$$'.join(vod_play_url)
         return {'list': [info]}
 
-    # ---------- 搜索 ----------
     def searchContent(self, key, quick, pg="1"):
         url = f"{self.host}/api/search/keyword"
         params = {"keyword": key, "pageNum": pg, "pageSize": 10}
         headers = self.getheader()
         try:
-            resp = self.fetch(url, headers=headers, params=params)
+            resp = requests.get(url, headers=headers, params=params, timeout=12)
             data = resp.json()
             vod_list = [self._vod_to_common(item) for item in data.get('data', [])]
         except Exception as e:
@@ -190,7 +179,6 @@ class Spider(Spider):
             vod_list = []
         return {'list': vod_list, 'page': pg}
 
-    # ---------- 播放解析 ----------
     def playerContent(self, flag, id, vipFlags):
         try:
             payload = json.loads(self.d64(id))
@@ -209,7 +197,7 @@ class Spider(Spider):
         params = {"collectId": collect_id, "url": raw_url}
         headers = self.getheader()
         try:
-            resp = self.fetch(parse_url, headers=headers, params=params)
+            resp = requests.get(parse_url, headers=headers, params=params, timeout=12)
             if resp.status_code == 200:
                 result = resp.json()
                 final_url = result.get('data') or result.get('url')
@@ -228,7 +216,6 @@ class Spider(Spider):
             'header': {'User-Agent': 'okhttp/4.1.0/luob.app'}
         }
 
-    # ---------- 内部辅助：字段映射 ----------
     def _vod_to_common(self, item):
         remark = item.get('vodRemarks', '')
         color = item.get('vodColor')
@@ -236,7 +223,7 @@ class Spider(Spider):
             remark = f"[{color}] {remark}" if remark else color
 
         return {
-            'vod_id': item.get('vodId'),
+            'vod_id': str(item.get('vodId') or ''),
             'vod_name': item.get('vodName'),
             'vod_pic': self._fix_pic(item.get('vodPic')),
             'vod_remarks': remark,
@@ -249,7 +236,6 @@ class Spider(Spider):
         }
 
     def _fix_pic(self, pic):
-        """补全相对路径图片"""
         if pic and pic.startswith('/'):
             return self.host + pic
         return pic

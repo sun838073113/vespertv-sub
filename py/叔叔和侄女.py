@@ -15,9 +15,11 @@ class Spider(Spider):
         self.host = "https://a1b2c3d4.shushu19.cc"
         self.headers = {
             "User-Agent": "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
-            "Referer": self.host + "/"
+            "Referer": self.host + "/",
+            "Accept-Encoding": "gzip, deflate"
         }
-        self.img_headers = {"Referer": self.host + "/"}
+        self.img_headers = {"Referer": self.host + "/",
+            "Accept-Encoding": "gzip, deflate"}
         self.classes = [
             {"type_id": "1", "type_name": "国产传媒"},
             {"type_id": "2", "type_name": "国产剧情"},
@@ -30,7 +32,7 @@ class Spider(Spider):
 
     def _get(self, url):
         try:
-            response = requests.get(url, headers=self.headers, timeout=15, verify=False)
+            response = requests.get(url, headers=self.headers, timeout=10, verify=False)
             response.raise_for_status()
             ct = response.headers.get("Content-Type", "")
             m = re.search(r"charset=([\w-]+)", ct)

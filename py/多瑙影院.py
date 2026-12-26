@@ -42,6 +42,14 @@ class Spider(BaseSpider):
             'anime': '动漫',
             'doc': '纪录片',
         }
+    def _alt(self, url):
+        if url.startswith('https://dnvod.org'):
+            return 'https://duonaovod.com' + url[len('https://dnvod.org'):]
+        if url.startswith('https://duonaovod.com'):
+            return 'https://dnvod.org' + url[len('https://duonaovod.com'):]
+        return ''
+    def _bad(self, text):
+        return not text or 'Web server is down' in text or 'unknown error' in text and 'cloudflare' in text.lower()
     def _txt(self, url, referer=None, timeout=12):
         headers = dict(self.header)
         if referer:
@@ -52,21 +60,42 @@ class Spider(BaseSpider):
                 rsp.encoding = 'utf-8'
             except Exception:
                 pass
-            return rsp.text
+            text = rsp.text
         except Exception:
-            return ''
-    def _json(self, url, referer=None, timeout=20):
+            text = ''
+        if self._bad(text):
+            alt = self._alt(url)
+            if alt:
+                try:
+                    rsp = self.fetch(alt, headers=headers, timeout=timeout)
+                    try:
+                        rsp.encoding = 'utf-8'
+                    except Exception:
+                        pass
+                    if not self._bad(rsp.text):
+                        return rsp.text
+                except Exception:
+                    pass
+        return text
+    def _json(self, url, referer=None, timeout=12):
         headers = dict(self.header)
         headers['X-Requested-With'] = 'XMLHttpRequest'
         if referer:
             headers['Referer'] = referer
-        try:
-            rsp = self.fetch(url, headers=headers, timeout=timeout)
-            if hasattr(rsp, 'json'):
-                return rsp.json()
-            return json.loads(rsp.text)
-        except Exception:
-            return {}
+        for target in [url, self._alt(url)]:
+            if not target:
+                continue
+            try:
+                rsp = self.fetch(target, headers=headers, timeout=timeout)
+                if hasattr(rsp, 'json'):
+                    data = rsp.json()
+                else:
+                    data = json.loads(rsp.text)
+                if data:
+                    return data
+            except Exception:
+                continue
+        return {}
     def _url(self, path):
         if not path:
             return ''
@@ -235,7 +264,7 @@ class Spider(BaseSpider):
                 pool = ThreadPoolExecutor(max_workers=5)
                 futures = [pool.submit(load, u) for u in urls]
                 try:
-                    for fu in as_completed(futures, timeout=18):
+                    for fu in as_completed(futures, timeout=14):
                         for v in fu.result() or []:
                             vid = v.get('vod_id')
                             if vid and vid not in seen:
@@ -262,7 +291,7 @@ class Spider(BaseSpider):
         except Exception:
             pass
         if not videos:
-            videos = self._parse_cards(self._txt(self.host + '/', timeout=20))
+            videos = self._parse_cards(self._txt(self.host + '/', timeout=12))
         self._home_cache = videos[:72]
         self._home_cache_time = now
         return {'list': self._home_cache}
@@ -317,7 +346,7 @@ class Spider(BaseSpider):
         url = self.host + '/{}/list/'.format(tid)
         if params:
             url += '?' + urlencode(params)
-        html = self._txt(url, timeout=25)
+        html = self._txt(url, timeout=12)
         videos = self._parse_cards(html)
         pagecount = int(pg) + 1 if videos else int(pg)
         return {
@@ -332,14 +361,14 @@ class Spider(BaseSpider):
         if str(pg or '1') != '1':
             params['page'] = str(pg)
         url = self.host + '/search?' + urlencode(params)
-        html = self._txt(url, timeout=25)
+        html = self._txt(url, timeout=12)
         return {'list': self._parse_cards(html)}
     def searchContentPage(self, key, quick, pg):
         return self.searchContent(key, quick, pg)
     def detailContent(self, ids):
         cate, vid = self._split_id(ids)
         detail_url = self.host + '/{}/detail/{}'.format(cate, vid)
-        html = self._txt(detail_url, timeout=25)
+        html = self._txt(detail_url, timeout=12)
         name = self._match(r'<h1[^>]*class=["\'][^"\']*title[^"\']*["\'][^>]*>(.*?)</h1>', html)
         if not name:
             name = self._match(r'<title>(.*?)在线', html)
@@ -403,7 +432,7 @@ class Spider(BaseSpider):
             except Exception:
                 line_idx = None
         api = self._play_api_url(play_id)
-        data = self._json(api, referer=self.host + '/' + play_id, timeout=20)
+        data = self._json(api, referer=self.host + '/' + play_id, timeout=12)
         plays = data.get('video_plays') or []
         url = ''
         if line_idx is not None and 0 <= line_idx < len(plays):

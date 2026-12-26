@@ -15,7 +15,6 @@ from Crypto.PublicKey import ECC
 from Crypto.Util.Padding import pad, unpad
 from base.spider import Spider
 
-# 优先用 requests；如果盒子环境真没有（概率极低，因为旧版依赖它），再兜底
 try:
     import requests
     HAS_REQUESTS = True
@@ -24,8 +23,8 @@ except Exception:
 
 API_URL = "http://103.45.132.22:19987/app/bn/v2"
 USER_AGENT = "Dart/3.10 (dart:io)"
-APP_VERSION = "2.1.3"
-BUILD_NUMBER = "20109"
+APP_VERSION = "2.3.0"
+BUILD_NUMBER = "230"
 APP_SIGNATURE = "32E0AB4FF93A29CE0E6F0BFB01F2F1B788E76262731F3F30F509CB822428ED58"
 DEVICE_BUILD = "pangu-build-component-system-513739-s9vkd-rlxnj-p3rhm"
 VERSION_GUARD_MARKERS = (
@@ -194,17 +193,13 @@ class _GuluProtocol:
         self.lock = threading.RLock()
 
     def _post(self, body, header_name, header_value, extra_headers=None):
-        """
-        盒子专用：使用 requests 而非 http.client。
-        Chaquopy 下 http.client 的 putrequest/endheaders 在 32位 Android 上极不稳定。
-        """
         if not HAS_REQUESTS:
             raise RuntimeError("当前环境缺少 requests 模块，无法运行新版咕噜咕噜")
         headers = {
             "user-agent": USER_AGENT,
             header_name: header_value,
             "content-type": "application/x-protobuf",
-            "accept-encoding": "gzip",
+            "accept-encoding": "gzip, deflate",
             "content-length": str(len(body)),
             "host": "103.45.132.22:19987",
         }
@@ -308,7 +303,7 @@ class _GuluProtocol:
         app = (
             _field_bytes(1, "咕噜咕噜")
             + _field_bytes(2, APP_VERSION)
-            + _field_bytes(3, b"com.himrsc.viz")
+            + _field_bytes(3, b"com.jymqfh.xee")
             + _field_bytes(4, APP_SIGNATURE)
             + _field_bytes(5, BUILD_NUMBER)
             + _field_varint(6, now_us)
@@ -483,9 +478,7 @@ class Spider(Spider):
         self.package = "com.jymqfh.xee"
         self.api_version = "v2"
         self.ua = USER_AGENT
-        # 手动排序：优先线路 → 4K → 2K → 自建(☆) → 采集
         self.play_order = [
-            # === 优先线路（你指定的前6个）===
             "咕噜4K",
             "菲乐4K",
             "鲸宝4K",
@@ -495,13 +488,11 @@ class Spider(Spider):
             "鲸宝2K",
             "短剧2K",
             "天堂",
-            # === 自建线路（带☆）===
             "☆讯飞☆",
             "☆奇趣☆",
             "☆果汁☆",
             "☆酷萌☆",
             "☆哔哩☆",
-            # === 采集类 ===
             "咖啡",
             "量子",
             "非凡",
@@ -555,7 +546,6 @@ class Spider(Spider):
             self.log("[咕噜] " + self.last_error)
 
     def _fallback_players(self):
-        # 这个字典只负责"服务器code → 中文显示名"的映射，顺序由 play_order 控制
         fallback = {
             "JD4K": ("鲸宝4K", 32), "CO4K": ("菲乐4K", 23), "rose": ("咖啡", 22),
             "NBY": ("蚂蚁", 25), "lzm3u8": ("量子", 33), "bfzym3u8": ("暴风", 34),
@@ -598,7 +588,11 @@ class Spider(Spider):
             ],
             "filters": {},
         }
-        if getattr(self, "last_error", ""):
+        videos = self._search("", 1, 21).get("videos", [])
+        for item in videos:
+            item.pop("_type", None)
+        result["list"] = videos[:20]
+        if getattr(self, "last_error", "") and not videos:
             result["msg"] = "初始化异常: " + self.last_error
         return result
 
@@ -712,7 +706,6 @@ class Spider(Spider):
                     )
                     episodes.append(f"{episode['name']}${encoded}")
                 if episodes:
-                    # 清洗显示名称，界面不再显示【看公告】等后缀
                     display_name = self._clean_display_name(source["name"])
                     play_from.append(display_name)
                     play_blocks.append("#".join(episodes))
@@ -738,21 +731,13 @@ class Spider(Spider):
             return {"list": [], "msg": "获取详情失败: %s" % error}
 
     def _clean_display_name(self, name):
-        """
-        统一清洗线路显示名称。
-        去掉 【看公告】、[VIP]、（备用）、HD 等装饰性前后缀，
-        让界面只保留干净的线路名。
-        """
         if not isinstance(name, str) or not name:
             return name or ""
-        # 1. 去除各类括号及其内部内容：【...】 [...] （...） (...)
         clean = re.sub(r'[【\[\(（].*?[】\]）)]', '', name)
-        # 2. 去除尾部常见独立标记（不区分大小写）
         clean = re.sub(
             r'\s*(?:HD|VIP|备用|推荐|极速|高清|标清|蓝光|超清|试看|抢先|预告|新版|旧版)\s*$',
             '', clean, flags=re.I
         )
-        # 3. 去除多余空格
         clean = re.sub(r'\s+', ' ', clean).strip()
         return clean
 
@@ -772,22 +757,18 @@ class Spider(Spider):
         if not source_name:
             return 9999
 
-        # 统一清洗，保证排序和显示逻辑一致
         clean = self._clean_display_name(source_name)
         clean_lower = clean.lower()
 
-        # === 第一层：play_order 精确匹配（不区分大小写）===
         for i, name in enumerate(self.play_order):
             if clean_lower == name.lower():
                 return i
 
-        # === 第二层：play_order 前缀/包含匹配（不区分大小写）===
         for i, name in enumerate(self.play_order):
             name_lower = name.lower()
             if clean_lower.startswith(name_lower) or name_lower in clean_lower:
                 return i
 
-        # === 第三层：基于特征的智能分类（防改名兜底）===
         upper = clean.upper()
         if '4K' in upper:
             return 1000
@@ -795,7 +776,6 @@ class Spider(Spider):
             return 2000
         if '☆' in clean:
             return 3000
-        # 纯中文采集类默认排最后
         return 4000
 
     def _is_playable_url(self, value):

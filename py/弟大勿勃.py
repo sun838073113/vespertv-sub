@@ -1,18 +1,3 @@
-# coding: utf-8
-# 站点信息沉淀（法则24）
-# 主域名：https://ciw.ddwb8.best
-# 备用域名：无（发布页未发现备用域名）
-# 发布页：https://ciw.ddwb8.best/cn/home/web/
-# 内容类型：成人影视
-# 特殊说明：MacCMS标准站，AES-128加密m3u8，有广告分片（不同目录前缀）
-# 最后验证时间：2026-08-31
-# 来源：https://ciw.ddwb8.best/cn/home/web/
-#
-# m3u8 结构摘要：
-# - 主m3u8为多码率主表，子m3u8含AES-128加密
-# - 正片目录：/20260830/fdHqdAKg/2000kb/hls/（KEY URI目录优先）
-# - 广告目录：/20260820/R7Q9mzPo/1000kb/hls/（日期不同，前缀不同）
-# - 过滤方式：五层管线 - KEY URI目录锚点 + 分片过滤 + 全滤兜底
 
 import json
 import re
@@ -22,10 +7,9 @@ from base.spider import Spider as BaseSpider
 class Spider(BaseSpider):
     def __init__(self):
         self.extend = ""
-        self.host = "https://ciw.ddwb8.best"
+        self.host = "https://bjg.ddwb3.fit"
         self._cached_host = self.host
         
-        # 分类硬编码（法则16/17）
         self.classes = [
             {"type_id": "20", "type_name": "美女写真"},
             {"type_id": "21", "type_name": "国产精品"},
@@ -40,7 +24,6 @@ class Spider(BaseSpider):
             {"type_id": "30", "type_name": "三级伦理"},
         ]
         
-        # filters 与分类一一对应
         self.filters = {
             "20": [],
             "21": [],
@@ -58,6 +41,7 @@ class Spider(BaseSpider):
         self.headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
             "Referer": self.host + "/cn/home/web/",
+            "Accept-Encoding": "gzip, deflate",
         }
 
     def getName(self):
@@ -70,13 +54,12 @@ class Spider(BaseSpider):
         self.extend = extend or ""
 
     def homeContent(self, filter):
-        return {"class": self.classes, "filters": self.filters if filter else {}}
+        return {"class": self.classes, "filters": self.filters if filter else {}, "list": self.homeVideoContent().get("list", [])}
 
     def getHomeContent(self, filter):
         return self.homeContent(filter)
 
     def homeVideoContent(self):
-        """首页推荐 - 从首页抓取最近更新列表"""
         url = self.host + "/cn/home/web/"
         try:
             html = self.fetch(url, headers=self.headers, timeout=10).text
@@ -84,7 +67,6 @@ class Spider(BaseSpider):
             return {"list": []}
         
         items = []
-        # 最近更新区域：.fed-list-info .fed-list-item
         pattern = r'<li class="fed-list-item[^"]*">.*?<a class="fed-list-pics[^"]*" href="([^"]+)"[^>]*data-original="([^"]+)"[^>]*>.*?<span class="fed-list-score[^"]*">([^<]*)</span>.*?</a>.*?<a class="fed-list-title[^"]*" href="[^"]*" target="[^"]*">([^<]*)</a>'
         matches = re.findall(pattern, html, re.DOTALL)
         for match in matches[:20]:
@@ -102,13 +84,11 @@ class Spider(BaseSpider):
         return {"list": items}
 
     def _extract_vod_id(self, url):
-        """从 /vod/play/id/xxx/sid/1/nid/1.html 提取 xxx"""
         m = re.search(r'/id/(\d+)/', url)
         return m.group(1) if m else "0"
 
     def categoryContent(self, tid, pg, filter, extend):
         page = pg or "1"
-        # MacCMS 标准分页 URL
         url = f"{self.host}/cn/home/web/index.php/vod/type/id/{tid}/page/{page}.html"
         try:
             html = self.fetch(url, headers=self.headers, timeout=10).text
@@ -116,7 +96,6 @@ class Spider(BaseSpider):
             return {"list": [], "page": int(page), "pagecount": 1, "limit": 20, "total": 0}
         
         items = []
-        # 按 li.fed-list-item 块提取
         for li in re.findall(r'<li class="fed-list-item[^"]*">.*?</li>', html, re.DOTALL):
             href_m = re.search(r'<a class="fed-list-pics[^"]*" href="([^"]+)"', li)
             pic_m = re.search(r'data-original="([^"]+)"', li)
@@ -139,19 +118,16 @@ class Spider(BaseSpider):
                     "vod_remarks": desc or (score + "分") if score else "",
                 })
         
-        # 提取分页信息
         total = 0
         total_match = re.search(r'共&nbsp;(\d+)&nbsp;个影片', html)
         if total_match:
             total = int(total_match.group(1))
         else:
-            # 备用：从分页栏提取总页数
             page_match = re.search(r'<a[^>]*>(\d+)</a>\s*<a[^>]*>[^<]*尾页', html)
             if page_match:
                 total_pages = int(page_match.group(1))
                 total = total_pages * 20
             else:
-                # 再备用：从分页栏最后数字提取
                 nums = re.findall(r'<a[^>]*>(\d+)</a>', html)
                 if nums:
                     total = int(nums[-1]) * 20
@@ -159,7 +135,6 @@ class Spider(BaseSpider):
         pagecount = 1
         if total > 0:
             pagecount = (total + 19) // 20
-        # 确保 pagecount 至少为 1
         if pagecount < 1:
             pagecount = 1
         
@@ -171,7 +146,6 @@ class Spider(BaseSpider):
             "total": total,
         }
     def detailContent(self, ids):
-        """详情页 - 从播放页提取元数据，播放地址在 playerContent 中处理"""
         vod_id = str(ids[0])
         url = f"{self.host}/cn/home/web/index.php/vod/play/id/{vod_id}/sid/1/nid/1.html"
         try:
@@ -179,42 +153,34 @@ class Spider(BaseSpider):
         except:
             return {"list": []}
         
-        # 提取标题
         title = ""
         title_m = re.search(r'<h3[^>]*>.*?<a[^>]*>([^<]+)</a>', html)
         if title_m:
             title = title_m.group(1).strip()
         
-        # 提取封面
         pic = ""
         pic_m = re.search(r'<a class="fed-list-pics[^"]*" href="[^"]*" data-original="([^"]+)"', html)
         if pic_m:
             pic = pic_m.group(1)
         
-        # 提取分类、年份、演员等
         category = ""
         year = ""
         actor = ""
         director = ""
         remark = ""
         
-        # 分类
         cat_m = re.search(r'<span class="fed-text-muted">分类：</span><a[^>]*>([^<]+)</a>', html)
         if cat_m:
             category = cat_m.group(1).strip()
         
-        # 年份
         year_m = re.search(r'<span class="fed-text-muted">年份：</span><a[^>]*>(\d+)</a>', html)
         if year_m:
             year = year_m.group(1).strip()
         
-        # 评分
         score_m = re.search(r'<span class="fed-list-score[^"]*">([^<]+)</span>', html)
         if score_m:
             remark = score_m.group(1).strip() + "分"
         
-        # 构造播放数据：从播放页获取 player_data.url 已在 playerContent 处理
-        # 详情只返回元数据 + 播放入口
         vod_data = {
             "vod_id": vod_id,
             "vod_name": title or "未知视频",
@@ -230,7 +196,6 @@ class Spider(BaseSpider):
         return {"list": [vod_data]}
 
     def searchContent(self, key, quick, pg="1"):
-        """搜索 - GET 方式"""
         page = pg or "1"
         url = f"{self.host}/cn/home/web/index.php/vod/search.html"
         params = {"wd": key, "page": page}
@@ -240,12 +205,8 @@ class Spider(BaseSpider):
             return {"list": [], "page": int(page)}
         
         items = []
-        # 搜索页结构：每个结果是一行，包含标题链接和播放链接
-        # 匹配模式：<a href="/cn/home/web/index.php/vod/play/id/xxx/...">标题</a>
-        # 需要提取 vod_id 和标题
         pattern = r'<a[^>]*href="(/cn/home/web/index.php/vod/play/id/(\d+)/[^"]*)"[^>]*>([^<]+)</a>'
         matches = re.findall(pattern, html)
-        # 去重：用 vod_id 做 key
         seen = set()
         for href, vod_id, title in matches:
             if vod_id in seen:
@@ -263,26 +224,22 @@ class Spider(BaseSpider):
         
         return {"list": items[:30], "page": int(page)}
     def playerContent(self, flag, id, vipFlags):
-        """播放器 - 从播放页提取 m3u8 直链"""
         vod_id = str(id).strip()
-        # 如果已经是 URL
         if vod_id.startswith("http"):
             if ".m3u8" in vod_id:
                 return {
                     "parse": 0,
-                    "url": self._m3u8_proxy_url(vod_id),
+                    "url": vod_id,
                     "header": {"User-Agent": self.headers.get("User-Agent", "")},
                 }
             return {"parse": 0, "url": vod_id, "header": self.headers}
         
-        # 从播放页提取 player_data
         url = f"{self.host}/cn/home/web/index.php/vod/play/id/{vod_id}/sid/1/nid/1.html"
         try:
             html = self.fetch(url, headers=self.headers, timeout=10).text
         except:
             return {"parse": 1, "url": url, "header": self.headers}
         
-        # 提取 player_data
         pattern = r'var player_data=(\{.*?\})'
         m = re.search(pattern, html, re.DOTALL)
         if not m:
@@ -297,22 +254,19 @@ class Spider(BaseSpider):
         if not play_url:
             return {"parse": 1, "url": url, "header": self.headers}
         
-        # 补全绝对地址
         if not play_url.startswith("http"):
             play_url = urllib.parse.urljoin(self.host, play_url)
         
-        # m3u8 直链走代理过滤广告
         if ".m3u8" in play_url:
             return {
                 "parse": 0,
-                "url": self._m3u8_proxy_url(play_url),
+                "url": play_url,
                 "header": {"User-Agent": self.headers.get("User-Agent", "")},
             }
         
         return {"parse": 0, "url": play_url, "header": self.headers}
 
     def recommendContent(self, ids, pg):
-        """相关推荐 - 从播放页提取推荐列表"""
         vod_id = str(ids[0]) if ids else "0"
         url = f"{self.host}/cn/home/web/index.php/vod/play/id/{vod_id}/sid/1/nid/1.html"
         try:
@@ -321,7 +275,6 @@ class Spider(BaseSpider):
             return {"list": []}
         
         items = []
-        # 相关热播区域
         pattern = r'<li class="fed-list-item[^"]*">.*?<a class="fed-list-pics[^"]*" href="([^"]+)"[^>]*data-original="([^"]+)"[^>]*>.*?<span class="fed-list-score[^"]*">([^<]*)</span>.*?</a>.*?<a class="fed-list-title[^"]*" href="[^"]*" target="[^"]*">([^<]*)</a>'
         matches = re.findall(pattern, html, re.DOTALL)
         for match in matches[:12]:
@@ -341,18 +294,10 @@ class Spider(BaseSpider):
     def destroy(self):
         pass
 
-    # ==================== m3u8 代理与广告过滤（五层管线） ====================
 
-    def getProxyUrl(self):
-        return "http://127.0.0.1:9978/proxy"
 
-    def _m3u8_proxy_url(self, url):
-        if url:
-            url = url.replace("\\/", "/")
-        return self.getProxyUrl() + "?do=py&url=" + urllib.parse.quote(str(url or ""), safe="")
 
     def _is_fake_image_stream(self, text, source_url):
-        """第1层：图片流伪装检测"""
         low_url = (source_url or "").lower()
         for sig in ("doyinapi", "svip", "imgcdn", "photo"):
             if sig in low_url:
@@ -367,14 +312,12 @@ class Spider(BaseSpider):
         return False
 
     def _resolve_main_dir(self, lines, source_url):
-        """第3层：正片目录锚点 - KEY URI 目录优先"""
         import posixpath
         parsed = urllib.parse.urlparse(source_url)
         main_dir = posixpath.dirname(parsed.path)
         if not main_dir.endswith("/"):
             main_dir += "/"
         
-        # 优先从 KEY URI 取目录
         for line in lines:
             if not line.startswith("#EXT-X-KEY") or "URI=" not in line:
                 continue
@@ -390,7 +333,6 @@ class Spider(BaseSpider):
         return main_dir
 
     def _rewrite_m3u8_tag(self, line, source_url):
-        """重写 URI 为绝对地址"""
         if line.startswith("#EXT-X-KEY") or line.startswith("#EXT-X-MAP"):
             def repl(match):
                 uri = match.group(1)
@@ -405,7 +347,6 @@ class Spider(BaseSpider):
         return line
 
     def _filter_segments(self, lines, source_url, main_dir):
-        """第4层：分片过滤"""
         segments = []
         pending = []
         removed = 0
@@ -437,7 +378,6 @@ class Spider(BaseSpider):
         return segments, removed, kept
 
     def _dedup_tags(self, segments, source_url):
-        """第5层：冗余标签清理"""
         NOISE = ("#EXT-X-DISCONTINUITY", "#EXT-X-KEY:METHOD=NONE")
         out = []
         for line in segments:
@@ -451,7 +391,6 @@ class Spider(BaseSpider):
         return out
 
     def _clean_m3u8_multi(self, lines, source_url):
-        """第2层：多码率主表透传"""
         out = []
         for line in lines:
             if line.startswith("#"):
@@ -459,18 +398,16 @@ class Spider(BaseSpider):
                 continue
             child = urllib.parse.urljoin(source_url, line)
             if ".m3u8" in child.lower():
-                out.append(self._m3u8_proxy_url(child))
+                out.append(child)
             else:
                 out.append(child)
         return "\n".join(out) + "\n"
 
     def _clean_m3u8(self, text, source_url):
-        """m3u8 清洗入口 - 五层管线"""
         lines = [l.strip() for l in str(text or "").replace("\r", "").split("\n") if l.strip()]
         if not lines:
             return "#EXTM3U\n"
 
-        # 第1层：图片流伪装检测
         if self._is_fake_image_stream(text, source_url):
             restored = text
             for ext in (".png", ".jpeg", ".jpg", ".webp"):
@@ -478,17 +415,13 @@ class Spider(BaseSpider):
             self.log("检测到图片流伪装，已还原扩展名 -> .ts，跳过广告过滤")
             return restored
 
-        # 第2层：多码率主表
         if any(l.startswith("#EXT-X-STREAM-INF") for l in lines):
             return self._clean_m3u8_multi(lines, source_url)
 
-        # 第3层：正片目录锚点
         main_dir = self._resolve_main_dir(lines, source_url)
 
-        # 第4层：分片过滤
         segments, removed, kept = self._filter_segments(lines, source_url, main_dir)
 
-        # 第5层：全滤兜底
         if kept == 0 and removed > 0:
             self.log("广告过滤命中全部分片，判定锚点失效，回退为不过滤模式")
             out = [self._rewrite_m3u8_tag(l, source_url) for l in lines]
@@ -497,12 +430,10 @@ class Spider(BaseSpider):
         if removed:
             self.log(f"m3u8已过滤广告分片: {removed}个，保留正片: {kept}个")
 
-        # 第5层：冗余标签清理
         out = self._dedup_tags(segments, source_url)
         return "\n".join(out) + "\n"
 
     def localProxy(self, param):
-        """localProxy 入口 - 只代理 m3u8，分片直连"""
         try:
             if isinstance(param, dict):
                 target = param.get("url", "") or param.get("source", "")
@@ -520,7 +451,7 @@ class Spider(BaseSpider):
             if not target or not re.match(r"^https?://", target, re.I):
                 return [400, "text/plain", b"invalid url"]
 
-            resp = self.fetch(target, headers=self.headers, timeout=20)
+            resp = self.fetch(target, headers=self.headers, timeout=12)
             if not resp:
                 return [502, "text/plain", b"fetch failed"]
             
@@ -530,12 +461,10 @@ class Spider(BaseSpider):
             if not content:
                 return [502, "text/plain", b"empty content"]
 
-            # 只处理 m3u8，分片直连
             if b"#EXTM3U" in content[:256]:
                 cleaned = self._clean_m3u8(content.decode("utf-8", errors="ignore"), target)
                 return [200, "application/vnd.apple.mpegurl", cleaned.encode("utf-8")]
 
-            # 非 m3u8 直接透传（但正常不会走到这里）
             return [200, "application/octet-stream", content]
         except Exception as e:
             return [500, "text/plain", f"localProxy error: {e}".encode("utf-8", errors="ignore")]

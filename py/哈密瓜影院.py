@@ -6,7 +6,9 @@ from bs4 import BeautifulSoup
 
 BASE_URL = "https://hmgyy.com"
 HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    "Accept-Encoding": "gzip, deflate",
+    "Referer": BASE_URL + "/",
 }
 
 TYPE_MAP = {"dy": "1", "dsj": "2", "zy": "3", "dj": "4", "dm": "5"}
@@ -53,7 +55,7 @@ def parse_video_list(html):
                 vod_remarks = vod_remarks[len(vod_name):].strip()
         if vod_id and vod_name:
             videos.append({
-                "vod_id": vod_id,
+                "vod_id": str(vod_id),
                 "vod_name": vod_name,
                 "vod_pic": vod_pic,
                 "vod_remarks": vod_remarks,
@@ -67,12 +69,27 @@ class Spider:
         self.name = "hmgyy"
 
     def init(self, extend=""):
+        self.extend = extend
+
+    def getName(self):
+        return "哈密瓜影院"
+
+    def isVideoFormat(self, url):
+        return bool(url) and any(x in url for x in (".m3u8", ".mp4", ".flv", ".mkv"))
+
+    def manualVideoCheck(self):
+        return False
+
+    def localProxy(self, param):
+        return None
+
+    def destroy(self):
         pass
 
     def getDependence(self):
         return []
 
-    def homeContent(self, filter):
+    def homeContent(self, filter=False):
         html = get_html(BASE_URL)
         return {
             "class": [
@@ -88,7 +105,8 @@ class Spider:
     def homeVideoContent(self):
         return {"list": parse_video_list(get_html(BASE_URL))}
 
-    def categoryContent(self, tid, pg, filter, extend):
+    def categoryContent(self, tid, pg=1, filter=False, extend=None):
+        extend = extend or {}
         pg = int(pg) if pg else 1
         type_path = "dy"
         for k, v in TYPE_MAP.items():
@@ -169,7 +187,7 @@ class Spider:
             play_url = [f"play${vod_id}-1"]
 
         return {"list": [{
-            "vod_id": vod_id,
+            "vod_id": str(vod_id),
             "vod_name": vod_name,
             "vod_pic": vod_pic,
             "vod_content": vod_content,
@@ -179,14 +197,14 @@ class Spider:
             "vod_play_url": "$$$".join(play_url),
         }]}
 
-    def searchContent(self, key, quick, pg=1):
+    def searchContent(self, key, quick=False, pg=1):
         pg = int(pg) if pg else 1
         url = f"{BASE_URL}/search?kw={key}"
         if pg > 1:
             url += f"&page={pg}"
         return {"list": parse_video_list(get_html(url))}
 
-    def playerContent(self, flag, id, vipFlags):
+    def playerContent(self, flag, id, vipFlags=None):
         parts = id.split('-')
         vod_id = parts[0]
         ep = parts[1] if len(parts) > 1 else "1"
@@ -194,19 +212,19 @@ class Spider:
 
         m3u8 = re.search(r'["\'](https?://[^"\']*\.m3u8[^"\']*)', html)
         if m3u8:
-            return {"parse": 0, "url": m3u8.group(1)}
+            return {"parse": 0, "url": m3u8.group(1), "header": HEADERS}
         mp4 = re.search(r'["\'](https?://[^"\']*\.mp4[^"\']*)', html)
         if mp4:
-            return {"parse": 0, "url": mp4.group(1)}
+            return {"parse": 0, "url": mp4.group(1), "header": HEADERS}
         iframe = re.search(r'<iframe[^>]*src=["\']([^"\']+)["\']', html)
         if iframe:
             src = iframe.group(1)
             if '.m3u8' in src or '.mp4' in src:
-                return {"parse": 0, "url": src}
+                return {"parse": 0, "url": src, "header": HEADERS}
             return {"parse": 1, "url": src}
         video = re.search(r'<video[^>]*src=["\']([^"\']+)["\']', html)
         if video:
-            return {"parse": 0, "url": video.group(1)}
+            return {"parse": 0, "url": video.group(1), "header": HEADERS}
         return {"parse": 1, "url": f"{BASE_URL}/player/{vod_id}/{ep}"}
 
 
