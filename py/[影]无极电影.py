@@ -1,4 +1,4 @@
-import sys, re, json, time, base64, hashlib, threading, http.server, socket, struct
+import sys, re, json, time, base64, hashlib, struct
 from urllib.parse import urljoin, quote, unquote
 from concurrent.futures import ThreadPoolExecutor
 import requests
@@ -9,11 +9,10 @@ try:
 except ImportError:
     class Spider:
         def fetch(self, url, headers=None, **kw):
-            kw.pop('timeout', None)
-            r = requests.get(url, headers=headers, timeout=10, **kw)
+            kw['timeout'] = min(kw.get('timeout', 10), 10)
+            r = requests.get(url, headers=headers, **kw)
             r.encoding = 'utf-8'
             return r
-
 
 HOSTS = ['https://www.yahanof.com']
 UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
@@ -33,7 +32,6 @@ PROBE = 0
 SITE_KEY = 'yahanof'
 VIDEO_EXTS = 'm3u8|mp4|flv|mkv|avi|ts'
 
-
 SBOX = [99, 124, 119, 123, 242, 107, 111, 197, 48, 1, 103, 43, 254, 215, 171, 118, 202, 130, 201, 125, 250, 89, 71, 240, 173, 212, 162, 175, 156, 164, 114, 192, 183, 253, 147, 38, 54, 63, 247, 204, 52, 165, 229, 241, 113, 216, 49, 21, 4, 199, 35, 195, 24, 150, 5, 154, 7, 18, 128, 226, 235, 39, 178, 117, 9, 131, 44, 26, 27, 110, 90, 160, 82, 59, 214, 179, 41, 227, 47, 132, 83, 209, 0, 237, 32, 252, 177, 91, 106, 203, 190, 57, 74, 76, 88, 207, 208, 239, 170, 251, 67, 77, 51, 133, 69, 249, 2, 127, 80, 60, 159, 168, 81, 163, 64, 143, 146, 157, 56, 245, 188, 182, 218, 33, 16, 255, 243, 210, 205, 12, 19, 236, 95, 151, 68, 23, 196, 167, 126, 61, 100, 93, 25, 115, 96, 129, 79, 220, 34, 42, 144, 136, 70, 238, 184, 20, 222, 94, 11, 219, 224, 50, 58, 10, 73, 6, 36, 92, 194, 211, 172, 98, 145, 149, 228, 121, 231, 200, 55, 109, 141, 213, 78, 169, 108, 86, 244, 234, 101, 122, 174, 8, 186, 120, 37, 46, 28, 166, 180, 198, 232, 221, 116, 31, 75, 189, 139, 138, 112, 62, 181, 102, 72, 3, 246, 14, 97, 53, 87, 185, 134, 193, 29, 158, 225, 248, 152, 17, 105, 217, 142, 148, 155, 30, 135, 233, 206, 85, 40, 223, 140, 161, 137, 13, 191, 230, 66, 104, 65, 153, 45, 15, 176, 84, 187, 22]
 IS = [0] * 256
 for _i, _v in enumerate(SBOX):
@@ -47,7 +45,6 @@ for _i in range(256):
         _t ^= 0x11b
     G2[_i] = _t
     G3[_i] = G2[_i] ^ _i
-
 
 def _ke(k):
     nk = len(k) // 4
@@ -63,7 +60,6 @@ def _ke(k):
             t = [SBOX[b] for b in t]
         w.append([w[i - nk][j] ^ t[j] for j in range(4)])
     return w
-
 
 def _enc(b, w):
     s = [[b[r + 4 * c] for c in range(4)] for r in range(4)]
@@ -97,7 +93,6 @@ def _enc(b, w):
     add(nr)
     return bytes(s[r][c] for c in range(4) for r in range(4))
 
-
 def _gm(a, b):
     p = 0
     for _ in range(8):
@@ -106,7 +101,6 @@ def _gm(a, b):
         a = (a << 1) ^ 0x11b if a & 0x80 else a << 1
         b >>= 1
     return p & 0xff
-
 
 def _dec(b, w):
     s = [[b[r + 4 * c] for c in range(4)] for r in range(4)]
@@ -140,7 +134,6 @@ def _dec(b, w):
     add(0)
     return bytes(s[r][c] for c in range(4) for r in range(4))
 
-
 def aes_ecb(data, key, mode=1):
     w = _ke(key)
     out = b''
@@ -155,7 +148,6 @@ def aes_ecb(data, key, mode=1):
         if out and 0 < out[-1] <= 16:
             out = out[:-out[-1]]
     return out
-
 
 def aes_cbc(data, key, iv, enc=1):
     w = _ke(key)
@@ -178,7 +170,6 @@ def aes_cbc(data, key, iv, enc=1):
             out = out[:-out[-1]]
     return out
 
-
 class Spider(Spider):
     def init(self, extend=''):
         self.base = HOSTS[0].rstrip('/')
@@ -189,12 +180,10 @@ class Spider(Spider):
         self.filters = {}
         self._pc = {}
         self._srv = None
-        try:
-            r = self.fetch(self.base, headers={'User-Agent': self.ua, 'Accept-Encoding': 'gzip, deflate'}, timeout=8)
-            if hasattr(r, 'url') and r.url and r.url != self.base:
-                self.base = r.url.rstrip('/')
-        except:
-            pass
+        self._blocked_until = 0
+
+    def getName(self):
+        return '无极电影'
 
     def _mix(self, u, m=1):
         pairs = (('vodshow', 'vOdShOw'), ('vodtype', 'vOdTyPe'), ('vodsearch', 'vOdSeArCh'), ('voddetail', 'vOdDeTaIl'), ('vodplay', 'vOdPlAy'))
@@ -209,28 +198,26 @@ class Spider(Spider):
         return ('Attention Required' in t2) or ('Just a moment' in t2) or ('安全驗證' in t2) or ('cf-mitigated' in t2) or ('Web Server Is Down' in t2) or ('cf-error-details' in t2) or ('Connection timed out' in t2) or ('Bad gateway' in t2) or ('A timeout occurred' in t2)
 
     def _get(self, url, headers=None, timeout=10):
+        if time.time() < getattr(self, '_blocked_until', 0):
+            return ''
         hd = headers or {'User-Agent': self.ua, 'Referer': self.ref, 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Accept-Language': 'zh-CN,zh;q=0.9', 'Accept-Encoding': 'gzip, deflate'}
+        timeout = min(timeout or 10, 10)
         last = ''
-        for w in range(1):
-            for m in (1, 2):
-                u = self._mix(url, m)
-                try:
-                    r = self.fetch(u, headers=hd, timeout=timeout)
-                except TypeError:
-                    try:
-                        r = self.fetch(u, headers=hd)
-                    except Exception:
-                        continue
-                except Exception:
-                    continue
-                try:
-                    t = r.text if hasattr(r, 'text') else str(r)
-                except Exception:
-                    t = ''
-                if t and not self._cfpage(t):
-                    return t
-                if t and not last:
-                    last = t
+        for m in (1, 2):
+            u = self._mix(url, m)
+            try:
+                r = requests.get(u, headers=hd, timeout=timeout)
+                r.encoding = 'utf-8'
+                t = r.text or ''
+            except Exception:
+                continue
+            if t and self._cfpage(t):
+                self._blocked_until = time.time() + 60
+                return ''
+            if t:
+                return t
+            if t and not last:
+                last = t
         return last
 
     def _pic(self, u):
@@ -512,7 +499,7 @@ class Spider(Spider):
         if '.m3u8' in p:
             return self._rewrite_m3u8(p)
         try:
-            r = self.fetch(p, headers={'User-Agent': self.ua, 'Referer': self.ref}, timeout=12)
+            r = requests.get(p, headers={'User-Agent': self.ua, 'Referer': self.ref, 'Accept-Encoding': 'gzip, deflate'}, timeout=10)
             if hasattr(r, 'status_code') and r.status_code != 200:
                 return {'code': r.status_code, 'content': b'', 'headers': {}}
             return {'code': 200, 'content': r.content, 'headers': {'Content-Type': r.headers.get('Content-Type', 'application/octet-stream')}}
@@ -521,7 +508,7 @@ class Spider(Spider):
 
     def _rewrite_m3u8(self, url):
         try:
-            r = self.fetch(url, headers={'User-Agent': self.ua, 'Referer': self.ref}, timeout=12)
+            r = requests.get(url, headers={'User-Agent': self.ua, 'Referer': self.ref, 'Accept-Encoding': 'gzip, deflate'}, timeout=10)
             if hasattr(r, 'status_code') and r.status_code != 200:
                 return {'code': r.status_code, 'content': b'', 'headers': {}}
             body = r.text if hasattr(r, 'text') else str(r)

@@ -1,4 +1,3 @@
-# coding=utf-8
 import sys
 import json
 import re
@@ -15,6 +14,7 @@ class Spider(Spider):
         self.headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
             'Referer': self.site_url,
+            'Accept-Encoding': 'gzip, deflate',
         }
         self.categories = [
             {"type_id": "1", "type_name": "电影"},
@@ -27,7 +27,10 @@ class Spider(Spider):
         self.line_codes = {'极速二': '1', '极速三': '3', '极速四': '2'}
 
     def homeContent(self, filter):
-        return {"class": self.categories}
+        return {"class": self.categories, "list": self.homeVideoContent().get("list", [])}
+
+    def homeVideoContent(self):
+        return {"list": self.categoryContent("1", 1, False, {}).get("list", [])}
 
     def categoryContent(self, tid, pg, filter, extend):
         page = int(pg) if pg else 1
@@ -61,7 +64,7 @@ class Spider(Spider):
             remark = item.select_one('.pic-text')
             remarks = remark.text.strip() if remark else ''
             video_list.append({
-                "vod_id": vod_id,
+                "vod_id": str(vod_id),
                 "vod_name": name,
                 "vod_pic": pic,
                 "vod_remarks": remarks
@@ -72,7 +75,7 @@ class Spider(Spider):
     def detailContent(self, ids):
         if not ids:
             return {"list": []}
-        vod_id = ids[0]
+        vod_id = str(ids[0])
 
         play_from_list = []
         play_url_list = []
@@ -164,7 +167,7 @@ class Spider(Spider):
             play_url_list.append(f"第1集${self.site_url}/vodplay/{vod_id}-1-1.html")
 
         result = [{
-            "vod_id": vod_id,
+            "vod_id": str(vod_id),
             "vod_name": vod_name or f"视频_{vod_id}",
             "vod_pic": vod_pic,
             "vod_content": vod_content,
@@ -180,6 +183,7 @@ class Spider(Spider):
         return {"list": result}
 
     def playerContent(self, flag, id, vipFlags):
+        id = str(id)
         if id.startswith('http'):
             url = id
         elif id.startswith('/'):

@@ -1,5 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 
 import sys
 import os
@@ -188,6 +186,11 @@ class Spider(SpiderBase):
         self.ctx.check_hostname = False
         self.ctx.verify_mode = ssl.CERT_NONE
 
+        try:
+            import requests as _requests
+            self._session = _requests.Session()
+        except Exception:
+            self._session = None
         self.cj = http.cookiejar.CookieJar()
         self.opener = urllib.request.build_opener(
             urllib.request.HTTPCookieProcessor(self.cj),
@@ -274,10 +277,19 @@ class Spider(SpiderBase):
             "Connection": "keep-alive"
         }
 
+        if self._session is not None:
+            for attempt in range(2):
+                try:
+                    resp = self._session.get(target_url, headers=headers, timeout=10, verify=False)
+                    resp.encoding = "utf-8"
+                    return {"code": resp.status_code, "text": resp.text, "bytes": resp.content, "err": "", "final_url": resp.url, "headers": dict(resp.headers)}
+                except Exception as e:
+                    if attempt == 1:
+                        return {"code": -1, "text": "", "bytes": b"", "err": str(e), "final_url": target_url, "headers": {}}
         for attempt in range(2):
             try:
                 req = urllib.request.Request(target_url, headers=headers)
-                with self.opener.open(req, timeout=15) as resp:
+                with self.opener.open(req, timeout=10) as resp:
                     raw = resp.read()
                     resp_headers = dict(resp.headers) if hasattr(resp, "headers") else {}
                     enc = resp_headers.get("Content-Encoding", "").lower()
@@ -343,17 +355,17 @@ class Spider(SpiderBase):
             for cid, _, _ in self.promotedCatList:
                 filters[cid] = cat_filter_items
 
-        return {"class": classes, "filters": filters}
+        return {"class": classes, "filters": filters, "list": self.homeVideoContent().get("list", [])}
 
     def homeVideoContent(self):
-        return {"list": []}
+        res = self._fetch_raw(urllib.parse.urljoin(self.siteUrl, "/videos/"))
+        return {"list": self._parse_video_feed(res.get("text", ""), 1, ratio=0.75).get("list", [])}
 
     def categoryContent(self, tid, pg, filter, extend):
         slug = str(tid).strip("/")
         p = int(pg) if pg else 1
         extend = extend or {}
 
-        # 1. 精选影视 (统一为 0.75 竖版海报)
         if slug == "root_videos" or slug.startswith("ctrl_video@@"):
             if slug.startswith("ctrl_video@@"):
                 cur_sort = slug.split("ctrl_video@@", 1)[1]
@@ -366,7 +378,7 @@ class Spider(SpiderBase):
             route = self.mainSortRoutes.get(cur_sort, "/videos/")
             target_url = urllib.parse.urljoin(self.siteUrl, route)
             if p > 1:
-                target_url = "%s?page=%d" % (target_url, p)
+                target_url = "%s%d/" % (target_url, p)
 
             res = self._fetch_raw(target_url)
             feed_data = self._parse_video_feed(res.get("text", ""), p, ratio=0.75)
@@ -387,21 +399,18 @@ class Spider(SpiderBase):
                     "vod_tag": "folder",
                     "style": {"type": "rect", "ratio": 0.75}
                 }
-                feed_data["list"].insert(0, control_card)
+                feed_data["list"].append(control_card)
             return feed_data
 
-        # 2. 12 个核心题材主分类视频列表 (统一为 0.75 竖版海报)
         if slug in self.promotedCatDict:
             cat_slug = self.promotedCatDict[slug]
             cat_sort = extend.get("cat_sort", "newest")
             sub_route = self.catRealSubRoutes.get(cat_sort, "").strip("/")
 
-            # 组装基础路径: /category/{cat_slug} 或 /category/{cat_slug}/{sub_route}
             base_parts = ["/category", cat_slug]
             if sub_route:
                 base_parts.append(sub_route)
             
-            # 翻页时追加页码路径，如 /category/70s/2/ 或 /category/70s/most-popular/2/
             if p > 1:
                 base_parts.append(str(p))
             
@@ -411,7 +420,6 @@ class Spider(SpiderBase):
             res = self._fetch_raw(target_url)
             return self._parse_video_feed(res.get("text", ""), p, ratio=0.75)
 
-        # 3. 二级下钻视频瀑布流 (统一为 0.75 竖版海报)
         if slug.startswith("folder@@"):
             target_sub_url = slug.split("folder@@", 1)[1]
             if not target_sub_url.startswith("http"):
@@ -419,18 +427,15 @@ class Spider(SpiderBase):
             
             if p > 1:
                 if "/category/" in target_sub_url or "/studio/" in target_sub_url or "/pornstar/" in target_sub_url:
-                    # 静态路径格式：去掉末尾斜杠后拼上 /页码/
                     clean_base = target_sub_url.rstrip("/")
                     target_sub_url = "%s/%d/" % (clean_base, p)
                 else:
-                    # 兜底查询参数
                     sep = "&" if "?" in target_sub_url else "?"
                     target_sub_url = "%s%spage=%d" % (target_sub_url, sep, p)
 
             res = self._fetch_raw(target_sub_url)
             return self._parse_video_feed(res.get("text", ""), p, ratio=0.75)
 
-        # 4. 全部题材一级页 (强制统一为 1.78 横向海报)
         if slug == "categories":
             target_url = urllib.parse.urljoin(self.siteUrl, "/categories/")
             if p > 1:
@@ -478,19 +483,17 @@ class Spider(SpiderBase):
                 "list": v_list
             }
 
-        # 5. 制片厂牌一级页 (强制统一为 1.78 横向海报)
         if slug == "studios":
             target_url = urllib.parse.urljoin(self.siteUrl, "/studios/")
             if p > 1:
-                target_url = "%s?page=%d" % (target_url, p)
+                target_url = "%s%d/" % (target_url, p)
             res = self._fetch_raw(target_url)
             return self._parse_folder_list(res.get("text", ""), p, "/studio/", "厂牌", 32, ratio=1.78)
 
-        # 6. 演职人员一级页 (强制统一为 0.75 竖版海报)
         if slug == "pornstars":
             target_url = urllib.parse.urljoin(self.siteUrl, "/pornstars/")
             if p > 1:
-                target_url = "%s?page=%d" % (target_url, p)
+                target_url = "%s%d/" % (target_url, p)
             res = self._fetch_raw(target_url)
             return self._parse_folder_list(res.get("text", ""), p, "/pornstar/", "演员", 10, ratio=0.75)
 
@@ -660,7 +663,7 @@ class Spider(SpiderBase):
                 "User-Agent": self._ua,
                 "Accept": "application/json"
             })
-            with self.opener.open(req, timeout=12) as resp:
+            with self.opener.open(req, timeout=10) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
                 video_obj = data.get("videos", [{}])[0]
                 q_map = [
@@ -715,8 +718,15 @@ class Spider(SpiderBase):
         ) % (self.tgGroup, desc_text if desc_text else "Zaka专线 官方正片 极速秒播")
         escaped_desc = full_desc.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
-        mp4_m = re.search(r"generate_mp4\('([^']+)',\s*'([^']+)',\s*'([^']+)',\s*'([^']+)'\)", html)
         play_pairs = []
+        seen_stream = set()
+        for stream_url, stream_label in re.findall(r"video(?:_alt)?_url:\s*'([^']+)'[^}]*?video(?:_alt)?_url_text:\s*'([^']*)'", html):
+            stream_url = stream_url.replace("&amp;", "&")
+            if stream_url in seen_stream:
+                continue
+            seen_stream.add(stream_url)
+            play_pairs.append("%sP$%s" % (stream_label or "正片", stream_url))
+        mp4_m = re.search(r"generate_mp4\('([^']+)',\s*'([^']+)',\s*'([^']+)',\s*'([^']+)'\)", html) if not play_pairs else None
 
         if mp4_m:
             encrypted, password, ok_video_id, _ = mp4_m.groups()
@@ -771,7 +781,9 @@ class Spider(SpiderBase):
 
     def searchContent(self, key, quick, pg="1"):
         p = int(pg) if pg else 1
-        search_url = "%s/search/?q=%s&page=%d" % (self.siteUrl, quote(key), p)
+        search_url = "%s/search/%s/" % (self.siteUrl, quote(str(key)))
+        if p > 1:
+            search_url = "%s%d/" % (search_url, p)
         res = self._fetch_raw(search_url)
         return self._parse_video_feed(res.get("text", ""), p, ratio=0.75)
 

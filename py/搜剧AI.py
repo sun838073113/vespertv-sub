@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 import json
 import os
 import time
@@ -7,10 +6,24 @@ import hashlib
 import requests
 from base.spider import Spider
 
-
 class Spider(Spider):
     def getName(self):
         return "搜剧AI"
+
+    def isVideoFormat(self, url):
+        return False
+
+    def manualVideoCheck(self):
+        return False
+
+    def action(self, action):
+        pass
+
+    def destroy(self):
+        pass
+
+    def localProxy(self, param):
+        return [404, "text/plain", ""]
 
     def init(self, extend=""):
         self.host = "https://ai.baipiaozhe.com"
@@ -20,6 +33,7 @@ class Spider(Spider):
             "User-Agent": self.ua,
             "Referer": self.host + "/",
             "Accept": "application/json",
+            "Accept-Encoding": "gzip, deflate",
             "x-ai-movie-client-name": "web",
             "x-ai-movie-client-version": "1",
             "x-ai-movie-protocol-version": "1",
@@ -41,8 +55,6 @@ class Spider(Spider):
             {"type_id": "movie_nowplaying", "type_name": "院线热映"},
         ]
         self.filters = {c["type_id"]: [] for c in self.classes}
-
-    # ---- auth & api helpers ----
 
     def _gen_nonce(self):
         return os.urandom(16).hex()
@@ -75,7 +87,7 @@ class Spider(Spider):
                 self.host + path,
                 headers=h,
                 json={"anonymous_id": self._anon_id},
-                timeout=15,
+                timeout=8,
             )
             if r.status_code == 200 or r.status_code == 201:
                 self._authed = True
@@ -98,7 +110,7 @@ class Spider(Spider):
             r = self.session.get(
                 self.host + full,
                 headers=h,
-                timeout=15,
+                timeout=8,
             )
             r.encoding = r.apparent_encoding or "utf-8"
             if r.status_code == 200:
@@ -106,8 +118,6 @@ class Spider(Spider):
         except Exception:
             pass
         return {}
-
-    # ---- card -> vod helper ----
 
     def _card_to_vod(self, card):
         vod_id = str(card.get("export_id") or card.get("id") or "")
@@ -122,8 +132,6 @@ class Spider(Spider):
             "vod_pic": pic,
             "vod_remarks": remark,
         }
-
-    # ---- six interfaces ----
 
     def homeContent(self, filter):
         data = self._api_get("/v1/feed/home")
@@ -146,7 +154,7 @@ class Spider(Spider):
             for card in sec.get("cards", []):
                 movies.append(self._card_to_vod(card))
             break
-        return movies[:20]
+        return {"list": movies[:20]}
 
     def categoryContent(self, tid, pg, filter, extend):
         page = max(1, int(pg or 1))
@@ -182,7 +190,6 @@ class Spider(Spider):
         }
 
     def _resolve_lines(self, ep_token):
-        """resolve first episode token to discover multi-line providers"""
         data = self._api_get("/v1/playback/resolve/" + ep_token)
         line_options = data.get("line_options", [])
         direct_lines = []
@@ -214,7 +221,6 @@ class Spider(Spider):
             director = ", ".join(data.get("directors", [])) if data.get("directors") else ""
             genre = ", ".join(data.get("genres", [])) if data.get("genres") else ""
 
-            # collect all episodes via pagination
             episodes = []
             offset = 0
             ep_limit = 100
@@ -234,7 +240,6 @@ class Spider(Spider):
                 if offset >= (ep_pag.get("total_count") or 9999):
                     break
 
-            # resolve first episode to discover multi-line providers
             line_names = []
             line_pids = []
             for ep in episodes:
@@ -251,9 +256,6 @@ class Spider(Spider):
                 line_names = ["蜗牛专线"]
                 line_pids = [""]
 
-            # build multi-line play list
-            # format: line1_eps$$$line2_eps$$$...
-            # each line: 第1集$token|pid#第2集$token|pid#...
             line_urls = []
             for idx in range(len(line_names)):
                 plays = []
@@ -303,7 +305,6 @@ class Spider(Spider):
         }
 
     def playerContent(self, flag, id, vipFlags):
-        # id format: token|provider_id  (multi-line) or token (fallback)
         raw = str(id)
         parts = raw.split("|", 1)
         token = parts[0]
@@ -312,7 +313,6 @@ class Spider(Spider):
         data = self._api_get("/v1/playback/resolve/" + token)
         line_options = data.get("line_options", [])
 
-        # try to match the specific provider line
         m3u8_url = ""
         if target_pid:
             for lo in line_options:
@@ -323,7 +323,6 @@ class Spider(Spider):
                             m3u8_url = url
                             break
 
-        # fallback: first available direct m3u8
         if not m3u8_url:
             for lo in line_options:
                 if lo.get("resolve_mode") == "direct" and lo.get("url_kind") == "m3u8":
@@ -332,7 +331,6 @@ class Spider(Spider):
                         m3u8_url = url
                         break
 
-        # last fallback: any direct url
         if not m3u8_url:
             for lo in line_options:
                 if lo.get("resolve_mode") == "direct":

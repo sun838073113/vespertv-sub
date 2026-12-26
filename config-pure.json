@@ -1343,17 +1343,6 @@
    "playerType": 2
   },
   {
-   "key": "[影]FoFo影院",
-   "name": "影视｜[影]FoFo影院",
-   "type": 3,
-   "api": "./py/%5B%E5%BD%B1%5DFoFo%E5%BD%B1%E9%99%A2.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
    "key": "[影]LIBVIO",
    "name": "影视｜[影]LIBVIO",
    "type": 3,
@@ -7991,17 +7980,6 @@
    "name": "影视｜望春视频",
    "type": 3,
    "api": "./py/%E6%9C%9B%E6%98%A5%E8%A7%86%E9%A2%91.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
-   "key": "未来影院",
-   "name": "影视｜未来影院",
-   "type": 3,
-   "api": "./py/%E6%9C%AA%E6%9D%A5%E5%BD%B1%E9%99%A2.py",
    "searchable": 1,
    "quickSearch": 1,
    "filterable": 1,

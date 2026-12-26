@@ -1,5 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 
 import re
 import json
@@ -20,14 +18,15 @@ logger = logging.getLogger(__name__)
 
 
 class Spider(BaseSpider):
-    """映像星球爬虫 - 适配 MxPro CMS"""
 
-    BASE_URL = "https://www.yxxq41.cc"
+    BASE_URL = "https://www.yxxq53.cc"
     
     HEADERS = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
         "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+        "Accept-Encoding": "gzip, deflate",
+        "Cookie": "qd_route_verified=1",
     }
 
     CATEGORY_MAP = {
@@ -35,9 +34,9 @@ class Spider(BaseSpider):
         "2": "电视剧",
         "3": "综艺",
         "4": "动漫",
-        "7": "纪录片",
-        "39": "短剧",
-        "53": "体育",
+        "20": "纪录片",
+        "36": "短剧",
+        "38": "体育",
     }
 
     def __init__(self):
@@ -55,10 +54,9 @@ class Spider(BaseSpider):
         return "映像星球"
 
     def homeContent(self, filter=False):
-        """首页内容"""
         try:
             url = f"{self.BASE_URL}/"
-            resp = self.session.get(url, timeout=30)
+            resp = self.session.get(url, timeout=10)
             resp.raise_for_status()
             resp.encoding = 'utf-8'
             html = resp.text
@@ -78,7 +76,7 @@ class Spider(BaseSpider):
                 if item.get('data-ad-slot') or 'mac-ad-card' in item.get('class', []):
                     continue
                 href = item.get('href', '')
-                m = re.search(r'/html/(\d+)\.html', href)
+                m = re.search(r'/v/(\d+-[A-Za-z0-9]+)\.html', href)
                 if not m:
                     continue
                 vid = m.group(1)
@@ -119,15 +117,11 @@ class Spider(BaseSpider):
         return {"list": home.get("list", [])}
 
     def categoryContent(self, tid, pg, filter, ext):
-        """分类内容"""
         try:
             page = int(pg) if pg else 1
-            if page == 1:
-                url = f"{self.BASE_URL}/list/{tid}.html"
-            else:
-                url = f"{self.BASE_URL}/list/{tid}-{page}.html"
+            url = f"{self.BASE_URL}/t/{tid}/" if page == 1 else f"{self.BASE_URL}/t/{tid}/?page={page}"
             
-            resp = self.session.get(url, timeout=30)
+            resp = self.session.get(url, timeout=10)
             resp.raise_for_status()
             resp.encoding = 'utf-8'
             html = resp.text
@@ -141,7 +135,7 @@ class Spider(BaseSpider):
                 if item.get('data-ad-slot') or 'mac-ad-card' in item.get('class', []):
                     continue
                 href = item.get('href', '')
-                m = re.search(r'/html/(\d+)\.html', href)
+                m = re.search(r'/v/(\d+-[A-Za-z0-9]+)\.html', href)
                 if not m:
                     continue
                 vid = m.group(1)
@@ -187,17 +181,15 @@ class Spider(BaseSpider):
             return {"list": [], "page": 1, "pagecount": 1, "limit": 20, "total": 0}
 
     def detailContent(self, ids):
-        """详情内容 - 精确提取播放列表"""
         try:
             vod_id = ids[0] if isinstance(ids, list) else str(ids)
-            url = f"{self.BASE_URL}/html/{vod_id}.html"
-            resp = self.session.get(url, timeout=30)
+            url = f"{self.BASE_URL}/v/{vod_id}.html"
+            resp = self.session.get(url, timeout=10)
             resp.raise_for_status()
             resp.encoding = 'utf-8'
             html = resp.text
             soup = BeautifulSoup(html, 'html.parser')
             
-            # 基本信息
             name = ''
             name_el = soup.select_one('.module-info-heading h1')
             if name_el:
@@ -234,17 +226,14 @@ class Spider(BaseSpider):
             if desc_div:
                 content = desc_div.get_text(strip=True)
             
-            # ===== 精确提取播放列表 =====
             play_sources = []
             
-            # 获取播放源名称
             source_names = []
-            for tab in soup.select('#y-playList .tab-item'):
+            for tab in soup.select('.tab-item'):
                 name_tmp = tab.get_text(strip=True)
                 if name_tmp:
                     source_names.append(name_tmp)
             
-            # 获取 play-list 分组 (class="tab-list his-tab-list")
             play_panels = soup.select('.tab-list.his-tab-list')
             
             if source_names and play_panels:
@@ -260,10 +249,9 @@ class Spider(BaseSpider):
                     if episodes:
                         play_sources.append((src_name, episodes))
             
-            # 备用：正则提取
             if not play_sources:
                 all_links = re.findall(
-                    r'<a class="module-play-list-link"[^>]*href="(/play/\d+-\d+-\d+\.html)"[^>]*>.*?<span>(.*?)</span>',
+                    r'<a class="module-play-list-link"[^>]*href="(/p/\d+-\d+-\d+\.html)"[^>]*>.*?<span>(.*?)</span>',
                     html, re.DOTALL
                 )
                 if all_links:
@@ -304,7 +292,6 @@ class Spider(BaseSpider):
             return {"list": []}
 
     def playerContent(self, flag, id, vipFlags):
-        """播放内容 - 解析真实m3u8地址"""
         try:
             play_url = urllib.parse.unquote(id) if id else ''
             if not play_url:
@@ -313,7 +300,7 @@ class Spider(BaseSpider):
             if not play_url.startswith('http'):
                 play_url = f"{self.BASE_URL}{play_url}" if play_url.startswith('/') else f"{self.BASE_URL}/{play_url}"
             
-            resp = self.session.get(play_url, timeout=30)
+            resp = self.session.get(play_url, timeout=10)
             resp.raise_for_status()
             resp.encoding = 'utf-8'
             html = resp.text
@@ -340,14 +327,13 @@ class Spider(BaseSpider):
             logger.error(f"解析播放失败: {e}")
             return {"parse": 0, "url": ""}
 
-    def searchContent(self, key, quick, pg):
-        """搜索内容"""
+    def searchContent(self, key, quick, pg='1'):
         try:
             page = int(pg) if pg else 1
             encoded_key = urllib.parse.quote(key)
-            url = f"{self.BASE_URL}/search/{encoded_key}-------------{page}.html"
+            url = f"{self.BASE_URL}/search?wd={encoded_key}" + (f"&page={page}" if page > 1 else "")
             
-            resp = self.session.get(url, timeout=30)
+            resp = self.session.get(url, timeout=10)
             resp.raise_for_status()
             resp.encoding = 'utf-8'
             html = resp.text
@@ -357,11 +343,11 @@ class Spider(BaseSpider):
             seen_ids = set()
             
             for item in soup.select('.module-item'):
-                detail_link = item.select_one('a[href*="/html/"]')
+                detail_link = item.select_one('a[href*="/v/"]')
                 if not detail_link:
                     continue
                 href = detail_link.get('href', '')
-                m = re.search(r'/html/(\d+)\.html', href)
+                m = re.search(r'/v/(\d+-[A-Za-z0-9]+)\.html', href)
                 if not m:
                     continue
                 vid = m.group(1)
@@ -389,9 +375,9 @@ class Spider(BaseSpider):
                 })
             
             if not vod_list:
-                for link in soup.select('a[href*="/html/"]'):
+                for link in soup.select('a[href*="/v/"]'):
                     href = link.get('href', '')
-                    m = re.search(r'/html/(\d+)\.html', href)
+                    m = re.search(r'/v/(\d+-[A-Za-z0-9]+)\.html', href)
                     if not m:
                         continue
                     vid = m.group(1)
@@ -430,56 +416,3 @@ class Spider(BaseSpider):
         return []
 
 
-def main():
-    spider = Spider()
-    
-    print("=" * 60)
-    print("【1】测试首页")
-    home = spider.homeContent()
-    print(f"分类: {len(home.get('class', []))}, 推荐: {len(home.get('list', []))}")
-    for v in home.get('list', [])[:5]:
-        print(f"  - {v['vod_name']} [{v['vod_remarks']}]")
-    
-    print("\n" + "=" * 60)
-    print("【2】测试分类 (电影)")
-    cat = spider.categoryContent("1", "1", False, {})
-    print(f"总数: {cat.get('total')}, 本页: {len(cat.get('list', []))}")
-    for v in cat.get('list', [])[:5]:
-        print(f"  - {v['vod_name']} [{v['vod_remarks']}]")
-    
-    print("\n" + "=" * 60)
-    print("【3】测试详情 (23026 给阿嬷的情书)")
-    detail = spider.detailContent(["23026"])
-    if detail.get('list'):
-        d = detail['list'][0]
-        print(f"标题: {d['vod_name']}")
-        play_from = d.get('vod_play_from', '')
-        play_url = d.get('vod_play_url', '')
-        sources = play_from.split('$$$')
-        urls = play_url.split('$$$') if play_url else []
-        print(f"播放源: {len(sources)}个")
-        for i, src in enumerate(sources):
-            ep_count = len(urls[i].split('#')) if i < len(urls) else 0
-            print(f"  - {src}: {ep_count}集")
-    
-    print("\n" + "=" * 60)
-    print("【4】测试播放解析")
-    if detail.get('list') and detail['list'][0].get('vod_play_url'):
-        first = detail['list'][0]['vod_play_url'].split('$$$')[0].split('#')[0]
-        if '$' in first:
-            ep_url = first.split('$')[1]
-            play = spider.playerContent('', ep_url, [])
-            print(f"解析结果: {play.get('url', '')[:80]}...")
-    
-    print("\n" + "=" * 60)
-    print("【5】测试搜索")
-    search = spider.searchContent("战狼", False, "1")
-    print(f"结果: {search.get('total')}部")
-    for v in search.get('list', [])[:5]:
-        print(f"  - {v['vod_name']}")
-    
-    print("\n完成!")
-
-
-if __name__ == "__main__":
-    main()
