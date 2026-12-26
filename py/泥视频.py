@@ -88,14 +88,14 @@ class Spider(Spider):
                 remark_nodes = i.xpath('.//span[contains(@class, "qy-mod-label")]/text()')
                 vod_remarks = remark_nodes[0].strip() if remark_nodes else ''
                 result['list'].append({
-                    'vod_id': vod_id,
+                    'vod_id': str(vod_id),
                     'vod_name': vod_name,
                     'vod_pic': vod_pic,
                     'vod_remarks': vod_remarks
                 })
             result['list'] = result['list'][:10]
-        except Exception as e:
-            print(f"Error in homeVideoContent: {e}")
+        except Exception:
+            pass
         return result
 
     def categoryContent(self, tid, pg=1, filter=False, ext=None):
@@ -128,9 +128,6 @@ class Spider(Spider):
         try:
             res = requests.get(url, headers=self.headers, timeout=10)
             res.encoding = 'utf-8'
-            print(f"categoryContent URL: {url}")
-            print(f"categoryContent Response Status: {res.status_code}")
-            print(f"categoryContent HTML length: {len(res.text)}")
             
             root = etree.HTML(res.text)
             data_list = root.xpath('//li[contains(@class, "qy-mod-li")]')
@@ -153,7 +150,7 @@ class Spider(Spider):
                 vod_remarks = remark_nodes[0].strip() if remark_nodes else ''
                 
                 result['list'].append({
-                    'vod_id': vod_id,
+                    'vod_id': str(vod_id),
                     'vod_name': vod_name,
                     'vod_pic': vod_pic,
                     'vod_remarks': vod_remarks
@@ -169,8 +166,8 @@ class Spider(Spider):
             result['pagecount'] = total_pages
             result['limit'] = current_items
             result['total'] = total_items
-        except Exception as e:
-            print(f"Error in categoryContent: {e}")
+        except Exception:
+            pass
         
         return result
 
@@ -196,7 +193,7 @@ class Spider(Spider):
             episodes = root.xpath('//div[@id="list-jj"]/a')
             if not episodes:
                 vod = {
-                    'vod_id': ids,
+                    'vod_id': str(ids),
                     'vod_name': vod_name,
                     'vod_pic': vod_pic,
                     'type_name': '',
@@ -210,12 +207,12 @@ class Spider(Spider):
                     'vod_play_url': ''
                 }
             else:
-                play_from = set()
+                play_from = []
                 play_urls = {}
                 for ep in episodes[::-1]:
                     ep_name = ep.xpath('.//div[@class="item"]/text()')[0].strip() if ep.xpath('.//div[@class="item"]') else "未知"
                     ep_url = self.home_url + ep.get('href', '')
-                    vod_id = ids.split('/')[2]
+                    vod_id = [x for x in str(ids).split('/') if x][-1] if [x for x in str(ids).split('/') if x] else ''
                     ep_id = ep_url.split('/')[-1]
                     xhr_url = f"{self.home_url}/xhr_playinfo/{vod_id}-{ep_id}"
                     res = requests.get(xhr_url, headers=self.headers, timeout=10)
@@ -224,7 +221,8 @@ class Spider(Spider):
                     if 'pdatas' in data and data['pdatas']:
                         for source in data['pdatas']:
                             source_name = source['from']
-                            play_from.add(source_name)
+                            if source_name not in play_from:
+                                play_from.append(source_name)
                             if source_name not in play_urls:
                                 play_urls[source_name] = []
                             play_urls[source_name].append(f"{ep_name}${source['playurl']}")
@@ -233,7 +231,7 @@ class Spider(Spider):
                 vod_play_url = '$$$'.join(['#'.join(play_urls[source]) for source in play_from])
                 
                 vod = {
-                    'vod_id': ids,
+                    'vod_id': str(ids),
                     'vod_name': vod_name,
                     'vod_pic': vod_pic,
                     'type_name': '',
@@ -248,9 +246,8 @@ class Spider(Spider):
                 }
             result['list'].append(vod)
         except Exception as e:
-            print(f"Error in detailContent: {e}")
             result['list'].append({
-                'vod_id': ids,
+                'vod_id': str(ids),
                 'vod_name': '未知',
                 'vod_pic': self.placeholder_pic,
                 'vod_play_from': '泥視頻',
@@ -284,8 +281,8 @@ class Spider(Spider):
                     'vod_pic': vod_pic,
                     'vod_remarks': vod_remarks
                 })
-        except Exception as e:
-            print(f"Error in searchContent: {e}")
+        except Exception:
+            pass
         return result
 
     def playerContent(self, flag, id, vipFlags=None):
@@ -294,12 +291,11 @@ class Spider(Spider):
             play_url = id.split('$')[1] if '$' in id else id
             result = {
                 'url': play_url,
-                'header': json.dumps(self.headers),
+                'header': dict(self.headers),
                 'parse': 0 if ('.m3u8' in play_url.lower() or '.mp4' in play_url.lower()) else 1,
                 'playUrl': ''
             }
         except Exception as e:
-            print(f"Error in playerContent: {e}")
             result = {'url': '', 'parse': 0}
         return result
 

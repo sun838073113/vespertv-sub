@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 import requests
 import re
 import json
@@ -10,7 +9,6 @@ sys.path.append('../../')
 try:
     from base.spider import Spider
 except ImportError:
-    # 定义一个基础接口类，用于本地测试
     class Spider:
         def init(self, extend=""):
             pass
@@ -34,7 +32,8 @@ class Spider(Spider):
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Edg/120.0.0.0",
             "Referer": self.siteUrl,
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
-            "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"
+            "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+            "Accept-Encoding": "gzip, deflate"
         }
         
     def getName(self):
@@ -43,8 +42,7 @@ class Spider(Spider):
     def init(self, extend=""):
         return
     
-    def fetch(self, url, headers=None, retry=2):
-        """统一的网络请求接口"""
+    def fetch(self, url, headers=None, retry=1):
         if headers is None:
             headers = self.headers
         
@@ -61,12 +59,12 @@ class Spider(Spider):
     
     def isVideoFormat(self, url):
         video_formats = ['.mp4', '.mkv', '.avi', '.wmv', '.m3u8', '.flv', '.rmvb']
-        return any(format in url.lower() for format in video_formats)
+        return any(format in str(url or '').lower() for format in video_formats)
     
     def manualVideoCheck(self):
         return False
     
-    def homeContent(self, filter):
+    def homeContent(self, filter=False):
         result = {}
         classes = [{'type_name': k, 'type_id': v} for k, v in self.cateManual.items()]
         result['class'] = classes
@@ -93,18 +91,16 @@ class Spider(Spider):
             next_data_json = json.loads(next_data_match.group(1))
             page_props = next_data_json.get("props", {}).get("pageProps", {})
             
-            # 处理轮播图数据
             if "bannerList" in page_props:
                 for banner in page_props["bannerList"]:
                     if banner.get("bookId"):
                         videos.append({
                             "vod_id": f"/drama/{banner['bookId']}",
                             "vod_name": banner.get("bookName", ""),
-                            "vod_pic": banner.get("coverWap", ""),
+                            "vod_pic": banner.get("coverWap") or banner.get("wapUrl") or banner.get("pcUrl") or "",
                             "vod_remarks": f"{banner.get('statusDesc', '')} {banner.get('totalChapterNum', '')}集".strip()
                         })
             
-            # 处理SEO分类推荐
             if "seoColumnVos" in page_props:
                 for column in page_props["seoColumnVos"]:
                     for book in column.get("bookInfos", []):
@@ -116,7 +112,6 @@ class Spider(Spider):
                                 "vod_remarks": f"{book.get('statusDesc', '')} {book.get('totalChapterNum', '')}集".strip()
                             })
             
-            # 去重处理
             seen = set()
             unique_videos = []
             for video in videos:
@@ -131,7 +126,7 @@ class Spider(Spider):
         
         return {'list': unique_videos}
     
-    def categoryContent(self, tid, pg, filter, extend):
+    def categoryContent(self, tid, pg=1, filter=False, extend=None):
         result = {'list': [], 'page': pg, 'pagecount': 1, 'limit': 20, 'total': 0}
         url = f"{self.siteUrl}/browse/{tid}/{pg}"
         
@@ -175,48 +170,42 @@ class Spider(Spider):
             
         return result
     
-    def searchContent(self, key, quick, pg=1):
+    def searchContent(self, key, quick=False, pg=1):
         return self.searchContentPage(key, quick, pg)
     
-    def searchContentPage(self, key, quick, pg=1):
+    def searchContentPage(self, key, quick=False, pg=1):
         result = {'list': [], 'page': pg, 'pagecount': 1, 'limit': 20, 'total': 0}
-        search_url = f"{self.siteUrl}/search?searchValue={quote(key)}&page={pg}"
-        
-        response = self.fetch(search_url)
-        if not response:
-            return result
-            
-        html_content = response.text
-        next_data_match = re.search(r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>', html_content, re.DOTALL)
-        if not next_data_match:
-            return result
-            
         try:
-            next_data_json = json.loads(next_data_match.group(1))
-            page_props = next_data_json.get("props", {}).get("pageProps", {})
-            
-            total_pages = page_props.get("pages", 1)
-            book_list = page_props.get("bookList", [])
-            
+            page = max(int(str(pg)), 1)
+        except Exception:
+            page = 1
+        result['page'] = page
+        try:
+            headers = dict(self.headers)
+            headers["Content-Type"] = "application/json"
+            headers["pname"] = "www.kuaikaw.cn"
+            headers["Accept"] = "application/json"
+            response = requests.post(self.siteUrl + "/seo/video/6007", headers=headers, json={"keyword": str(key), "index": page}, timeout=10)
+            data = response.json().get("data") or {}
+            book_list = data.get("bookList") or data.get("recommendBook") or []
             videos = []
             for book in book_list:
                 if book.get("bookId"):
                     videos.append({
-                        "vod_id": f"/drama/{book['bookId']}",
-                        "vod_name": book.get("bookName", ""),
+                        "vod_id": str("/drama/" + str(book['bookId'])),
+                        "vod_name": str(book.get("bookName", "")),
                         "vod_pic": book.get("coverWap", ""),
                         "vod_remarks": f"{book.get('statusDesc', '')} {book.get('totalChapterNum', '')}集".strip()
                     })
-            
+            total = int(data.get("totalSize") or len(videos))
             result.update({
                 'list': videos,
-                'pagecount': total_pages,
-                'total': len(videos) * total_pages if videos else 0
+                'pagecount': max(int(data.get("pages") or 1), page + 1 if data.get("isMore") else page),
+                'limit': len(videos),
+                'total': total
             })
-            
-        except Exception as e:
-            print(f"搜索内容出错: {e}")
-            
+        except Exception:
+            pass
         return result
 
     def detailContent(self, ids):
@@ -247,13 +236,12 @@ class Spider(Spider):
             if not book_info.get("bookId"):
                 return result
             
-            # 基本信息
-            categories = [c.get("name", "") for c in book_info.get("categoryList", [])]
-            performers = [p.get("name", "") for p in book_info.get("performerList", [])]
+            categories = [c.get("name", "") for c in (book_info.get("bookTypeThree") or book_info.get("categoryList") or [])]
+            performers = [p.get("name", "") for p in (book_info.get("performerList") or [])] or [x for x in (book_info.get("actor", ""), book_info.get("actress", "")) if x]
             
             vod = {
-                "vod_id": vod_id,
-                "vod_name": book_info.get("title", ""),
+                "vod_id": str(vod_id),
+                "vod_name": str(book_info.get("bookName") or book_info.get("title") or ""),
                 "vod_pic": book_info.get("coverWap", ""),
                 "type_name": ",".join(categories),
                 "vod_year": "",
@@ -264,7 +252,6 @@ class Spider(Spider):
                 "vod_content": book_info.get("introduction", "")
             }
             
-            # 处理剧集
             play_urls = self.processEpisodes(vod_id, chapter_list)
             if play_urls:
                 vod['vod_play_from'] = '河马剧场'
@@ -289,13 +276,11 @@ class Spider(Spider):
             if not chapter_id or not chapter_name:
                 continue
                 
-            # 尝试获取直接视频链接
             video_url = self.getDirectVideoUrl(chapter)
             if video_url:
                 episodes.append(f"{chapter_name}${video_url}")
                 continue
                 
-            # 回退方案
             episodes.append(f"{chapter_name}${vod_id}${chapter_id}${chapter_name}")
         
         if episodes:
@@ -313,18 +298,16 @@ class Spider(Spider):
                 return video_info[key]
         return None
 
-    def playerContent(self, flag, id, vipFlags):
+    def playerContent(self, flag, id, vipFlags=None):
         result = {
             "parse": 0,
             "url": id,
-            "header": json.dumps(self.headers)
+            "header": dict(self.headers)
         }
         
-        # 如果已经是视频链接直接返回
         if 'http' in id and ('.mp4' in id or '.m3u8' in id):
             return result
             
-        # 解析参数
         parts = id.split('$')
         if len(parts) < 2:
             return result
@@ -332,7 +315,6 @@ class Spider(Spider):
         drama_id = parts[0].replace('/drama/', '')
         chapter_id = parts[1]
         
-        # 尝试获取视频链接
         video_url = self.getEpisodeVideoUrl(drama_id, chapter_id)
         if video_url:
             result["url"] = video_url
@@ -347,7 +329,6 @@ class Spider(Spider):
             
         html = response.text
         
-        # 方法1: 从NEXT_DATA提取
         next_data_match = re.search(r'<script id="__NEXT_DATA__".*?>(.*?)</script>', html, re.DOTALL)
         if next_data_match:
             try:
@@ -363,7 +344,6 @@ class Spider(Spider):
             except:
                 pass
                 
-        # 方法2: 直接从HTML提取
         mp4_matches = re.findall(r'(https?://[^"\']+\.mp4)', html)
         if mp4_matches:
             for url in mp4_matches:
@@ -373,7 +353,7 @@ class Spider(Spider):
             
         return None
 
-    def localProxy(self, param):
+    def localProxy(self, param=None):
         return [200, "video/MP2T", {}, param]
 
     def destroy(self):

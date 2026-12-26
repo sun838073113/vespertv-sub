@@ -1,5 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 
 import sys
 import os
@@ -69,13 +67,14 @@ class Spider(SpiderBase):
             "Sec-Fetch-Mode": "navigate",
             "Sec-Fetch-Site": "same-origin",
             "Sec-Fetch-User": "?1",
-            "Upgrade-Insecure-Requests": "1"
+            "Upgrade-Insecure-Requests": "1",
+            "Accept-Encoding": "gzip, deflate"
         }
 
         try:
             opener = self._build_opener()
             req = urllib.request.Request(target_url, headers=headers)
-            with opener.open(req, timeout=12) as resp:
+            with opener.open(req, timeout=10) as resp:
                 code = resp.getcode()
                 raw = resp.read()
                 if raw.startswith(b"\x1f\x8b"):
@@ -109,7 +108,6 @@ class Spider(SpiderBase):
         except Exception:
             return (s or "").strip()
 
-    # 1. 首页：固化提纯后的原生内生分类矩阵，零多余网络开销
     def homeContent(self, *args, **kwargs):
         return {
             "class": [
@@ -125,10 +123,25 @@ class Spider(SpiderBase):
                 {"type_name": "欧美", "type_id": "24"},
                 {"type_name": "三级", "type_id": "25"},
                 {"type_name": "动漫", "type_id": "26"}
-            ]
+            ],
+            "list": self.homeVideoContent().get("list", [])
         }
 
-    # 2. 列表页：纯净提纯真实卡片，全面剔除广告、搜索热词与诊断卡片
+    def getName(self):
+        return "浪巢福地"
+
+    def homeVideoContent(self):
+        try:
+            return {"list": self.categoryContent("21", 1).get("list", [])}
+        except Exception:
+            return {"list": []}
+
+    def destroy(self):
+        pass
+
+    def localProxy(self, param=None):
+        return [200, "text/plain", {}, b""]
+
     def categoryContent(self, tid, pg, *args, **kwargs):
         page_num = str(pg or "1").strip()
         tid = str(tid).strip()
@@ -188,7 +201,6 @@ class Spider(SpiderBase):
             "list": vod_list
         }
 
-    # 3. 详情页：直链极速还原与官方品牌模板封装
     def detailContent(self, ids):
         try:
             if isinstance(ids, (list, tuple)):
@@ -213,7 +225,6 @@ class Spider(SpiderBase):
             res = self._fetch(play_path)
             html_text = res.get("text", "")
 
-            # 提取核心直链
             raw_url = ""
             url_match = re.search(r'player_data[\s\S]*?["\']url["\']\s*:\s*["\']([^"\']+)["\']', html_text)
             if url_match:
@@ -223,11 +234,9 @@ class Spider(SpiderBase):
                 if url_match2:
                     raw_url = url_match2.group(1).strip()
 
-            # 提取 encrypt 标志
             enc_match = re.search(r'player_data[\s\S]*?["\']encrypt["\']\s*:\s*(\d+)', html_text)
             encrypt_flag = enc_match.group(1).strip() if enc_match else "0"
 
-            # 苹果 CMS 加解密调度
             decrypted_url = ""
             if raw_url:
                 if encrypt_flag == "0":
@@ -243,18 +252,15 @@ class Spider(SpiderBase):
             if decrypted_url:
                 decrypted_url = decrypted_url.replace(r"\/", "/")
 
-            # 标题提取与清洗
             title_m = re.search(r'<title>(.*?)</title>', html_text, re.I)
             page_title = title_m.group(1).strip() if title_m else "精彩视频"
             page_title = re.sub(r'(-|\||_).*$', '', page_title).strip()
 
-            # 简介提取
             clean_content = ""
             desc_m = re.search(r'<meta[^>]+name=["\']description["\'][^>]+content=["\']([^"\']+)["\']', html_text, re.I)
             if desc_m:
                 clean_content = desc_m.group(1).strip()
 
-            # 品牌与版权规范结构
             custom_notice = "【💡 温馨提示：视频加载如遇卡顿请尝试切换网络或快进。】"
             group_info = "【🔥 官方交流群: %s】" % self.tgGroup
 
@@ -263,7 +269,7 @@ class Spider(SpiderBase):
             else:
                 vod_content = "%s\n\n%s\n\n暂无详细简介，欢迎加入TG群获取最新资源！" % (group_info, custom_notice)
 
-            final_play_url = decrypted_url if (decrypted_url and decrypted_url.startswith("http")) else "http://127.0.0.1"
+            final_play_url = decrypted_url if (decrypted_url and decrypted_url.startswith("http")) else ""
 
             return {
                 "list": [{
@@ -281,19 +287,48 @@ class Spider(SpiderBase):
         except Exception:
             return {"list": []}
 
-    # 4. 播放器：parse: 0 直连交付，附带合规 Header
-    def playerContent(self, flag, id, vipFlags):
+    def playerContent(self, flag, id, vipFlags=None):
         real_url = str(id).strip()
         return {
             "parse": 0,
             "playUrl": "",
             "url": real_url,
-            "header": json.dumps({
+            "header": {
                 "User-Agent": self._ua,
-                "Referer": self.siteHost + "/"
-            })
+                "Referer": self.siteHost + "/",
+                "Accept-Encoding": "gzip, deflate"
+            }
         }
 
-    # 5. 搜索保底实现
-    def searchContent(self, key, quick, pg="1"):
-        return {"list": []}
+    def searchContent(self, key, quick=False, pg="1"):
+        try:
+            page = max(int(str(pg)), 1)
+        except Exception:
+            page = 1
+        path = "%s/vod/search/wd/%s.html" % (self.entryPrefix, urllib.parse.quote(str(key)))
+        if page > 1:
+            path = "%s/vod/search/page/%s/wd/%s.html" % (self.entryPrefix, page, urllib.parse.quote(str(key)))
+        res = self._fetch(path)
+        html_text = res.get("text", "")
+        vod_list = []
+        seen_urls = set()
+        for full_a, play_href, inner in re.findall(r'(<a[^>]+href=["\']([^"\']*vod/play/id/[^"\']+)["\'][^>]*>([\s\S]*?)</a>)', html_text, re.I):
+            clean_href = play_href.strip()
+            if clean_href in seen_urls:
+                continue
+            seen_urls.add(clean_href)
+            title_m = re.search(r'title=["\']([^"\']+)["\']', full_a, re.I)
+            title = title_m.group(1).strip() if title_m else re.sub(r'<[^>]+>', '', inner).strip()
+            if not title:
+                continue
+            pic = ""
+            img_m = re.search(r'<img[^>]+(?:data-original|data-src|src)=["\']([^"\']+)["\']', inner, re.I)
+            if img_m:
+                pic = img_m.group(1).strip()
+                if pic.startswith("//"):
+                    pic = "https:" + pic
+                elif pic.startswith("/"):
+                    pic = self.siteHost + pic
+            safe_id = "v_" + base64.urlsafe_b64encode(clean_href.encode("utf-8")).decode("utf-8").rstrip("=")
+            vod_list.append({"vod_id": safe_id, "vod_name": self._unesc(title), "vod_pic": pic, "vod_remarks": ""})
+        return {"list": vod_list, "page": page, "pagecount": page, "limit": len(vod_list), "total": len(vod_list)}

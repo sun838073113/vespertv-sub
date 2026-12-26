@@ -1,7 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-# 永乐视频 ylsp.tv TVBox 爬虫 (MacCMS mxone主题)
-# 依赖: requests(优先)/urllib兜底
 
 try:
     from base.spider import Spider
@@ -49,41 +45,38 @@ class Spider(Spider):
     LETTERS = list('ABCDEFGHIJKLMNOPQRSTUVWXYZ')
 
     def init(self, ext=''):
-        self.header = {'User-Agent': self.UA, 'Referer': self.HOST + '/'}
+        self.header = {'User-Agent': self.UA, 'Referer': self.HOST + '/', 'Accept-Encoding': 'gzip, deflate'}
 
-    # ---------- 网络 ----------
     def _get(self, path):
         url = path if path.startswith('http') else self.HOST + path
         try:
             if requests is not None:
-                r = requests.get(url, headers=self.header, timeout=20)
+                r = requests.get(url, headers=self.header, timeout=8)
+                if r.status_code >= 400:
+                    return ''
                 r.encoding = 'utf-8'
                 return r.text
         except Exception:
             pass
-        for i in range(2):
-            try:
-                req = urllib.request.Request(url, headers=self.header)
-                return urllib.request.urlopen(req, timeout=20).read().decode('utf-8', 'ignore')
-            except Exception:
-                if i:
-                    return ''
-        return ''
+        try:
+            req = urllib.request.Request(url, headers=self.header)
+            return urllib.request.urlopen(req, timeout=8).read().decode('utf-8', 'ignore')
+        except Exception:
+            return ''
 
     def _get_bin(self, url):
         try:
             if requests is not None:
-                r = requests.get(url, headers=self.header, timeout=20, stream=True)
+                r = requests.get(url, headers=self.header, timeout=8, stream=True)
                 return r.raw.read(64, 64)
         except Exception:
             pass
         try:
             req = urllib.request.Request(url, headers=self.header)
-            return urllib.request.urlopen(req, timeout=20).read(64)
+            return urllib.request.urlopen(req, timeout=8).read(64)
         except Exception:
             return b''
 
-    # ---------- 工具 ----------
     @staticmethod
     def _abs(u):
         if not u:
@@ -103,7 +96,6 @@ class Spider(Spider):
             return self._abs(m2.group(1)) if m2 else ''
         return self._abs(m.group(1))
 
-    # ---------- 首页 ----------
     def homeContent(self, f):
         result = {'class': [], 'filters': {}}
         for cid, name in self.CATS:
@@ -118,9 +110,19 @@ class Spider(Spider):
             fl.append({'key': 'sort', 'name': '排序', 'value': [{'n': n, 'v': v} for v, n in self.SORTS]})
             fl.append({'key': 'letter', 'name': '字母', 'value': [{'n': a, 'v': a} for a in self.LETTERS]})
             result['filters'][cid] = fl
+        try:
+            result['list'] = self.homeVideoContent().get('list', [])
+        except Exception:
+            result['list'] = []
         return result
 
-    # ---------- 分类列表 ----------
+    def homeVideoContent(self):
+        html = self._get('/')
+        videos = self._parse_list(html)
+        if not videos:
+            videos = self.categoryContent('1', 1, False, {}).get('list', [])
+        return {'list': videos[:36]}
+
     def categoryContent(self, tid, pg, filter, extend):
         ext = extend or {}
         tid = str(tid)
@@ -160,7 +162,6 @@ class Spider(Spider):
                 'vod_pic': self._img(chunk[:1500]),
                 'vod_remarks': note.group(1).strip() if note else '',
             })
-        # 去重保序
         seen, res = set(), []
         for v in out:
             if v['vod_id'] in seen:
@@ -169,7 +170,6 @@ class Spider(Spider):
             res.append(v)
         return res
 
-    # ---------- 详情 ----------
     def detailContent(self, ids):
         html = self._get('/voddetail/%s/' % ids[0])
         name = re.search(r'<h1>([^<]+)</h1>', html)
@@ -181,12 +181,10 @@ class Spider(Spider):
         act = re.search(r'主演：</span><div class="module-info-item-content">([\s\S]*?)</div>', html)
         rel = re.search(r'上映：</span><div class="module-info-item-content">([^<]+)<', html)
         upd = re.search(r'更新：</span><div class="module-info-item-content">([^<]+)<', html)
-        # 分类名: 面包屑或 vod_class
         cls = re.search(r'"vod_class":"([^"]*)"', html)
         if not cls:
             cls = re.search(r'module-info-tag-link"><a[^>]*>([^<]{1,8})</a><span class="slash"', html)
 
-        # 线路名(按DOM顺序) + 各线路剧集
         tabs = re.findall(r'data-dropdown-value="([^"]+)"', html)
         eps = re.findall(r'href="/play/%s-(\d+)-(\d+)/"[^>]*>\s*<span>([^<]*)</span>' % ids[0], html)
         lines, cur = [], None
@@ -198,7 +196,6 @@ class Spider(Spider):
         for i, ln in enumerate(lines):
             ln['name'] = tabs[i] if i < len(tabs) else ('自营%d线' % (i + 1))
 
-        # 类型标签(奇幻/爱情/科幻)
         tags = re.findall(r'href="/vodshow/\d+---([^-/"]+)-+/"', html)
         type_name = ''
         if tags:
@@ -213,7 +210,7 @@ class Spider(Spider):
                 type_name = cls.group(1)
 
         vod = {
-            'vod_id': ids[0],
+            'vod_id': str(ids[0]),
             'vod_name': name.group(1).strip() if name else '',
             'vod_pic': self._abs(poster.group(1)) if poster else '',
             'type_name': type_name,
@@ -234,17 +231,14 @@ class Spider(Spider):
         vod['vod_play_url'] = '$$$'.join(urls)
         return {'list': [vod]}
 
-    # ---------- 搜索 ----------
     def searchContent(self, key, quick, pg=1):
         if str(pg or 1) != '1':
             return {'list': [], 'page': 1}
         html = self._get('/vodsearch/%s-------------/' % _quote(key))
         return {'list': self._parse_list(html), 'page': 1}
 
-    # ---------- 播放 ----------
     def playerContent(self, flag, id, vip):
         html = ''
-        # id 形如 126159-1-1
         html = self._get('/play/%s/' % id)
         m = re.search(r'player_aaaa\s*=\s*(\{[\s\S]*?\})\s*</script>', html)
         url, play_from = '', flag
@@ -255,12 +249,12 @@ class Spider(Spider):
                 play_from = obj.get('from', flag)
             except Exception:
                 pass
-        if not url:  # 兜底: 直接抓页面里的 m3u8
+        if not url:
             m2 = re.search(r'"(https?://[^"]+\.m3u8[^"]*)"', html)
             if m2:
                 url = m2.group(1).replace('\\/', '/')
         return {
-            'parse': '0', 'playUrl': '', 'url': url, 'flag': play_from,
+            'parse': 0, 'playUrl': '', 'url': url, 'flag': play_from,
             'header': {'User-Agent': self.UA, 'Referer': self.HOST + '/'},
         }
 
@@ -274,9 +268,3 @@ class Spider(Spider):
         pass
 
 
-if __name__ == '__main__':
-    import sys
-    s = Spider()
-    s.init('')
-    if len(sys.argv) > 1 and sys.argv[1] == 'detail':
-        print(json.dumps(s.detailContent([sys.argv[2]]), ensure_ascii=False)[:800])

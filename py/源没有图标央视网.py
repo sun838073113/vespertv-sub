@@ -14,7 +14,6 @@ disable_warnings()
 
 
 class Spider(Spider):
-    # ==================== 加密常量 ====================
     DELTA = 0x9e3779b9
     ROUNDS = 16
     LOG_ROUNDS = 4
@@ -30,8 +29,6 @@ class Spider(Spider):
     STANDARD_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/='
     CUSTOM_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-='
 
-    # ==================== 频道数据 ====================
-    # {key: [cnlid, livepid, defn, display_name]}
     CHANNELS = {
         'cctv1': ['2024078201', '600001859', 'fhd', 'CCTV-1'],
         'cctv2': ['2024075401', '600001800', 'fhd', 'CCTV-2'],
@@ -108,7 +105,6 @@ class Spider(Spider):
         'gxpd': ['2029360403', '600213139', 'fhd', '国学频道'],
     }
 
-    # ==================== 分类定义 ====================
     CATS = [
         {
             'name': '央视',
@@ -147,7 +143,6 @@ class Spider(Spider):
         },
     ]
 
-    # ==================== 初始化 ====================
 
     def init(self, extend=""):
         self.guid = self._gen_guid()
@@ -157,22 +152,50 @@ class Spider(Spider):
             'User-Agent': 'qqlive',
             'Connection': 'Keep-Alive',
             'Accept': 'application/json',
+            'Accept-Encoding': 'gzip, deflate',
         })
 
     def getName(self):
         return "央视频"
 
-    # ==================== 蜘蛛壳接口 ====================
 
     def homeContent(self, filter):
         classes = [
             {'type_id': str(i), 'type_name': c['name']}
             for i, c in enumerate(self.CATS)
         ]
-        return {'class': classes}
+        return {'class': classes, 'filters': {}, 'list': self.categoryContent('0', '1', False, {})['list']}
+
+    def homeVideoContent(self):
+        return {'list': self.categoryContent('0', '1', False, {})['list']}
+
+    def searchContent(self, key, quick, pg="1"):
+        key = str(key or '').strip().lower()
+        vod_list = []
+        for cid, ch in self.CHANNELS.items():
+            if not key or key in ch[3].lower() or key in cid.lower():
+                vod_list.append({
+                    'vod_id': cid,
+                    'vod_name': ch[3],
+                    'vod_pic': '',
+                    'vod_remarks': ch[2].upper(),
+                })
+        return {'list': vod_list, 'page': 1, 'pagecount': 1, 'limit': len(vod_list), 'total': len(vod_list)}
+
+    def isVideoFormat(self, url):
+        return '.m3u8' in str(url).lower()
+
+    def manualVideoCheck(self):
+        return False
+
+    def destroy(self):
+        pass
+
+    def localProxy(self, param):
+        return [200, 'text/plain', 'OK']
 
     def categoryContent(self, tid, pg, filter, extend):
-        cat = self.CATS[int(tid)]
+        cat = self.CATS[int(tid)] if str(tid).isdigit() and int(tid) < len(self.CATS) else self.CATS[0]
         vod_list = []
         for cid in cat['ids']:
             ch = self.CHANNELS.get(cid)
@@ -215,7 +238,6 @@ class Spider(Spider):
             return {'parse': 0, 'url': play_url, 'header': ''}
         return {'parse': 0, 'url': '', 'header': ''}
 
-    # ==================== 播放地址获取 ====================
 
     def _get_play_url(self, cnlid, livepid, defn):
         try:
@@ -269,7 +291,7 @@ class Spider(Spider):
             resp = self.session.get(
                 "https://bkliveinfo.ysp.cctv.cn",
                 params=params,
-                timeout=15,
+                timeout=8,
             )
             data = resp.json()
             if data.get('iretcode') == 0 and data.get('playurl'):
@@ -278,7 +300,6 @@ class Spider(Spider):
             print(f"[央视频] 获取播放地址失败: {e}")
         return None
 
-    # ==================== GUID / FlowID ====================
 
     def _gen_guid(self):
         return '{:08x}{:04x}{:04x}{:04x}{:012x}'.format(
@@ -300,7 +321,6 @@ class Spider(Spider):
         ]
         return '{:04X}{:04X}-{:04X}-{:04X}-{:04X}-{:04X}{:04X}{:04X}_4330403'.format(*p)
 
-    # ==================== 签名 ====================
 
     def _calc_sig(self, buf):
         s = 0
@@ -308,7 +328,6 @@ class Spider(Spider):
             s = (0x83 * s + (b & 0xFF)) & 0x7FFFFFFF
         return s
 
-    # ==================== 自定义 Base64 ====================
 
     def _b64enc(self, data):
         enc = b64encode(data).decode()
@@ -320,12 +339,10 @@ class Spider(Spider):
             text += '=' * (4 - len(text) % 4)
         return b64decode(text.translate(str.maketrans(self.CUSTOM_ALPHABET, self.STANDARD_ALPHABET)))
 
-    # ==================== XOR ====================
 
     def _xor(self, arr):
         return [arr[i] ^ self.XOR_KEY[i & 0xF] for i in range(len(arr))]
 
-    # ==================== TEA ====================
 
     def _tea_enc(self, data, key):
         if len(data) < 8:
@@ -349,7 +366,6 @@ class Spider(Spider):
             s = (s - self.DELTA) & 0xFFFFFFFF
         return struct.pack('>II', y, z)
 
-    # ==================== CBC 加密 ====================
 
     def _cbc_enc(self, p_in, n_len, p_key):
         pad_salt_zero = n_len + 1 + self.SALT_LEN + self.ZERO_LEN
@@ -370,7 +386,6 @@ class Spider(Spider):
         iv_p = [0] * 8
         iv_c = [0] * 8
 
-        # salt
         i = 0
         while i < self.SALT_LEN:
             if si < 8:
@@ -388,7 +403,6 @@ class Spider(Spider):
                 out += bytes(tb)
                 si = 0
 
-        # body
         pi = 0
         while n_len:
             if si < 8:
@@ -407,7 +421,6 @@ class Spider(Spider):
                 out += bytes(tb)
                 si = 0
 
-        # zero
         i = 0
         while i < self.ZERO_LEN:
             if si < 8:
@@ -425,7 +438,6 @@ class Spider(Spider):
                 out += bytes(tb)
                 si = 0
 
-        # last
         if si > 0:
             for j in range(si, 8):
                 src[j] = 0
@@ -438,7 +450,6 @@ class Spider(Spider):
 
         return out
 
-    # ==================== CBC 解密 ====================
 
     def _cbc_dec(self, p_in, n_len, p_key):
         if n_len % 8 != 0 or n_len < 16:
@@ -454,7 +465,6 @@ class Spider(Spider):
         off = 8
         di = 1 + n_pad
 
-        # skip salt
         sc = 1
         while sc <= self.SALT_LEN:
             if di < 8:
@@ -471,7 +481,6 @@ class Spider(Spider):
                 off += 8
                 di = 0
 
-        # copy plain
         plain = []
         rem = out_len
         while rem > 0:
@@ -491,7 +500,6 @@ class Spider(Spider):
                 di = 0
         return bytes(plain)
 
-    # ==================== Guard Time ====================
 
     def _last5(self, v):
         v = str(v)
@@ -512,7 +520,6 @@ class Spider(Spider):
             el[i] ^= self.GUARD_XOR_KEY[i & 7]
         return bytes(el).hex().upper()
 
-    # ==================== CKey ====================
 
     def _encrypt_ckey(self, data):
         chk = self._calc_sig(list(data))
@@ -521,17 +528,17 @@ class Spider(Spider):
 
     def _build_pkt(self, params):
         d = b''
-        d += bytes.fromhex('0000004200000004000004d2')  # 12-byte header
+        d += bytes.fromhex('0000004200000004000004d2')
         d += struct.pack('>I', params['Platform'])
-        d += struct.pack('>I', 0)  # sig placeholder
+        d += struct.pack('>I', 0)
         d += struct.pack('>I', params['Timestamp'])
 
         for k in ['Sdtfrom', 'randFlag', 'appVer', 'vid', 'guid']:
             v = params[k].encode()
             d += struct.pack('>H', len(v)) + v
 
-        d += struct.pack('>I', 1)  # part1
-        d += struct.pack('>I', 1)  # isDlna
+        d += struct.pack('>I', 1)
+        d += struct.pack('>I', 1)
 
         for v in [b'2622783A', b'nil']:
             d += struct.pack('>H', len(v)) + v
@@ -539,7 +546,7 @@ class Spider(Spider):
         uuid4 = params['uuid4'].encode()
         d += struct.pack('>H', len(uuid4)) + uuid4
 
-        d += struct.pack('>H', 3) + b'nil'  # bundleID1
+        d += struct.pack('>H', 3) + b'nil'
 
         for v in [b'v0.1.000', b'com.cctv.yangshipin.app.iphone',
                   b'4330403', b'ex_json_bus', b'ex_json_vs']:

@@ -16,7 +16,7 @@ except ImportError:
             return r
 
 HOST = "https://www.jdzsm.cn"
-UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+UA = "Mozilla/5.0"
 
 CATEGORIES = {
     "1": "电影", "2": "电视剧", "3": "综艺片", "4": "动漫",
@@ -102,7 +102,7 @@ class Spider(BaseSpider):
         if tn:
             raw = tn.group(1).strip()
             nm = re.search(r'[《](.+?)[》]', raw)
-            d["vod_name"] = nm.group(1) if nm else raw.split("_")[0].split("-")[0].strip()[:50]
+            d["vod_name"] = nm.group(1) if nm else re.sub(r"(给我免费播放.*|免费播放.*|高清在线观看.*|在线观看.*)$", "", raw.split("_")[0].split("-")[0].strip())[:50]
 
         cover = re.search(r'myui-vodlist__thumb[^>]*background:\s*url\(([^)]+)\)', h)
         if not cover:
@@ -154,7 +154,7 @@ class Spider(BaseSpider):
 
     def searchContent(self, key, quick=False, pg="1"):
         try:
-            url = f"{HOST}/search/-------------.html?wd={quote(key)}"
+            url = f"{HOST}/lookup2.html?wd={quote(str(key))}"
             h = self._fetch_page(url)
             return {"list": self._parse_items(h)}
         except:
@@ -209,6 +209,29 @@ class Spider(BaseSpider):
 
     def _parse_items(self, html):
         items, seen = [], set()
+        for m in re.finditer(r'<a\b[^>]*href="/drama/(\d+)\.html"[^>]*>', html or ""):
+            vid = m.group(1)
+            if vid in seen:
+                continue
+            tag = m.group(0)
+            title_m = re.search(r'title="([^"]*)"', tag)
+            pic_m = re.search(r'data-original="([^"]+)"', tag) or re.search(r'background:\s*url\(([^)]+)\)', tag)
+            if not title_m or not pic_m:
+                continue
+            title = title_m.group(1).replace("在线观看", "").strip()
+            if not title or len(title) > 100:
+                continue
+            seen.add(vid)
+            after = html[m.end():m.end() + 1500]
+            remark = re.search(r'pic-text[^>]*>([^<]+)<', after)
+            items.append({
+                "vod_id": str(vid),
+                "vod_name": title[:50],
+                "vod_pic": pic_m.group(1).strip().strip("'\""),
+                "vod_remarks": remark.group(1).strip() if remark else "",
+            })
+        if items:
+            return items
 
         for m in re.finditer(
             r'class="myui-vodlist__thumb[^"]*"[^>]*href="/drama/(\d+)\.html"'

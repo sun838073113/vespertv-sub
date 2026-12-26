@@ -10,18 +10,19 @@ class Spider(Spider):
 
 	def homeContent(self,filter):
 		classes = [{"type_name": "色播聚合","type_id":"/json.txt"}]
-		result = {"class": classes}
+		result = {"class": classes, "list": self.homeVideoContent().get("list", [])}
 		return result
 
 	def categoryContent(self,tid,pg,filter,extend):
+		if int(pg or 1) > 1:
+			return {"page": int(pg), "pagecount": 1, "limit": 0, "total": 0, "list": []}
 		home = self.fetch(f'{self.base_url}/json.txt').json()
 		data = home.get("pingtai")[1:]
 		videos = [
 			{
 				"vod_id": "/" + item['address'],
 				"vod_name": item['title'],
-				"vod_pic": item['xinimg'].replace("http://cdn.gcufbd.top/img/",
-												  "https://slink.ltd/https://raw.githubusercontent.com/fish2018/lib/refs/heads/main/imgs/"),
+				"vod_pic": item['xinimg'],
 				"vod_remarks": item['Number'],
 				"style": {"type": "rect", "ratio": 1.33}
 			} for item in sorted(data, key=lambda x: int(x['Number']), reverse=True)
@@ -41,6 +42,8 @@ class Spider(Spider):
 		zhubo = data['zhubo']
 		playUrls = '#'.join([f"{vod['title']}${vod['address']}" for vod in zhubo])
 		vod = [{
+			"vod_id": str(id),
+			"vod_name": '色播聚合',
 			"vod_play_from": 'sebo',
 			"vod_play_url": playUrls,
 			"vod_content": 'https://github.com/fish2018',
@@ -59,13 +62,16 @@ class Spider(Spider):
 		return '色播聚合'
 
 	def homeVideoContent(self):
-		pass
+		try:
+			return {"list": self.categoryContent("/json.txt", 1, False, {}).get("list", [])[:24]}
+		except Exception:
+			return {"list": []}
 	def isVideoFormat(self,url):
 		pass
 	def manualVideoCheck(self):
 		pass
 	def searchContent(self,key,quick):
-		pass
+		return {"list": []}
 	def destroy(self):
 		pass
 	def localProxy(self, param):

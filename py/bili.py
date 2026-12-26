@@ -5,7 +5,7 @@ import sys
 import json
 import time
 from datetime import datetime
-from urllib.parse import quote, unquote
+from urllib.parse import quote, unquote, urlencode
 
 import requests
 
@@ -277,13 +277,15 @@ class Spider(Spider):  # 元类 默认的元类 type
 						"vod_remarks": remark
 					})
 		else:
-			url = 'https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword={}&page={}'
+			params = {'search_type': 'video', 'keyword': cid, 'page': page}
 			for key in ext:
 				if key == 'tid':
-					cid = ext[key]
+					params['keyword'] = ext[key]
 					continue
-				url += f'&{key}={ext[key]}'
-			url = url.format(cid, page)
+				params[key] = ext[key]
+			if imgKey and subKey:
+				params = self.encWbi(params, imgKey, subKey)
+			url = 'https://api.bilibili.com/x/web-interface/wbi/search/type?' + urlencode(params)
 			r = self.fetch(url, cookies=cookie, headers=self.header, timeout=5)
 			data = json.loads(self.cleanText(r.text))
 			pagecount = data['data']['numPages']
@@ -349,8 +351,10 @@ class Spider(Spider):  # 元类 默认的元类 type
 			vod['vod_play_url'] = playUrl.strip('#')
 			result = {'list': [vod]}
 			return result
+		cookie = self.extendDict.get('cookie', '') if isinstance(self.extendDict.get('cookie', ''), str) else ''
+		cookie, _, _ = self.getCookie(cookie)
 		url = f"https://api.bilibili.com/x/web-interface/view?aid={aid}"
-		r = self.fetch(url, headers=self.header, timeout=10)
+		r = self.fetch(url, headers=self.header, cookies=cookie, timeout=10)
 		data = json.loads(self.cleanText(r.text))
 		if "staff" in data['data']:
 			director = ''
@@ -376,7 +380,7 @@ class Spider(Spider):  # 元类 默认的元类 type
 				remark = remark[3:]
 			playUrl = playUrl + f"[{remark}]/{name}${aid}_{video['cid']}#"
 		url = f'https://api.bilibili.com/x/web-interface/archive/related?aid={aid}'
-		r = self.fetch(url, headers=self.header, timeout=5)
+		r = self.fetch(url, headers=self.header, cookies=cookie, timeout=5)
 		data = json.loads(self.cleanText(r.text))
 		videoList = data['data']
 		playUrl = playUrl.strip('#') + '$$$'
@@ -421,8 +425,11 @@ class Spider(Spider):  # 元类 默认的元类 type
 				cookie = json.dumps(cookie, ensure_ascii=False)
 		except:
 			pass
-		cookie, _, _ = self.getCookie(cookie)
-		url = f'https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword={key}&page={page}'
+		cookie, imgKey, subKey = self.getCookie(cookie)
+		params = {'search_type': 'video', 'keyword': key, 'page': page}
+		if imgKey and subKey:
+			params = self.encWbi(params, imgKey, subKey)
+		url = 'https://api.bilibili.com/x/web-interface/wbi/search/type?' + urlencode(params)
 		r = self.fetch(url, headers=self.header, cookies=cookie, timeout=5)
 		jo = json.loads(self.cleanText(r.text))
 		if 'result' not in jo['data']:
@@ -664,7 +671,9 @@ class Spider(Spider):  # 元类 默认的元类 type
 		return mpd.replace('&', '&amp;'), dashinfos, 'mpd'
 
 	def getCookie(self, cookie):
-		if '{' in cookie and '}' in cookie:
+		if not cookie or not str(cookie).strip():
+			cookies = {}
+		elif '{' in cookie and '}' in cookie:
 			cookies = json.loads(cookie)
 		else:
 			cookies = dict([co.strip().split('=', 1) for co in cookie.strip(';').split(';')])
@@ -672,17 +681,34 @@ class Spider(Spider):  # 元类 默认的元类 type
 		if bblogin:
 			imgKey = bblogin['imgKey']
 			subKey = bblogin['subKey']
+			if 'buvid3' not in cookies:
+				try:
+					spi = requests.get("https://api.bilibili.com/x/frontend/finger/spi", headers=self.header, timeout=5).json()
+					cookies['buvid3'] = spi['data']['b_3']
+					cookies['buvid4'] = spi['data']['b_4']
+				except Exception:
+					pass
 			return cookies, imgKey, subKey
 
 		header = {
 			"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/94.0.4606.54 Safari/537.36"
 		}
+		if 'buvid3' not in cookies:
+			try:
+				spi = requests.get("https://api.bilibili.com/x/frontend/finger/spi", headers=header, timeout=5).json()
+				cookies['buvid3'] = spi['data']['b_3']
+				cookies['buvid4'] = spi['data']['b_4']
+			except Exception:
+				pass
 		r = requests.get("http://api.bilibili.com/x/web-interface/nav", cookies=cookies, headers=header, timeout=10)
 		data = json.loads(r.text)
-		code = data["code"]
-		if code == 0:
+		try:
 			imgKey = data['data']['wbi_img']['img_url'].rsplit('/', 1)[1].split('.')[0]
 			subKey = data['data']['wbi_img']['sub_url'].rsplit('/', 1)[1].split('.')[0]
+		except Exception:
+			imgKey = ''
+			subKey = ''
+		if imgKey and subKey:
 			self.setCache('bblogin', {'imgKey': imgKey, 'subKey': subKey, 'expiresAt': int(time.time()) + 1200})
 			return cookies, imgKey, subKey
 		r = self.fetch("https://www.bilibili.com/", headers=header, timeout=5)
@@ -726,6 +752,7 @@ class Spider(Spider):  # 元类 默认的元类 type
 	retry = 0
 	header = {
 		"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/94.0.4606.54 Safari/537.36",
-		"Referer": "https://www.bilibili.com"
+		"Referer": "https://www.bilibili.com",
+		"Accept-Encoding": "gzip, deflate"
 	}
 

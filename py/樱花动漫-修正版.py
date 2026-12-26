@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 import re
 import sys
 import json as _json
@@ -30,26 +29,32 @@ class Spider(Spider):
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
                           "AppleWebKit/537.36 (KHTML, like Gecko) "
                           "Chrome/120.0.0.0 Safari/537.36",
-            "Referer": self.BASE_URL + "/"
+            "Referer": self.BASE_URL + "/",
+            "Accept-Encoding": "gzip, deflate"
         }
 
     def _get(self, url):
         from urllib.parse import urlsplit, urlunsplit, quote
         from urllib.request import Request, urlopen
         parsed = urlsplit(url)
-        # 保留已有百分号编码，中文路径编码一次；query 已由调用方编码。
         path = quote(parsed.path, safe="/%:@!$&'()*+,;=")
         target = urlunsplit((parsed.scheme, parsed.netloc, path, parsed.query, ""))
-        # urllib 自动跟随站点的 301/302 跳转，HTTP 和 TLS 错误向上返回。
-        with urlopen(Request(target, headers=self.getHeaders()), timeout=15) as response:
+        with urlopen(Request(target, headers=self.getHeaders()), timeout=10) as response:
             final = urlsplit(response.geturl())
             if parsed.netloc == urlsplit(self.BASE_URL).netloc:
                 self.BASE_URL = urlunsplit((final.scheme, final.netloc, "", "", ""))
             charset = response.headers.get_content_charset() or "utf-8"
-            return response.read().decode(charset, errors="replace")
+            raw = response.read()
+            encoding = (response.headers.get("Content-Encoding") or "").lower()
+            if "gzip" in encoding:
+                import gzip
+                raw = gzip.decompress(raw)
+            elif "deflate" in encoding:
+                import zlib
+                raw = zlib.decompress(raw)
+            return raw.decode(charset, errors="replace")
 
     def _parse_id(self, ids):
-        """兼容 spider_runner 传入未解析的 JSON 字符串"""
         if isinstance(ids, list) and len(ids) > 0:
             vid = ids[0]
             if isinstance(vid, str) and vid.startswith('['):
@@ -90,7 +95,6 @@ class Spider(Spider):
             })
         return videos
 
-    # ==================== homeContent ====================
     def homeContent(self, filter):
         classes = [
             {"type_id": "guoman", "type_name": "国产动漫"},
@@ -98,9 +102,12 @@ class Spider(Spider):
             {"type_id": "oman",   "type_name": "欧美动漫"},
             {"type_id": "dmfilm", "type_name": "动漫电影"},
         ]
-        return {"class": classes, "filters": {}}
+        try:
+            videos = self.homeVideoContent().get("list", [])
+        except Exception:
+            videos = []
+        return {"class": classes, "filters": {}, "list": videos}
 
-    # ==================== homeVideoContent ====================
     def homeVideoContent(self):
         try:
             html = self._get(self.BASE_URL + "/")
@@ -117,9 +124,7 @@ class Spider(Spider):
         except Exception:
             raise
 
-    # ==================== categoryContent ====================
     def _parse_page_count(self, html, tid=None):
-        """解析分页区域，提取总页数"""
         if tid:
             m = re.findall(r'/type/' + re.escape(tid) + r'/(\d+)/', html)
             if m:
@@ -156,13 +161,11 @@ class Spider(Spider):
         except Exception:
             raise
 
-    # ==================== detailContent ====================
     def detailContent(self, ids):
         vid = self._parse_id(ids)
         try:
             html = self._get(self.BASE_URL + vid)
 
-            # 标题
             title = ""
             t = re.search(r'<div class="detail">.*?<h2>([^<]+)</h2>', html, re.DOTALL)
             if t:
@@ -172,13 +175,11 @@ class Spider(Spider):
                 if t2:
                     title = t2.group(1).split('-')[0].strip()
 
-            # 封面
             cover = ""
             c = re.search(r'<div class="cover">\s*<img[^>]+data-original="([^"]+)"', html)
             if c:
                 cover = c.group(1)
 
-            # 基本信息
             remarks   = self._li_em(html, "状态")
             year      = self._li_plain(html, "年份")
             area      = self._li_plain(html, "地区")
@@ -189,9 +190,8 @@ class Spider(Spider):
             if d:
                 desc = re.sub(r'<[^>]+>', '', d.group(1)).strip()
 
-            # 播放列表
             tab_names = re.findall(r'<i class="iconfont icon-shipin"></i>([^<]+)</a>', html)
-            row_blocks = re.findall(r'<div class="row"[^>]*>\s*<ul>(.*?)</ul>\s*</div>', html, re.DOTALL)
+            row_blocks = re.findall(r'<div class="row"[^>]*>\s*<ul[^>]*>(.*?)</ul>\s*</div>', html, re.DOTALL)
 
             sources_from = []
             sources_url  = []
@@ -221,7 +221,6 @@ class Spider(Spider):
         except Exception:
             raise
 
-    # ==================== searchContent ====================
     def searchContent(self, keyword, quick=False, pg=1):
         try:
             from urllib.parse import quote
@@ -233,7 +232,6 @@ class Spider(Spider):
                 url = self.BASE_URL + "/search/?wd=" + kw + "&pageno=" + str(pg)
             html = self._get(url)
             videos = []
-            # 先按 li 切割，再从每个 li 内提取字段
             lis = re.findall(r'<li>\s*<a class="cover".*?</li>', html, re.DOTALL)
             for li in lis:
                 href_m  = re.search(r'<a class="cover" href="(/detail/\d+/)"', li)
@@ -248,13 +246,11 @@ class Spider(Spider):
                     "vod_pic":     cover_m.group(1).strip() if cover_m else "",
                     "vod_remarks": remarks_m.group(1).strip() if remarks_m else "",
                 })
-            # 解析总数计算总页数：找到 <em>N</em> 部影视作品
             total_m = re.search(r'找到\s*<em>(\d+)</em>', html)
             if total_m:
                 total_count = int(total_m.group(1))
                 max_pg = (total_count + 11) // 12
             else:
-                # 备用：从 pageno 链接取最大页码
                 pnos = re.findall(r'pageno=(\d+)', html)
                 max_pg = max(int(x) for x in pnos) if pnos else (pg + 1 if len(videos) >= 12 else pg)
             return {
@@ -267,12 +263,10 @@ class Spider(Spider):
         except Exception:
             raise
 
-    # ==================== playerContent ====================
     def playerContent(self, flag, id, vipFlags):
         try:
             url = id if id.startswith("http") else self.BASE_URL + id
             html = self._get(url)
-            # Artplayer: url: 'https://xxx.m3u8'
             m = re.search(r"url:\s*'(https?://[^']+)'", html)
             if m:
                 return {
@@ -280,10 +274,10 @@ class Spider(Spider):
                     "url": m.group(1),
                     "header": {
                         "User-Agent": self.getHeaders()["User-Agent"],
-                        "Referer": self.BASE_URL + "/"
+                        "Referer": self.BASE_URL + "/",
+            "Accept-Encoding": "gzip, deflate"
                     }
                 }
-            # 兜底匹配 m3u8
             m2 = re.search(r'(https?://[^\s\'"]+\.m3u8(?:\?[^\s\'">]*)?)', html)
             if m2:
                 return {"parse": 0, "url": m2.group(1), "header": self.getHeaders()}

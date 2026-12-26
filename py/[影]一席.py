@@ -25,30 +25,33 @@ class Spider(Spider):
 		classes = []
 		classes.append({
 				'type_name':'全部',
-				'type_id':''
+				'type_id':'0'
 			})
 		for cat in category:
 			classes.append({
 				'type_name':cat['title'],
-				'type_id':cat['id']
+				'type_id':str(cat['id'])
 			})
 		result['class'] = classes
+		try:
+			result['list'] = self.homeVideoContent().get('list',[])
+		except Exception:
+			result['list'] = []
 		if(filter):
 			result['filters'] = self.config['filter']
 		return result
 	def homeVideoContent(self):
-		# url = 'https://yixi.tv/api/site/album/?page=1&page_size=4&_=1'
 		url = 'https://yixi.tv/api/site/album/22/detail/?page=1&page_size=24&_=1'
 		jo = self.fetch(url,headers=self.header).json()
 		videos = []
 		vodList = jo['data']['items']
 		for vod in vodList:
 			videos.append({
-				"vod_id":vod['id'],
+				"vod_id":str(vod['id']),
 				"vod_name":vod['title'],
 				"vod_pic":vod['cover'],
 				"vod_remarks":vod['time']
-			})	
+			})
 		result = {
 			'list':videos
 		}
@@ -61,7 +64,7 @@ class Spider(Spider):
 		vodList = jo['data']['items']
 		for vod in vodList:
 			videos.append({
-				"vod_id":vod['id'],
+				"vod_id":str(vod['id']),
 				"vod_name":vod['title'],
 				"vod_pic":vod['cover'],
 				"vod_remarks":vod['time']
@@ -78,7 +81,7 @@ class Spider(Spider):
 		jo = self.fetch(url,headers=self.header).json()
 
 		vod = {
-			"vod_id":jo['data']['speech']['id'],
+			"vod_id":str(jo['data']['speech']['id']),
 			"vod_name":jo['data']['speech']['title'],
 			"vod_pic":jo['data']['speech']['cover'],
 			"type_name":jo['data']['speech']['first_category'],
@@ -119,8 +122,9 @@ class Spider(Spider):
 		"filter": {}
 	}
 	header = {
-		"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/94.0.4606.54 Safari/537.36"
+		"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/94.0.4606.54 Safari/537.36",
+		"Accept-Encoding":"gzip, deflate"
 	}
 
 	def localProxy(self,param):
-		return [200, "video/MP2T", action, ""]
+		return [404, "text/plain", "", ""]

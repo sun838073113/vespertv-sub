@@ -77,7 +77,7 @@ class Spider(_Base):
     def __init__(self):
         self.s = requests.Session()
         self.s.headers.update({'User-Agent': UA, 'Referer': HOST + '/',
-                               'Accept-Language': 'zh-CN,zh;q=0.9'})
+                               'Accept-Language': 'zh-CN,zh;q=0.9', 'Accept-Encoding': 'gzip, deflate'})
         self.s.verify = False
         ad = HTTPAdapter(pool_connections=20, pool_maxsize=40, max_retries=0)
         self.s.mount('http://', ad)
@@ -414,9 +414,11 @@ class Spider(_Base):
         tasks = [(c[0], p) for c in CATS for p in pages]
         if ThreadPoolExecutor:
             with ThreadPoolExecutor(max_workers=5) as ex:
-                for f in as_completed([ex.submit(fetch, *t) for t in tasks], timeout=25):
-                    try: all_cards.extend(f.result())
-                    except Exception: pass
+                try:
+                    for f in as_completed([ex.submit(fetch, *t) for t in tasks], timeout=10):
+                        try: all_cards.extend(f.result())
+                        except Exception: pass
+                except Exception: pass
         else:
             for t in tasks:
                 try: all_cards.extend(fetch(*t))

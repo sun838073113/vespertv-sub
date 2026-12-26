@@ -1332,17 +1332,6 @@
    "playerType": 2
   },
   {
-   "key": "JSON本地读取",
-   "name": "影视｜JSON本地读取",
-   "type": 3,
-   "api": "./py/JSON%E6%9C%AC%E5%9C%B0%E8%AF%BB%E5%8F%96.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
    "key": "Jable v1.0.2 py",
    "name": "成人｜Jable v1.0.2 py",
    "type": 3,
@@ -2117,17 +2106,6 @@
    "name": "影视｜[影]bilibili",
    "type": 3,
    "api": "./py/%5B%E5%BD%B1%5Dbilibili.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
-   "key": "[影]ik4k影院",
-   "name": "影视｜[影]ik4k影院",
-   "type": 3,
-   "api": "./py/%5B%E5%BD%B1%5Dik4k%E5%BD%B1%E9%99%A2.py",
    "searchable": 1,
    "quickSearch": 1,
    "filterable": 1,
@@ -10242,17 +10220,6 @@
    "playerType": 2
   },
   {
-   "key": "海角情",
-   "name": "影视｜海角情",
-   "type": 3,
-   "api": "./py/%E6%B5%B7%E8%A7%92%E6%83%85.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
    "key": "涩库",
    "name": "成人｜涩库",
    "type": 3,
@@ -10312,17 +10279,6 @@
    "name": "影视｜源没有图标央视网",
    "type": 3,
    "api": "./py/%E6%BA%90%E6%B2%A1%E6%9C%89%E5%9B%BE%E6%A0%87%E5%A4%AE%E8%A7%86%E7%BD%91.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
-   "key": "漫剧影院",
-   "name": "影视｜漫剧影院",
-   "type": 3,
-   "api": "./py/%E6%BC%AB%E5%89%A7%E5%BD%B1%E9%99%A2.py",
    "searchable": 1,
    "quickSearch": 1,
    "filterable": 1,
