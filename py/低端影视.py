@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 import sys
 import re
 import json
@@ -234,7 +233,8 @@ class Spider(BaseSpider):
             "Referer": self.host + "/",
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
             "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
-            "Cache-Control": "no-cache"
+            "Cache-Control": "no-cache",
+            "Accept-Encoding": "gzip, deflate"
         }
         self.session.headers.update(self.headers)
 
@@ -250,17 +250,19 @@ class Spider(BaseSpider):
     def manualVideoCheck(self):
         return False
 
-    def homeContent(self, filter):
-        return {
-            "class": list(self.CLASSES),
-            "filters": self.FILTERS if filter else {}
-        }
+    def homeContent(self, filter=False):
+        result = {"class": list(self.CLASSES), "filters": self.FILTERS if filter else {}}
+        try:
+            result['list'] = self.parseList(self.get(self.host + '/', timeout=5))[:30]
+        except Exception:
+            result['list'] = []
+        return result
 
     def homeVideoContent(self):
         html = self.get(self.host + "/")
         return {"list": self.parseList(html)[:80]}
 
-    def categoryContent(self, tid, pg, filter, extend):
+    def categoryContent(self, tid, pg='1', filter=False, extend=None):
         page = str(pg or "1")
         ext = extend or {}
         if isinstance(ext, str):
@@ -311,7 +313,7 @@ class Spider(BaseSpider):
             "list": videos
         }
 
-    def detailContent(self, ids):
+    def detailContent(self, ids=None):
         raw_id = ids[0] if isinstance(ids, (list, tuple)) and ids else ids
         vid = str(raw_id or "").strip()
         url = vid if vid.startswith("http") else f"{self.host}/ddvoddetail/{vid}.html"
@@ -381,7 +383,7 @@ class Spider(BaseSpider):
             }]
         }
 
-    def searchContent(self, key, quick, pg="1"):
+    def searchContent(self, key, quick=False, pg="1"):
         k = quote(str(key or "").strip())
         urls = [
             f"{self.host}/ddvodsearch/{k}-------------.html",
@@ -391,11 +393,11 @@ class Spider(BaseSpider):
         html = ""
         for u in urls:
             html = self.get(u)
-            if "ddvoddetail" in html:
+            if "ddvoddetail" in html or not html:
                 break
         return {"list": self.parseList(html), "page": int(pg)}
 
-    def playerContent(self, flag, id, vipFlags=None):
+    def playerContent(self, flag='', id='', vipFlags=None):
         play_page_url = str(id or "").strip()
         if not play_page_url.startswith("http"):
             play_page_url = self.fix(play_page_url)
@@ -457,22 +459,18 @@ class Spider(BaseSpider):
         except Exception:
             pass
 
-    def get(self, url):
+    def get(self, url, timeout=8):
         if not url:
             return ""
-        targets = [url]
-        if url.startswith("https://"):
-            targets.append("http://" + url[len("https://"):])
-
-        for target in targets:
-            try:
-                safe_url = urllib.parse.quote(target, safe=':/?&=%-')
-                r = self.session.get(safe_url, timeout=12, verify=False, allow_redirects=True)
-                if r.status_code == 200:
-                    r.encoding = r.apparent_encoding or "utf-8"
-                    return r.text
-            except Exception:
-                continue
+        try:
+            safe_url = urllib.parse.quote(url, safe=':/?&=%-')
+            r = self.session.get(safe_url, timeout=timeout, verify=False, allow_redirects=True)
+            if r.status_code == 200:
+                if not r.encoding or r.encoding.lower() == 'iso-8859-1':
+                    r.encoding = 'utf-8'
+                return r.text or ''
+        except Exception:
+            pass
         return ""
 
     def match(self, text, rule):

@@ -97,20 +97,13 @@ class Spider(_Base):
         self._rsa1 = PKCS1_v1_5.new(RSA.import_key(base64.b64decode(PUB1_B64)))
         self._rsa2 = None
         self._token = ''
-        try:
-            self._login()
-        except Exception:
-            self._token = ''
-        try:
-            self._zone()
-        except Exception:
-            self._rsa2 = None
+        self._ready = False
 
     def _http(self, url, data=None, headers=None):
         hh = dict(headers or {})
         hh.setdefault('Accept-Encoding', 'gzip, deflate')
         req = urllib.request.Request(url, data=data, headers=hh)
-        return urllib.request.urlopen(req, timeout=8).read()
+        return urllib.request.urlopen(req, timeout=5).read()
 
     def _login(self):
         try:
@@ -151,7 +144,21 @@ class Spider(_Base):
         self._rsa2 = PKCS1_v1_5.new(RSA.import_key(base64.b64decode(
             strs[2] + strs[3] + strs[4] + strs[5])))
 
+    def _ensure(self):
+        if getattr(self, '_ready', False):
+            return
+        self._ready = True
+        try:
+            self._login()
+        except Exception:
+            self._token = ''
+        try:
+            self._zone()
+        except Exception:
+            self._rsa2 = None
+
     def _hdr(self):
+        self._ensure()
         ts = int(time.time() * 1000)
         rnd = _rnd(16)
         sig = base64.b64encode(self._rsa2.encrypt((str(ts) + rnd + '6001').encode())).decode()
@@ -188,7 +195,7 @@ class Spider(_Base):
                 _f(3, 2, _rnd(20).encode()) + _f(4, 0, _varint(ts)) +
                 _f(5, 2, rnd8.encode()))
 
-    def homeContent(self, f):
+    def homeContent(self, f=False):
         cats = []
         try:
             d = self._http(HOST + '/api/v3/drama/getCategory?orderBy=type_id',
@@ -268,7 +275,7 @@ class Spider(_Base):
             pass
         return out
 
-    def categoryContent(self, tid, pg, f, ext):
+    def categoryContent(self, tid="", pg=1, f=False, ext=None):
         pg = int(pg or 1)
         if tid == 'history':
             return {'list': self._history_list(), 'page': 1,
@@ -296,7 +303,8 @@ class Spider(_Base):
             pass
         return out
 
-    def detailContent(self, ids):
+    def detailContent(self, ids=None):
+        ids = ids or ['']
         out = {'vod_id': ids[0]}
         self._cur_id = ids[0]
         if ids[0].startswith('h$'):
@@ -438,7 +446,7 @@ class Spider(_Base):
             out['vod_play_url'] = '播放$http://'
         return {'list': [out]}
 
-    def searchContent(self, key, quick, pg=1):
+    def searchContent(self, key="", quick=False, pg=1):
         try:
             qs = 'page=%s&pagesize=24&searchKeys=%s' % (pg or 1, key)
             hh = self._hdr()
@@ -477,7 +485,7 @@ class Spider(_Base):
         except Exception:
             return {'list': [], 'page': 1}
 
-    def playerContent(self, flag, id, vipFlags):
+    def playerContent(self, flag="", id="", vipFlags=None):
         url = id
         try:
             if id and not id.startswith('http') and not id.startswith('h$'):
@@ -507,10 +515,10 @@ class Spider(_Base):
         return {'parse': 0, 'playUrl': '', 'url': url,
                 'header': {'User-Agent': UA}}
 
-    def isVideoFormat(self, url):
+    def isVideoFormat(self, url=""):
         return True
 
-    def isTextFormat(self, url):
+    def isTextFormat(self, url=""):
         return False
 
     def destroy(self):

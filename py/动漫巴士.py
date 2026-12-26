@@ -15,7 +15,7 @@ except ImportError:
     class Spider:
         def fetch(self, url, headers=None, **kw):
             kw.pop('timeout', None)
-            r = rq.get(url, headers=headers, timeout=10, **kw)
+            r = rq.get(url, headers=headers, timeout=6, **kw)
             r.encoding = 'utf-8'
             return r
 
@@ -77,18 +77,15 @@ class Spider(Spider):
     def localProxy(self, param=None):
         return None
 
-    def _get(self, url, timeout=10):
+    def _get(self, url, timeout=6):
         try:
             r = self._session.get(url, headers=self.headers, timeout=timeout, verify=False)
             r.encoding = 'utf-8'
+            if r.status_code != 200 or 'challenges.cloudflare.com' in r.text[:2000]:
+                return ""
             return r.text
         except Exception:
-            try:
-                r = self.fetch(url, headers=self.headers, timeout=timeout)
-                txt = r.text if hasattr(r, 'text') else str(r)
-                return txt
-            except Exception:
-                return ""
+            return ""
 
     @staticmethod
     def _s(text, pattern, idx=1, default=""):
@@ -223,7 +220,7 @@ class Spider(Spider):
                        {"type_id": "33", "type_name": "电影"}]
 
         filters = {}
-        for c in classes:
+        for c in classes if html else []:
             try:
                 f = self._parse_filters(c["type_id"])
             except Exception:
@@ -301,7 +298,7 @@ class Spider(Spider):
         except Exception:
             return {"list": []}
 
-    def categoryContent(self, tid, pg=1, filter=False, extend=None):
+    def categoryContent(self, tid="", pg=1, filter=False, extend=None):
         try:
             pn = max(int(str(pg) or 1), 1)
             extend = extend or {}

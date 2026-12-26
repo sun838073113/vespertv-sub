@@ -1,4 +1,4 @@
-# coding=utf-8
+              
 import re
 import json
 import requests
@@ -15,7 +15,8 @@ class Spider(Spider):
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
             'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
             'Accept-Language': 'zh-CN,zh;q=0.9',
-            'Referer': self.host
+            'Referer': self.host,
+            'Accept-Encoding': 'gzip, deflate'
         }
 
     def getName(self):
@@ -25,12 +26,12 @@ class Spider(Spider):
         pass
 
     def _get(self, url, params=None):
-        r = requests.get(url, headers=self.header, params=params, timeout=15)
+        r = requests.get(url, headers=self.header, params=params, timeout=10)
         r.encoding = 'utf-8'
         return r.text
 
     def _post(self, url, data=None):
-        r = requests.post(url, headers=self.header, data=data, timeout=15)
+        r = requests.post(url, headers=self.header, data=data, timeout=10)
         r.encoding = 'utf-8'
         return r.text
 
@@ -85,7 +86,7 @@ class Spider(Spider):
             "vod_remarks": vod_remarks
         }
 
-    def homeContent(self, filter):
+    def homeContent(self, filter=False):
         result = {"class": []}
         classes = [
             {"type_name": "电影", "type_id": "1"},
@@ -167,6 +168,7 @@ class Spider(Spider):
                 {"key": "by", "name": "排序", "value": by_vals}
             ]
         result["filters"] = filters
+        result["list"] = self.homeVideoContent().get("list", [])
         return result
 
     def homeVideoContent(self):
@@ -188,7 +190,7 @@ class Spider(Spider):
             pass
         return {"list": videos}
 
-    def categoryContent(self, tid, pg, filter, extend):
+    def categoryContent(self, tid, pg=1, filter=False, extend=""):
         videos = []
         try:
             if isinstance(extend, str) and extend:
@@ -393,7 +395,7 @@ class Spider(Spider):
         except Exception:
             return None
 
-    def playerContent(self, flag, id, vipFlags):
+    def playerContent(self, flag, id, vipFlags=None):
         try:
             html = self._get(id)
             data = self._extract_player_data(html)
@@ -423,7 +425,7 @@ class Spider(Spider):
         except Exception:
             return {"parse": 0, "playUrl": "", "url": ""}
 
-    def searchContent(self, key, quick, pg='1'):
+    def searchContent(self, key, quick=False, pg='1'):
         videos = []
         try:
             url = f"{self.host}/index.php/vod/search/wd/{quote(key)}.html"

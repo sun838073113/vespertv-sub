@@ -1,8 +1,4 @@
-# -*- coding: utf-8 -*-
-"""
-兔岛影院 Python Spider — https://www.ct0592.com
-全面修复版：修复二级分类、播放源、加载速度
-"""
+                       
 
 import sys
 import re
@@ -26,7 +22,7 @@ except ImportError:
 
         class Spider:
             def fetch(self, url, headers=None, **kw):
-                timeout = kw.pop("timeout", 15)
+                timeout = kw.pop("timeout", 10)
                 r = _rq.get(url, headers=headers, timeout=timeout, verify=False, **kw)
                 r.encoding = "utf-8"
                 return r
@@ -40,7 +36,7 @@ except ImportError:
 
         class Spider:
             def fetch(self, url, headers=None, **kw):
-                timeout = kw.pop("timeout", 15)
+                timeout = kw.pop("timeout", 10)
                 req = _ur.Request(url, headers=headers or {})
                 return _Resp(_ur.urlopen(req, timeout=timeout).read())
 
@@ -49,7 +45,7 @@ HOST = "https://www.ct0592.com"
 UA = ("Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36")
 
-# 分类映射：一级名称 -> {tid, 子分类}
+                         
 CAT_MAP = {
     "movie": {"name": "电影", "tid": "1", "subs": {
         "5": "动作片", "6": "爱情片", "7": "科幻片", "8": "恐怖片",
@@ -74,13 +70,13 @@ CAT_MAP = {
     "yg": {"name": "预告", "tid": "55", "subs": {}},
 }
 
-# 构建 CLASSES 和 FILTERS（TVBox 标准格式）
-# type_id 使用站点一级分类数字 ID，兼容性更好，filters 的 key 与 type_id 对应
+                                  
+                                                        
 CLASSES = []
 FILTERS = {}
 for cat_id, cat_info in CAT_MAP.items():
     CLASSES.append({"type_name": cat_info["name"], "type_id": cat_info["tid"]})
-    values = [{"n": "全部", "v": ""}]  # 空字符串代表全部，更兼容
+    values = [{"n": "全部", "v": ""}]                
     for sub_id, sub_name in cat_info["subs"].items():
         values.append({"n": sub_name, "v": sub_id})
     if len(values) > 1:
@@ -97,6 +93,7 @@ class Spider(Spider):
     def init(self, extend=""):
         self.base_header = {
             "User-Agent": UA,
+            "Accept-Encoding": "gzip, deflate",
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
             "Accept-Language": "zh-CN,zh;q=0.9",
             "Connection": "keep-alive",
@@ -157,12 +154,11 @@ class Spider(Spider):
         return re.sub(r"\s+", " ", (txt or "")).strip()
 
     def _parse_vodlist(self, html):
-        """解析影片列表"""
         items = []
         if not html:
             return items
 
-        # 方法1：匹配 stui-vodlist__thumb 完整块
+                                        
         blocks = re.findall(
             r'<a[^>]*class="stui-vodlist__thumb[^"]*"[^>]*>.*?</a>',
             html, re.DOTALL
@@ -185,7 +181,7 @@ class Spider(Spider):
                 "vod_remarks": remark,
             })
 
-        # 方法2：兜底
+                
         if not items:
             for m in re.finditer(r'href="/ct0vod/(\d+)\.html"[^>]*title="([^"]*)"', html):
                 items.append({
@@ -202,9 +198,9 @@ class Spider(Spider):
                 uniq.append(it)
         return uniq
 
-    # ===== 首页 =====
-    def homeContent(self, filter):
-        result = {"class": CLASSES}
+                    
+    def homeContent(self, filter=False):
+        result = {"class": CLASSES, "list": self.homeVideoContent().get("list", [])}
         if filter:
             result["filters"] = FILTERS
         return result
@@ -224,15 +220,15 @@ class Spider(Spider):
         items = self._parse_vodlist(html)
         return {"list": items[:30]}
 
-    # ===== 分类列表 =====
-    def categoryContent(self, tid, pg, filter, extend):
+                      
+    def categoryContent(self, tid, pg=1, filter=False, extend=""):
         try:
             page = int(pg or 1)
             if page < 1:
                 page = 1
             per_page = 24
 
-            # tid 可能是一级分类名（如 movie）或一级分类数字 ID（如 1），也可能是二级分类 ID
+                                                              
             cat = CAT_MAP.get(tid)
             if not cat:
                 for v in CAT_MAP.values():
@@ -259,13 +255,15 @@ class Spider(Spider):
             else:
                 url = f"{HOST}/ct0list/{req_tid}-{page}.html"
 
-            html = self._get_html(url, timeout=10, referer=HOST + "/")
+            html = self._get_html(url, timeout=8, referer=HOST + "/")
+            if not html:
+                html = self._get_html(url, timeout=8, referer=HOST + "/")
             if not html:
                 return {"page": page, "pagecount": page, "limit": per_page, "total": 0, "list": []}
 
             items = self._parse_vodlist(html)
 
-            # 分页判断
+                  
             pagecount = page
             m = re.search(r'class="pagination".*?</ul>', html, re.DOTALL)
             if m:
@@ -297,12 +295,14 @@ class Spider(Spider):
             print(f"[兔岛影院] categoryContent 异常: {e}")
             return {"page": 1, "pagecount": 1, "limit": 24, "total": 0, "list": []}
 
-    # ===== 详情页 =====
+                     
     def detailContent(self, ids):
         if isinstance(ids, (list, tuple)):
             ids = ids[0]
         vod_id = str(ids)
-        html = self._get_html(f"{HOST}/ct0vod/{vod_id}.html", timeout=12, referer=HOST + "/")
+        html = self._get_html(f"{HOST}/ct0vod/{vod_id}.html", timeout=8, referer=HOST + "/")
+        if not html or len(html) < 500:
+            html = self._get_html(f"{HOST}/ct0vod/{vod_id}.html", timeout=8, referer=HOST + "/")
         if not html or len(html) < 500:
             print(f"[兔岛影院] 详情页获取失败或内容太短: {vod_id}")
             return {"list": []}
@@ -315,7 +315,7 @@ class Spider(Spider):
                 "vod_content": "", "vod_play_from": "", "vod_play_url": "",
             }
 
-            # 标题
+                
             m = re.search(r'<h1[^>]*>([^<]+)</h1>', html)
             if m:
                 vod["vod_name"] = self._strip(m.group(1))
@@ -325,7 +325,7 @@ class Spider(Spider):
                     title = re.sub(r'[-_|\s].*?(兔岛影院|在线观看|免费观看|高清).*', '', m.group(1), flags=re.I)
                     vod["vod_name"] = self._strip(title)
 
-            # 封面
+                
             m = re.search(
                 r'<img[^>]+class="[^"]*(?:img-responsive|lazyload|pic)[^"]*"[^>]+(?:data-original|src)="([^"]+)"',
                 html
@@ -336,7 +336,7 @@ class Spider(Spider):
             if m:
                 vod["vod_pic"] = self._abs_url(m.group(1).strip())
 
-            # 信息
+                
             info_section = re.search(
                 r'<div[^>]*class="[^"]*stui-content__detail[^"]*"[^>]*>(.*?)</div>\s*</div>',
                 html, re.DOTALL
@@ -366,7 +366,7 @@ class Spider(Spider):
                             vod[key] = val
                             break
 
-            # 简介
+                
             for pat in [
                 r'<strong>简介[：:]</strong>([\s\S]*?)</p>',
                 r'class="[^"]*sketch[^"]*"[^>]*>([\s\S]*?)</(?:p|div)>',
@@ -378,7 +378,7 @@ class Spider(Spider):
                     vod["vod_content"] = self._strip(txt)[:500]
                     break
 
-            # 播放列表（核心修复：兼容多种播放链接格式）
+                                   
             play_from, play_url = self._collect_playlist(html)
             if play_from:
                 vod["vod_play_from"] = "$$$".join(play_from)
@@ -392,29 +392,28 @@ class Spider(Spider):
             return {"list": []}
 
     def _collect_playlist(self, html):
-        """解析播放源 + 剧集，按 panel 提取真实线路名并升序排序"""
         play_from, play_url = [], []
 
-        # 按播放源 panel 拆分；每个有效 panel 包含 h3.title + ul.stui-content__playlist
+                                                                          
         panels = re.split(r'(?=<div[^>]*class="[^"]*stui-pannel stui-pannel-bg[^"]*"[^>]*>)', html)
         for panel in panels[1:]:
-            # 线路名：panel 内第一个 h3.title
+                                     
             src_m = re.search(r'<h3[^>]*class="[^"]*title[^"]*"[^>]*>(.*?)</h3>', panel, re.DOTALL)
             if not src_m:
                 continue
             src_name = self._strip(re.sub(r'<[^>]+>', '', src_m.group(1)))
-            # 过滤明显不是播放源的区块
+                          
             if not src_name or any(bad in src_name for bad in ('猜你喜欢', '热播', '排行', '推荐', '相关')):
                 continue
 
-            # 该 panel 内的播放列表
+                            
             ul_m = re.search(r'<ul[^>]*class="[^"]*stui-content__playlist[^"]*"[^>]*>(.*?)</ul>', panel, re.DOTALL)
             if not ul_m:
                 continue
             ul_html = ul_m.group(1)
 
             eps = []
-            # 兔岛影院真实格式：/ct0player/{vod_id}-{source_index}-{episode_index}.html
+                                                                              
             for em in re.finditer(r'<a[^>]+href="(/ct0player/\d+-\d+-\d+\.html)"[^>]*>([\s\S]*?)</a>', ul_html):
                 ep_name = self._strip(re.sub(r'<[^>]+>', '', em.group(2))) or '正片'
                 eps.append(f"{ep_name}${em.group(1)}")
@@ -422,12 +421,12 @@ class Spider(Spider):
             if not eps:
                 continue
 
-            # 按集数自然升序排序（原页面是倒序：第12集在前）
+                                      
             eps.sort(key=self._ep_sort_key)
             play_from.append(src_name)
             play_url.append("#".join(eps))
 
-        # 兜底：如果按 panel 没解析到，直接抓页面中所有 ct0player 链接
+                                                 
         if not play_from:
             eps = []
             for em in re.finditer(r'<a[^>]+href="(/ct0player/\d+-\d+-\d+\.html)"[^>]*>([\s\S]*?)</a>', html):
@@ -441,15 +440,14 @@ class Spider(Spider):
         return play_from, play_url
 
     def _ep_sort_key(self, ep_str):
-        """剧集排序 key：按名称中的第一个数字升序，无数字的放最后"""
         name = ep_str.split('$', 1)[0]
         nums = re.findall(r'\d+', name)
         if nums:
             return (0, int(nums[0]))
         return (1, 0)
 
-    # ===== 搜索 =====
-    def searchContent(self, key, quick, pg="1"):
+                    
+    def searchContent(self, key, quick=False, pg="1"):
         try:
             kw = self._strip(str(key or ""))
             if not kw:
@@ -497,8 +495,8 @@ class Spider(Spider):
             print(f"[兔岛影院] searchContent 异常: {e}")
             return {"list": []}
 
-    # ===== 播放 =====
-    def playerContent(self, flag, id, vipFlags):
+                    
+    def playerContent(self, flag, id, vipFlags=None):
         play_url = str(id or "")
         if not play_url:
             return {"parse": 0, "url": ""}
@@ -509,7 +507,7 @@ class Spider(Spider):
                 "header": {"User-Agent": UA, "Referer": HOST + "/"},
             }
 
-        # 补全相对路径
+                
         if play_url.startswith("/"):
             play_url = HOST + play_url
 
@@ -522,7 +520,7 @@ class Spider(Spider):
                         "parse": 0, "url": real,
                         "header": {"User-Agent": UA, "Referer": play_url},
                     }
-                # 如果没有提取到直链，返回播放页让播放器 iframe 解析
+                                               
                 return {
                     "parse": 1, "url": play_url,
                     "header": {"User-Agent": UA, "Referer": play_url},
@@ -534,8 +532,7 @@ class Spider(Spider):
         }
 
     def _extract_video_url(self, html):
-        """从播放页提取真实视频地址"""
-        # 1) iframe
+                   
         m = re.search(r'<iframe[^>]+src="([^"]+)"', html, re.I)
         if m:
             src = m.group(1).strip()
@@ -548,12 +545,12 @@ class Spider(Spider):
                     if self.isVideoFormat(decoded):
                         return decoded
 
-        # 2) video 标签
+                     
         m = re.search(r'<video[^>]+src="([^"]+)"', html, re.I)
         if m:
             return m.group(1).strip()
 
-        # 3) Base64 分段
+                      
         parts_match = re.search(r'const\s+parts\s*=\s*\[(.*?)\];', html, re.DOTALL)
         if parts_match:
             parts_str = parts_match.group(1)
@@ -566,7 +563,7 @@ class Spider(Spider):
                 except Exception:
                     pass
 
-        # 4) JS 变量（兔岛影院在播放页用 var now="..." 存放当前集真实 m3u8）
+                                                        
         js_patterns = [
             (r'var\s+now\s*=\s*[\'"]([^\'"]+)[\'"]', 'str'),
             (r'var\s+player_[a-zA-Z0-9_]+\s*=\s*(\{.*?\});', 'json'),
@@ -591,7 +588,7 @@ class Spider(Spider):
                     if self.isVideoFormat(url):
                         return url
 
-        # 5) 页面直链
+                 
         m = re.search(r'(https?://[^\s"\'<>]+\.(?:m3u8|mp4)[^\s"\'<>]*)', html)
         if m:
             return m.group(1).strip()

@@ -17,7 +17,7 @@ class Spider(Spider):
             'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
             'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8', 'Accept-Encoding': 'gzip, deflate'
         }
-        self.timeout = 10
+        self.timeout = 6
         self.categories = [
             {"type_id": "1", "type_name": "中国动漫"},
             {"type_id": "2", "type_name": "日本动漫"},
@@ -31,10 +31,10 @@ class Spider(Spider):
         return "共和国动漫"
 
     def _fetch(self, url):
-        for _ in range(2):
+        for _ in range(3):
             try:
                 resp = self.fetch(url, headers=self.headers, timeout=self.timeout)
-                if resp and getattr(resp, 'status_code', 200) == 200 and resp.text and '520' not in resp.text[:200]:
+                if resp and getattr(resp, 'status_code', 200) == 200 and resp.text and len(resp.text) > 500:
                     return resp.text
             except Exception:
                 pass
@@ -290,11 +290,7 @@ class Spider(Spider):
             url = f"{self.site_url}/h/{tid}.html"
             html = self._fetch(url)
         else:
-            html = None
-            for url in (f"{self.site_url}/h/{tid}-{page}.html", f"{self.site_url}/h/{tid}/page/{page}.html", f"{self.site_url}/h/{tid}_{page}.html"):
-                html = self._fetch(url)
-                if html and self._parse_video_cards(html):
-                    break
+            html = self._fetch(f"{self.site_url}/h/{tid}-{page}.html")
         if not html:
             return {"list": [], "page": page, "pagecount": 1, "limit": 24, "total": 0}
 
@@ -324,6 +320,12 @@ class Spider(Spider):
         if not html:
             return {"list": []}
         vod = self._parse_detail(html, vid)
+        if vod and not vod.get("vod_play_url"):
+            html = self._fetch(url)
+            if html:
+                vod2 = self._parse_detail(html, vid)
+                if vod2 and vod2.get("vod_play_url"):
+                    vod = vod2
         if not vod or not vod.get("vod_name"):
             return {"list": []}
         return {"list": [vod]}

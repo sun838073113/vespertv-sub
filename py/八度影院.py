@@ -1,5 +1,5 @@
-# -*- coding: utf-8 -*-
-# 八度影院 h.sdgtrl.com | MacCMS v10魔改(拼音分类/films详情/vodlist播放) | 71us v7.3定制 | 必须安卓UA
+                       
+                                                                                 
 import sys, re, json, hashlib, time
 from urllib.parse import urljoin, quote, unquote
 import requests
@@ -16,7 +16,7 @@ except ImportError:
     class Spider:
         def fetch(self, url, headers=None, **kw):
             kw.pop('timeout', None)
-            r = requests.get(url, headers=headers, timeout=15, **kw)
+            r = requests.get(url, headers=headers, timeout=10, **kw)
             r.encoding = 'utf-8'
             return r
 
@@ -52,11 +52,11 @@ class Spider(Spider):
         except:
             pass
 
-    def _get(self, url, headers=None, timeout=15000):
+    def _get(self, url, headers=None, timeout=10000):
         last = ''
         for u in [url] + ([url.replace(self.base, h.rstrip('/'), 1) for h in HOSTS if h.rstrip('/') != self.base and url.startswith(self.base)]):
             try:
-                hs = headers or {'User-Agent': self.ua, 'Referer': self.base}
+                hs = headers or {'User-Agent': self.ua, 'Referer': self.base, 'Accept-Encoding': 'gzip, deflate'}
                 try:
                     r = self.fetch(u, headers=hs, timeout=timeout)
                 except TypeError:
@@ -191,7 +191,7 @@ class Spider(Spider):
             pn = max(int(str(pg)), 1)
         except:
             pn = 1
-        h = self._get(f'{self.base}/mosr?wd={quote(key)}&page={pn}', timeout=30000)
+        h = self._get(f'{self.base}/mosr?wd={quote(key)}&page={pn}', timeout=10000)
         if not h:
             return {'list': [], 'page': pn}
         idx = h.find('stui-vodlist__media')
@@ -243,7 +243,7 @@ class Spider(Spider):
         p = unquote(p) if '%' in p else p
         if re.search(r'\.(jpe?g|png|webp|gif)(\?|$)', p, re.I):
             try:
-                r = requests.get(p, headers={'User-Agent': self.ua, 'Referer': self.base}, timeout=15)
+                r = requests.get(p, headers={'User-Agent': self.ua, 'Referer': self.base}, timeout=10)
                 return {'code': r.status_code, 'content': r.content, 'headers': {'Content-Type': r.headers.get('Content-Type', 'image/jpeg')}}
             except:
                 return {'code': 404, 'content': b'', 'headers': {}}
@@ -251,7 +251,7 @@ class Spider(Spider):
             return self._rewrite_m3u8(p)
         try:
             try:
-                r = self.fetch(p, headers={'User-Agent': self.ua, 'Referer': self.base}, timeout=20000)
+                r = self.fetch(p, headers={'User-Agent': self.ua, 'Referer': self.base}, timeout=10000)
             except TypeError:
                 r = self.fetch(p, headers={'User-Agent': self.ua, 'Referer': self.base})
             if hasattr(r, 'status_code') and r.status_code != 200:
@@ -263,7 +263,7 @@ class Spider(Spider):
     def _rewrite_m3u8(self, url):
         try:
             try:
-                r = self.fetch(url, headers={'User-Agent': self.ua, 'Referer': self.base}, timeout=20000)
+                r = self.fetch(url, headers={'User-Agent': self.ua, 'Referer': self.base}, timeout=10000)
             except TypeError:
                 r = self.fetch(url, headers={'User-Agent': self.ua, 'Referer': self.base})
             if hasattr(r, 'status_code') and r.status_code != 200:

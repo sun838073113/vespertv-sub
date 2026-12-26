@@ -4929,17 +4929,6 @@
    "playerType": 2
   },
   {
-   "key": "ik4k影院",
-   "name": "影视｜ik4k影院",
-   "type": 3,
-   "api": "./py/ik4k%E5%BD%B1%E9%99%A2.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
    "key": "ikanbot",
    "name": "影视｜ikanbot",
    "type": 3,
@@ -11599,17 +11588,6 @@
    "name": "影视｜自动加载30导出本地",
    "type": 3,
    "api": "./py/%E8%87%AA%E5%8A%A8%E5%8A%A0%E8%BD%BD30%E5%AF%BC%E5%87%BA%E6%9C%AC%E5%9C%B0.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
-   "key": "自动加载[工具]",
-   "name": "其他｜自动加载[工具]",
-   "type": 3,
-   "api": "./py/%E8%87%AA%E5%8A%A8%E5%8A%A0%E8%BD%BD%5B%E5%B7%A5%E5%85%B7%5D.py",
    "searchable": 1,
    "quickSearch": 1,
    "filterable": 1,

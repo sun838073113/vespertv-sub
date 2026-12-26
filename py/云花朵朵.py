@@ -1,10 +1,3 @@
-# -*- coding: utf-8 -*-
-"""
-云朵影视 — 兼容 FongMi/TV (T3) 与 WebHomeTV/PeekPro (T4) 双壳子
-站点: https://ds3xy2yunsa.xyz
-API: 自定义接口，需 web-sign 签名头
-版本: 1.0.0
-"""
 import sys
 import json
 import re
@@ -15,7 +8,6 @@ from urllib.parse import quote, unquote, urljoin
 
 sys.path.append('..')
 
-# ===== 兼容导入 =====
 try:
     from base.spider import Spider
 except ImportError:
@@ -24,19 +16,17 @@ except ImportError:
     class Spider:
         def fetch(self, url, headers=None, **kw):
             kw.pop('timeout', None)
-            r = rq.get(url, headers=headers, timeout=15, **kw)
+            r = rq.get(url, headers=headers, timeout=8, **kw)
             r.encoding = 'utf-8'
             return r
 
         def post(self, url, data=None, headers=None, **kw):
             kw.pop('timeout', None)
-            r = rq.post(url, data=data, headers=headers, timeout=15, **kw)
+            r = rq.post(url, data=data, headers=headers, timeout=8, **kw)
             r.encoding = 'utf-8'
             return r
 
-
 class Spider(Spider):
-    """云朵影视 Spider — API驱动"""
 
     def getName(self):
         return "云朵影视"
@@ -50,7 +40,6 @@ class Spider(Spider):
         self.host = "https://ds3xy2yunsa.xyz"
         self.api_base = self.host + "/api.php/web"
 
-        # 签名头（从前端JS提取，所有 api.php 请求必需）
         self.sign = "yda81x6d9ad3c4s"
         self.client_id = "8f3d2a1c7b6e5d4c9a0b1f2e3d4c5b6a"
 
@@ -59,6 +48,7 @@ class Spider(Spider):
                           '(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
             'Accept': 'application/json',
             'Accept-Language': 'zh-CN,zh;q=0.9',
+            'Accept-Encoding': 'gzip, deflate',
             'X-Client': self.client_id,
             'web-sign': self.sign,
             'Referer': self.host + '/',
@@ -68,11 +58,9 @@ class Spider(Spider):
         self._home_cache = []
         self._home_cache_time = 0
         self._class_list = []
-        self._type_map = {}  # type_id -> type_name 映射
+        self._type_map = {}
 
-    # ========== 网络请求封装 ==========
-    def _fetch_json(self, url, timeout=15):
-        """GET请求返回JSON"""
+    def _fetch_json(self, url, timeout=8):
         try:
             rsp = self.fetch(url, headers=self.header, timeout=timeout)
             try:
@@ -84,8 +72,7 @@ class Spider(Spider):
         except Exception:
             return None
 
-    def _fetch_html(self, url, referer=None, timeout=15):
-        """GET请求返回HTML文本"""
+    def _fetch_html(self, url, referer=None, timeout=8):
         headers = dict(self.header)
         headers['Accept'] = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
         if referer:
@@ -136,19 +123,16 @@ class Spider(Spider):
         return any(k in url for k in keys) and not self._is_direct_media(url)
 
     def _is_encoded_url(self, url):
-        """检测是否为站内编码URL（需WASM解码）"""
         if not url:
             return False
-        # co_xxx, NSYS-xxx, JD2K-xxx 等编码格式
         encoded_prefixes = ('co_', 'NSYS-', 'JD2K-', 'JD4K-', 'NBY-', 'vwnet_', 'YYNB-', 'CO4K-', 'BBA-')
         return any(url.startswith(p) for p in encoded_prefixes)
 
     def _resolve_m3u8_child(self, m3u8_url, referer=''):
-        """解析master m3u8到子m3u8，提升Exo兼容性"""
         if not m3u8_url or '.m3u8' not in m3u8_url.lower():
             return m3u8_url
         try:
-            text = self._fetch_html(m3u8_url, referer=referer or self.host + '/', timeout=15)
+            text = self._fetch_html(m3u8_url, referer=referer or self.host + '/', timeout=8)
             if not text or '#EXTM3U' not in text:
                 return m3u8_url
             lines = [x.strip() for x in text.splitlines() if x.strip()]
@@ -170,11 +154,9 @@ class Spider(Spider):
         except Exception:
             return media_url
 
-    # ========== 首页 ==========
-    def homeContent(self, filter):
+    def homeContent(self, filter=False):
         result = {}
 
-        # 默认分类（兜底）
         default_classes = [
             {'type_id': '1', 'type_name': '电影'},
             {'type_id': '2', 'type_name': '剧集'},
@@ -182,9 +164,8 @@ class Spider(Spider):
             {'type_id': '4', 'type_name': '综艺'},
         ]
 
-        # 从首页API获取分类
         classes = []
-        data = self._fetch_json(self.api_base + '/index/home', timeout=15)
+        data = self._fetch_json(self.api_base + '/index/home', timeout=8)
         if data and data.get('code') == 200 and data.get('data'):
             d = data['data']
             if d.get('categories'):
@@ -195,7 +176,6 @@ class Spider(Spider):
                         'type_id': tid,
                         'type_name': tname,
                     })
-                    # 建立 type_id -> type_name 映射，categoryContent 用得上
                     if tid and tname:
                         self._type_map[tid] = tname
 
@@ -209,7 +189,7 @@ class Spider(Spider):
 
         if filter:
             result['filters'] = self._build_filters(classes)
-
+        result['list'] = self.homeVideoContent().get('list', [])
         return result
 
     def _build_filters(self, classes):
@@ -233,7 +213,6 @@ class Spider(Spider):
             {'n': '法国', 'v': '法国'}, {'n': '印度', 'v': '印度'},
         ]
 
-        # 各分类的子类型
         class_map = {
             '电影': [
                 {'n': '全部', 'v': ''}, {'n': '动作', 'v': '动作'}, {'n': '喜剧', 'v': '喜剧'},
@@ -280,17 +259,15 @@ class Spider(Spider):
 
     def homeVideoContent(self):
         now = int(time.time())
-        if self._home_cache and now - self._home_cache_time < 300:
+        if self._home_cache_time and now - self._home_cache_time < 60:
             return {'list': self._home_cache[:72]}
 
         videos = []
         seen = set()
 
-        # 从首页API获取推荐视频
-        data = self._fetch_json(self.api_base + '/index/home', timeout=15)
+        data = self._fetch_json(self.api_base + '/index/home', timeout=8)
         if data and data.get('code') == 200 and data.get('data'):
             d = data['data']
-            # 分类下的视频
             if d.get('categories'):
                 for cat in d['categories']:
                     for v in cat.get('videos', []):
@@ -307,7 +284,6 @@ class Spider(Spider):
                             break
                     if len(videos) >= 72:
                         break
-            # 推荐列表
             if len(videos) < 20 and d.get('recommend'):
                 for v in d['recommend']:
                     vid = str(v.get('vod_id', ''))
@@ -322,7 +298,6 @@ class Spider(Spider):
                     if len(videos) >= 72:
                         break
 
-        # 兜底：从各分类第一页获取
         if len(videos) < 20:
             classes = self._class_list or [
                 {'type_id': '1', 'type_name': '电影'},
@@ -330,13 +305,13 @@ class Spider(Spider):
                 {'type_id': '3', 'type_name': '动漫'},
                 {'type_id': '4', 'type_name': '综艺'},
             ]
-            for c in classes[:4]:
+            for c in classes[:2]:
                 tid = c.get('type_id', '')
                 if not tid:
                     continue
                 cat_data = self._fetch_json(
                     self.api_base + '/filter/vod?type_id=' + tid + '&page=1&sort=hits',
-                    timeout=12
+                    timeout=8
                 )
                 if cat_data and cat_data.get('code') == 200 and cat_data.get('data'):
                     for item in cat_data['data']:
@@ -358,19 +333,15 @@ class Spider(Spider):
         self._home_cache_time = now
         return {'list': self._home_cache}
 
-    # ========== 分类列表 ==========
-    def categoryContent(self, tid, pg, filter, extend):
+    def categoryContent(self, tid, pg=1, filter=False, extend=None):
         pg = str(pg or '1')
         tid = str(tid or '1')
 
-        # 关键：此站 filter/vod 接口靠 type_name 筛选，type_id 无效
         type_name = self._type_map.get(tid, '')
         if not type_name:
-            # 兜底：根据常见ID猜
             fallback = {'1': '电影', '2': '剧集', '3': '动漫', '4': '综艺'}
             type_name = fallback.get(tid, '')
 
-        # 构建参数（type_name 为主筛选条件）
         params = 'type_name=' + quote(type_name) + '&page=' + pg
         if extend:
             sort = extend.get('sort', '') or 'hits'
@@ -388,7 +359,7 @@ class Spider(Spider):
             params += '&sort=hits'
 
         url = self.api_base + '/filter/vod?' + params
-        data = self._fetch_json(url, timeout=20)
+        data = self._fetch_json(url, timeout=10)
 
         videos = []
         pagecount = 1
@@ -399,16 +370,13 @@ class Spider(Spider):
                 for item in items:
                     videos.append(self._format_list_vod(item))
 
-            # 分页：此站 total/pageCount 元数据不可靠（恒返回24/1）
-            # 但实际翻页有效，用条数启发式判断
             if len(videos) >= 20:
                 pagecount = int(pg) + 1
             else:
                 pagecount = int(pg)
         else:
-            # 兜底：不带class/area/year再试一次
             url2 = self.api_base + '/filter/vod?type_name=' + quote(type_name) + '&page=' + pg + '&sort=hits'
-            data2 = self._fetch_json(url2, timeout=20)
+            data2 = self._fetch_json(url2, timeout=10)
             if data2 and data2.get('code') == 200 and data2.get('data'):
                 items = data2['data']
                 if isinstance(items, list):
@@ -425,7 +393,6 @@ class Spider(Spider):
         }
 
     def _format_list_vod(self, item):
-        """格式化列表页视频信息"""
         return {
             'vod_id': str(item.get('vod_id', '')),
             'vod_name': item.get('vod_name', ''),
@@ -433,16 +400,14 @@ class Spider(Spider):
             'vod_remarks': item.get('vod_remarks', ''),
         }
 
-    # ========== 详情页 ==========
     def detailContent(self, ids):
         if isinstance(ids, str):
             ids = [ids]
         vod_id = str(ids[0])
 
-        # 1. 获取详情基本信息
         detail_data = self._fetch_json(
             self.api_base + '/vod/get_detail?vod_id=' + vod_id,
-            timeout=20
+            timeout=10
         )
 
         vod = {
@@ -470,16 +435,14 @@ class Spider(Spider):
             vod['vod_remarks'] = item.get('vod_remarks', '')
             vod['vod_actor'] = item.get('vod_actor', '')
             vod['vod_director'] = item.get('vod_director', '')
-            # 清理简介HTML标签
             content = item.get('vod_content', '')
             if content:
                 content = re.sub(r'<[^>]+>', '', content).strip()
             vod['vod_content'] = content
 
-        # 2. 获取聚合搜索结果（含直链m3u8源）
         agg_data = self._fetch_json(
             self.api_base + '/internal/search_aggregate?vod_id=' + vod_id,
-            timeout=20
+            timeout=10
         )
 
         play_from_list = []
@@ -494,15 +457,12 @@ class Spider(Spider):
                     continue
 
                 if decode_status == 0:
-                    # 直链源（m3u8/mp4），直接使用
                     play_from_list.append(src_name)
                     play_url_list.append(play_url)
                 elif decode_status == 1:
-                    # 官源（qq/youku等），需要解析
                     play_from_list.append(src_name + '(解析)')
                     play_url_list.append(play_url)
 
-        # 3. 如果聚合搜索没有结果，使用详情接口的播放源
         if not play_from_list and detail_data and detail_data.get('code') == 200 and detail_data.get('data'):
             item = detail_data['data'][0] if detail_data['data'] else {}
             pf = item.get('vod_play_from', '')
@@ -515,7 +475,6 @@ class Spider(Spider):
                         url_part = url_parts[i]
                         if not url_part:
                             continue
-                        # 检查是否为直链或官源
                         first_url = url_part.split('#')[0].split('$')[-1] if '$' in url_part else ''
                         if self._is_direct_media(first_url):
                             play_from_list.append(name)
@@ -523,9 +482,7 @@ class Spider(Spider):
                         elif self._is_official_source(first_url):
                             play_from_list.append(name + '(解析)')
                             play_url_list.append(url_part)
-                        # 编码URL(co_xxx等)无法解码，跳过
 
-        # 4. 兜底
         if not play_from_list:
             play_from_list.append('默认线路')
             play_url_list.append('正片$' + vod_id)
@@ -535,11 +492,10 @@ class Spider(Spider):
 
         return {'list': [vod]}
 
-    # ========== 搜索 ==========
-    def searchContent(self, key, quick, pg="1"):
+    def searchContent(self, key, quick=False, pg="1"):
         pg = str(pg or '1')
         url = self.api_base + '/search/index?wd=' + quote(key) + '&page=' + pg + '&limit=20'
-        data = self._fetch_json(url, timeout=15)
+        data = self._fetch_json(url, timeout=8)
 
         videos = []
         if data and data.get('code') == 200 and data.get('data'):
@@ -556,13 +512,11 @@ class Spider(Spider):
     def searchContentPage(self, key, quick, pg):
         return self.searchContent(key, quick, pg)
 
-    # ========== 播放解析 ==========
-    def playerContent(self, flag, id, vipFlags):
+    def playerContent(self, flag='', id='', vipFlags=None):
         if not id:
             return {'parse': 1, 'playUrl': '', 'url': ''}
 
         url = id
-        # 如果是纯数字（vod_id兜底），返回parse=1
         if url.isdigit():
             return {
                 'parse': 1,
@@ -574,13 +528,10 @@ class Spider(Spider):
                 },
             }
 
-        # 确保是完整URL
         if not url.startswith('http'):
             url = self._url(url)
 
-        # 1. 直链媒体（m3u8/mp4）— 直接返回
         if self._is_direct_media(url):
-            # 解析子m3u8提升兼容性
             if '.m3u8' in url.lower():
                 url = self._resolve_m3u8_child(url, referer=self.host + '/')
             return {
@@ -595,7 +546,6 @@ class Spider(Spider):
                 'contentType': 'application/x-mpegURL' if '.m3u8' in url.lower() else '',
             }
 
-        # 2. 官方源（qq/youku等）— 交给壳子解析
         if self._is_official_source(url):
             return {
                 'parse': 1,
@@ -607,7 +557,6 @@ class Spider(Spider):
                 },
             }
 
-        # 3. 编码URL（co_xxx等）— 无法解码，交给壳子嗅探
         if self._is_encoded_url(url):
             return {
                 'parse': 1,
@@ -619,7 +568,6 @@ class Spider(Spider):
                 },
             }
 
-        # 4. 其他URL — 尝试嗅探
         return {
             'parse': 1,
             'playUrl': '',
@@ -630,7 +578,6 @@ class Spider(Spider):
             },
         }
 
-    # ========== 本地代理 ==========
     def localProxy(self, param):
         try:
             import urllib.parse as up
@@ -655,13 +602,12 @@ class Spider(Spider):
                 'Referer': referer,
             }
 
-            rsp = self.fetch(media_url, headers=headers, timeout=30)
+            rsp = self.fetch(media_url, headers=headers, timeout=10)
             content = rsp.content if hasattr(rsp, 'content') else rsp.text.encode('utf-8')
             ctype = ''
             if hasattr(rsp, 'headers'):
                 ctype = rsp.headers.get('Content-Type', '') or ''
 
-            # m3u8内容处理：改写相对路径为代理URL
             text = ''
             try:
                 text = content.decode('utf-8')
@@ -683,20 +629,17 @@ class Spider(Spider):
         except Exception:
             return [500, 'text/plain', b'proxy error']
 
-    # ========== 可选接口 ==========
     def isVideoFormat(self, url):
         return bool(re.search(r'\.(m3u8|mp4|flv|mkv|avi)(\?|$)', url or '', re.I))
 
     def manualVideoCheck(self):
         return True
 
-    # ========== 清理 ==========
     def destroy(self):
         pass
 
     def close(self):
         self.destroy()
-
 
 if __name__ == '__main__':
     spider = Spider()
@@ -713,13 +656,3 @@ def _with_lrc(self, flag, vid, vip_flags):
             print("加载异常：", e)
     return result
 Spider.playerContent = _with_lrc
-    # 测试首页
-    # print(json.dumps(spider.homeContent(None), ensure_ascii=False, indent=2)[:2000])
-    # 测试分类
-    # print(json.dumps(spider.categoryContent('1', '1', None, None), ensure_ascii=False, indent=2)[:2000])
-    # 测试搜索
-    # print(json.dumps(spider.searchContent('百花杀', False), ensure_ascii=False, indent=2)[:2000])
-    # 测试详情
-    # print(json.dumps(spider.detailContent('57786'), ensure_ascii=False, indent=2)[:3000])
-    # 测试播放
-    # print(json.dumps(spider.playerContent('', 'https://cdn.ryplay11.com/20260709/203099_8393bb05/index.m3u8', ''), ensure_ascii=False, indent=2))

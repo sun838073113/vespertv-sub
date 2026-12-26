@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+                       
 import sys
 import re
 import requests
@@ -12,6 +12,7 @@ class Spider(Spider):
         self.headers = {
             "User-Agent": "Mozilla/5.0 (Linux; Android 11; SAMSUNG SM-G973U) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/87.0.4280.141 Mobile Safari/537.36",
             "Referer": self.host + "/",
+            "Accept-Encoding": "gzip, deflate",
             "Origin": self.host
         }
 
@@ -24,8 +25,9 @@ class Spider(Spider):
     def manualVideoCheck(self):
         return False
 
-    def homeContent(self, filter):
+    def homeContent(self, filter=False):
         return {
+            "list": self.homeVideoContent().get("list", []),
             "class": [
                 {"type_id": "1", "type_name": "电影"},
                 {"type_id": "2", "type_name": "电视剧"},
@@ -38,7 +40,7 @@ class Spider(Spider):
     def homeVideoContent(self):
         return {"list": self.parseList(self.get(self.host + "/"))}
 
-    def categoryContent(self, tid, pg, filter, extend):
+    def categoryContent(self, tid, pg=1, filter=False, extend=""):
         url = self.host + "/ddvodtype/" + str(tid) + ".html" if str(pg) == "1" else self.host + "/ddvodtype/" + str(tid) + "-" + str(pg) + ".html"
         html = self.get(url)
         if not html and str(pg) != "1":
@@ -110,7 +112,7 @@ class Spider(Spider):
             }]
         }
 
-    def searchContent(self, key, quick, pg="1"):
+    def searchContent(self, key, quick=False, pg="1"):
         k = quote(key)
         urls = [
             self.host + "/ddvodsearch/" + k + "-------------.html",
@@ -125,7 +127,7 @@ class Spider(Spider):
                 break
         return {"list": self.parseList(html), "page": int(pg)}
 
-    def playerContent(self, flag, id, vipFlags):
+    def playerContent(self, flag, id, vipFlags=None):
         return {"parse": 1, "url": id, "header": self.headers}
 
     def localProxy(self, param):
@@ -136,7 +138,7 @@ class Spider(Spider):
 
     def get(self, url):
         try:
-            r = requests.get(url, headers=self.headers, timeout=15)
+            r = requests.get(url, headers=self.headers, timeout=10)
             r.encoding = r.apparent_encoding or "utf-8"
             return r.text
         except Exception:

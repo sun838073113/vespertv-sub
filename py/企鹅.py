@@ -1,11 +1,9 @@
-# coding=utf-8
-#!/usr/bin/python
-# 精彩
 import json
 import sys
 import uuid
 import copy
 import traceback
+import requests
 sys.path.append('..')
 from base.spider import Spider
 from pyquery import PyQuery as pq
@@ -44,10 +42,11 @@ class Spider(Spider):
     headers = {
         'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/109.0.5410.0 Safari/537.36',
         'origin': host,
-        'referer': f'{host}/'
+        'referer': f'{host}/',
+        'Accept-Encoding': 'gzip, deflate'
     }
 
-    def homeContent(self, filter):
+    def homeContent(self, filter=False):
         cdata = {
             "电视剧": "100113",
             "电影": "100173",
@@ -65,8 +64,8 @@ class Spider(Spider):
                 'type_name': k,
                 'type_id': cdata[k]
             })
-        
-        # 修复：添加异常处理
+
+
         with ThreadPoolExecutor(max_workers=len(classes)) as executor:
             futures = {executor.submit(self.get_filter_data, item['type_id']): item['type_id'] for item in classes}
             for future in as_completed(futures):
@@ -77,7 +76,7 @@ class Spider(Spider):
                         continue
                     filter_dict = {}
                     try:
-                        # 安全获取嵌套数据
+
                         module_list = data['data']['module_list_datas']
                         if not module_list:
                             continue
@@ -88,7 +87,7 @@ class Spider(Spider):
                         if not module_datas:
                             continue
                         item_lists = module_datas[-1].get('item_data_lists', {}).get('item_datas', [])
-                        
+
                         for item in item_lists:
                             if not item.get('item_params', {}).get('index_item_key'):
                                 continue
@@ -111,9 +110,13 @@ class Spider(Spider):
                 except Exception as e:
                     print(f"获取分类 {cid} 筛选失败: {str(e)}")
                     continue
-                    
+
         result['class'] = classes
         result['filters'] = filters
+        try:
+            result['list'] = self.homeVideoContent().get('list', [])[:30]
+        except Exception:
+            result['list'] = []
         return result
 
     def homeVideoContent(self):
@@ -136,7 +139,7 @@ class Spider(Spider):
                     except json.JSONDecodeError as e:
                         print(f"JSON解析错误: {str(e)}")
                         return {'list': []}
-                        
+
                     channels_map = sd.get('storeModulesData', {}).get('channelsModulesMap', {})
                     choice_data = channels_map.get('choice', {})
                     if choice_data and choice_data.get('cardListData'):
@@ -145,7 +148,7 @@ class Spider(Spider):
                                 for it in its['children_list']['list']['cards']:
                                     if it and it.get('params'):
                                         p = it['params']
-                                        # 安全解析JSON标签
+
                                         tag = {}
                                         try:
                                             tag_str = p.get('uni_imgtag') or p.get('imgtag', '{}')
@@ -153,24 +156,25 @@ class Spider(Spider):
                                                 tag = json.loads(tag_str)
                                         except (json.JSONDecodeError, TypeError):
                                             tag = {}
-                                            
+
                                         id = it.get('id') or p.get('cid')
                                         name = p.get('mz_title') or p.get('title')
                                         if name and id and 'http' not in str(id):
                                             vlist.append({
-                                                'vod_id': id,
+                                                'vod_id': str(id),
                                                 'vod_name': name,
-                                                'vod_pic': p.get('image_url'),
+                                                'vod_pic': p.get('image_url') or '',
                                                 'vod_year': tag.get('tag_2', {}).get('text', ''),
                                                 'vod_remarks': tag.get('tag_4', {}).get('text', '')
                                             })
         except Exception as e:
             print(f"首页内容获取失败: {str(e)}")
             traceback.print_exc()
-            
+
         return {'list': vlist}
 
-    def categoryContent(self, tid, pg, filter, extend):
+    def categoryContent(self, tid, pg='1', filter=False, extend=None):
+        extend = extend or {}
         result = {}
         params = {
             "sort": extend.get('sort', '75'),
@@ -187,29 +191,29 @@ class Spider(Spider):
             self.body = self.dbody.copy()
         self.body['page_params']['channel_id'] = tid
         self.body['page_params']['filter_params'] = self.josn_to_params(params)
-        
+
         try:
-            response = self.post(
+            response = requests.post(
                 f'{self.apihost}/trpc.universal_backend_service.page_server_rpc.PageServer/GetPageData?video_appid=1000005&vplatform=2&vversion_name=8.9.10&new_mark_label_enabled=1',
-                json=self.body, headers=self.headers)
+                json=self.body, headers=self.headers, timeout=8)
             data = response.json()
         except Exception as e:
             print(f"分类请求失败: {str(e)}")
             return {'list': [], 'page': pg, 'pagecount': 0, 'limit': 90, 'total': 0}
-            
+
         ndata = data.get('data', {})
         if not ndata:
             return {'list': [], 'page': pg, 'pagecount': 0, 'limit': 90, 'total': 0}
-            
+
         if ndata.get('has_next_page'):
             result['pagecount'] = 9999
             self.body['page_context'] = ndata.get('next_page_context', '')
         else:
             result['pagecount'] = int(pg)
-            
+
         vlist = []
         try:
-            # 安全获取列表数据
+
             module_list = ndata.get('module_list_datas', [])
             if module_list and module_list[-1].get('module_datas'):
                 item_datas = module_list[-1]['module_datas'][-1].get('item_data_lists', {}).get('item_datas', [])
@@ -224,29 +228,29 @@ class Spider(Spider):
                                 tag = json.loads(tag_str)
                         except (json.JSONDecodeError, TypeError):
                             tag = {}
-                            
+
                         name = p.get('mz_title') or p.get('title')
                         pic = p.get('new_pic_hz') or p.get('new_pic_vt')
                         vlist.append({
-                            'vod_id': id,
+                            'vod_id': str(id),
                             'vod_name': name,
-                            'vod_pic': pic,
+                            'vod_pic': pic or '',
                             'vod_year': tag.get('tag_2', {}).get('text', ''),
                             'vod_remarks': tag.get('tag_4', {}).get('text', '')
                         })
         except (IndexError, KeyError, TypeError) as e:
             print(f"解析分类数据失败: {str(e)}")
-            
+
         result['list'] = vlist
         result['page'] = pg
         result['limit'] = 90
         result['total'] = 999999
         return result
 
-    def detailContent(self, ids):
+    def detailContent(self, ids=None):
         if not ids:
             return self.handle_exception(None, "Empty ids")
-            
+
         vbody = {
             "page_params": {
                 "req_from": "web",
@@ -278,17 +282,17 @@ class Spider(Spider):
 
         vdata = {}
         data = {}
-        
-        # 修复：添加异常处理
+
+
         with ThreadPoolExecutor(max_workers=2) as executor:
             future_detail = executor.submit(self.get_vdata, vbody)
             future_episodes = executor.submit(self.get_vdata, body)
-            
+
             try:
                 vdata = future_detail.result()
             except Exception as e:
                 print(f"获取详情失败: {str(e)}")
-                
+
             try:
                 data = future_episodes.result()
             except Exception as e:
@@ -299,54 +303,56 @@ class Spider(Spider):
             return self.handle_exception(None, "No pdata available")
 
         try:
-            # 安全获取演员列表
+
             actors = []
             try:
                 star_list = vdata.get('data', {}).get('module_list_datas', [{}])[0].get('module_datas', [{}])[0].get('item_data_lists', {}).get('item_datas', [{}])[0].get('sub_items', {}).get('star_list', {}).get('item_datas', [])
                 actors = [star.get('item_params', {}).get('name', '') for star in star_list if star.get('item_params', {}).get('name')]
             except (IndexError, KeyError, AttributeError):
                 pass
-                
+
             names = ['腾讯视频', '预告片']
             plist, ylist = self.process_pdata(pdata, ids)
             if not plist:
                 names = [n for n in names if n != '腾讯视频']
             if not ylist:
                 names = [n for n in names if n != '预告片']
-                
+
             vod = self.build_vod(vdata, actors, plist, ylist, names)
+            vod['vod_id'] = str(ids[0])
+            vod.setdefault('vod_pic', '')
             return {'list': [vod]}
         except Exception as e:
             return self.handle_exception(e, "Error processing detail")
 
-    def searchContent(self, key, quick, pg="1"):
+    def searchContent(self, key, quick=False, pg="1"):
         body = {
-            "version": "24072901", 
-            "clientType": 1, 
-            "filterValue": "", 
-            "uuid": str(uuid.uuid4()), 
+            "version": "24072901",
+            "clientType": 1,
+            "filterValue": "",
+            "uuid": str(uuid.uuid4()),
             "retry": 0,
-            "query": key, 
-            "pagenum": int(pg) - 1, 
-            "pagesize": 30, 
-            "queryFrom": 0, 
+            "query": key,
+            "pagenum": int(pg) - 1,
+            "pagesize": 30,
+            "queryFrom": 0,
             "searchDatakey": "",
-            "transInfo": "", 
-            "isneedQc": True, 
-            "preQid": "", 
+            "transInfo": "",
+            "isneedQc": True,
+            "preQid": "",
             "adClientInfo": "",
             "extraInfo": {"isNewMarkLabel": "1", "multi_terminal_pc": "1"}
         }
-        
+
         try:
-            response = self.post(
+            response = requests.post(
                 f'{self.apihost}/trpc.videosearch.mobile_search.MultiTerminalSearch/MbSearch?vplatform=2',
-                json=body, headers=self.headers)
+                json=body, headers=self.headers, timeout=8)
             data = response.json()
         except Exception as e:
             print(f"搜索请求失败: {str(e)}")
             return {'list': [], 'page': pg}
-            
+
         vlist = []
         try:
             area_box_list = data.get('data', {}).get('areaBoxList', [])
@@ -360,49 +366,49 @@ class Spider(Spider):
                                 tag = json.loads(img_tag)
                             except json.JSONDecodeError:
                                 tag = {}
-                                
+
                         pic = k.get('videoInfo', {}).get('imgUrl', '')
                         vlist.append({
-                            'vod_id': k['doc']['id'],
+                            'vod_id': str(k['doc']['id']),
                             'vod_name': k.get('videoInfo', {}).get('title', ''),
-                            'vod_pic': pic,
+                            'vod_pic': pic or '',
                             'vod_year': tag.get('tag_2', {}).get('text', ''),
                             'vod_remarks': tag.get('tag_4', {}).get('text', '')
                         })
         except (IndexError, KeyError, TypeError) as e:
             print(f"解析搜索结果失败: {str(e)}")
-            
+
         return {'list': vlist, 'page': pg}
 
-    def playerContent(self, flag, id, vipFlags):
+    def playerContent(self, flag='', id='', vipFlags=None):
         ids = id.split('@')
         if len(ids) < 2:
             return {'parse': 0, 'url': '', 'header': ''}
         url = f"{self.host}/x/cover/{ids[0]}/{ids[1]}.html"
         parse_url = f"https://jx.xmflv.com/?url={url}"
         return {'parse': 1, 'url': parse_url, 'header': ''}
-        
+
     def localProxy(self, param):
         pass
 
     def gethtml(self, url):
         try:
-            rsp = self.fetch(url, headers=self.headers)
+            rsp = requests.get(url, headers=self.headers, timeout=5)
             text = self.cleanText(rsp.text)
-            # 修复：确保传入字符串给PyQuery
+
             return pq(text)
         except Exception as e:
             print(f"获取HTML失败 {url}: {str(e)}")
-            # 返回空的PyQuery对象避免崩溃
+
             return pq('<html></html>')
 
     def get_filter_data(self, cid):
         try:
             hbody = self.dbody.copy()
             hbody['page_params']['channel_id'] = cid
-            response = self.post(
+            response = requests.post(
                 f'{self.apihost}/trpc.universal_backend_service.page_server_rpc.PageServer/GetPageData?video_appid=1000005&vplatform=2&vversion_name=8.9.10&new_mark_label_enabled=1',
-                json=hbody, headers=self.headers)
+                json=hbody, headers=self.headers, timeout=5)
             return cid, response.json()
         except Exception as e:
             print(f"获取筛选数据失败 {cid}: {str(e)}")
@@ -410,9 +416,9 @@ class Spider(Spider):
 
     def get_vdata(self, body):
         try:
-            vdata = self.post(
+            vdata = requests.post(
                 f'{self.apihost}/trpc.universal_backend_service.page_server_rpc.PageServer/GetPageData?video_appid=3000010&vplatform=2&vversion_name=8.2.96',
-                json=body, headers=self.headers
+                json=body, headers=self.headers, timeout=8
             ).json()
             return vdata
         except Exception as e:
@@ -424,7 +430,7 @@ class Spider(Spider):
         ylist = []
         if not pdata:
             return plist, ylist
-            
+
         for k in pdata:
             if k.get('item_id'):
                 try:
@@ -443,13 +449,13 @@ class Spider(Spider):
             d = vdata['data']['module_list_datas'][0]['module_datas'][0]['item_data_lists']['item_datas'][0]['item_params']
         except (KeyError, IndexError):
             d = {}
-            
+
         urls = []
         if plist:
             urls.append('#'.join(plist))
         if ylist:
             urls.append('#'.join(ylist))
-            
+
         vod = {
             'type_name': d.get('sub_genre', ''),
             'vod_name': d.get('title', ''),
@@ -473,13 +479,13 @@ class Spider(Spider):
         try:
             pdata = data['data']['module_list_datas'][-1]['module_datas'][-1]['item_data_lists']['item_datas']
             tabs = data['data']['module_list_datas'][-1]['module_datas'][-1]['module_params'].get('tabs')
-            
+
             if tabs:
                 try:
                     tabs = json.loads(tabs)
                 except json.JSONDecodeError:
                     tabs = []
-                    
+
                 if len(tabs) > 1:
                     remaining_tabs = tabs[1:]
                     task_queue = []
@@ -487,7 +493,7 @@ class Spider(Spider):
                         nbody = copy.deepcopy(body)
                         nbody['page_params']['page_context'] = tab.get('page_context', '')
                         task_queue.append(nbody)
-                        
+
                     with ThreadPoolExecutor(max_workers=min(10, len(task_queue))) as executor:
                         future_map = {executor.submit(self.get_vdata, task): idx for idx, task in enumerate(task_queue)}
                         results = [None] * len(task_queue)
@@ -497,7 +503,7 @@ class Spider(Spider):
                                 results[idx] = future.result()
                             except Exception as e:
                                 print(f"获取标签页 {idx} 失败: {str(e)}")
-                                
+
                         for result in results:
                             if result and isinstance(result, dict):
                                 try:
