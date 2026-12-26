@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-# by @嗷呜
 import json
 import sys
 import time
@@ -17,17 +15,19 @@ class Spider(Spider):
         self.session = requests.Session()
         self.session.headers.update(self.headers)
         self.session.cookies.update(self.cookie)
-        self.get_ctoken()
-        pass
+        try:
+            self.get_ctoken()
+        except Exception:
+            pass
 
     def getName(self):
-        pass
+        return '优酷视频'
 
     def isVideoFormat(self, url):
-        pass
+        return any(x in str(url).lower() for x in ['.m3u8','.mp4'])
 
     def manualVideoCheck(self):
-        pass
+        return False
 
     def destroy(self):
         pass
@@ -42,7 +42,8 @@ class Spider(Spider):
 
     headers = {
         'User-Agent': 'Mozilla/5.0 (; Windows 10.0.26100.3194_64 ) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/93.0.4577.82 Electron/14.2.0 Safari/537.36 Node/14.17.0 YoukuDesktop/9.2.60 UOSYouku (2.0.1)-Electron(UTDID ZYmGMAAAACkDAMU8hbiMmYdd;CHANNEL official;ZREAL 0;BTYPE TM2013;BRAND TIMI;BUILDVER 9.2.60.1001)',
-        'Referer': f'{host}/'
+        'Referer': f'{host}/',
+        'Accept-Encoding': 'gzip, deflate'
     }
 
     cookie={
@@ -59,7 +60,7 @@ class Spider(Spider):
       "tfstk": "gZbiib4JpG-6DqW-B98_2rwPuFrd1fTXQt3vHEp4YpJIBA3OgrWcwOi90RTOo9XVQ5tAM5NcK_CP6Ep97K2ce1XDc59v3KXAgGFLyzC11ET2n8U8yoyib67M3xL25e8gS8pbyzC1_ET4e8URWTsSnHv2uh8VTeJBgEuN3d-ELQAWuKWV36PHGpJ2uEWVTxvicLX1ewyUXYSekxMf-CxMEqpnoqVvshvP_pABOwvXjL5wKqeulm52np_zpkfCDGW9Ot4uKFIRwZtP7vP9_gfAr3KEpDWXSIfWRay-DHIc_Z-hAzkD1i5Ooi5LZ0O5YO_1mUc476YMI3R6xzucUnRlNe_zemKdm172xMwr2L7CTgIkbvndhFAVh3_YFV9Ng__52U4SQKIdZZjc4diE4EUxlFrfKmiXbBOHeP72v7sAahuTtWm78hRB1yV3tmg9bBOEhWVnq5KwOBL5."
     }
 
-    def homeContent(self, filter):
+    def homeContent(self, filter=False):
         result = {}
         categories = ["电视剧", "电影", "综艺", "动漫", "少儿", "纪录片", "文化", "亲子", "教育", "搞笑", "生活",
                       "体育", "音乐", "游戏"]
@@ -83,6 +84,7 @@ class Spider(Spider):
 
         result['class'] = classes
         result['filters'] = filters
+        result['list'] = self.homeVideoContent().get('list', [])
         return result
 
     def homeVideoContent(self):
@@ -107,7 +109,8 @@ class Spider(Spider):
             print(f"处理主页视频数据时出错: {str(e)}")
             return {'list': []}
 
-    def categoryContent(self, tid, pg, filter, extend):
+    def categoryContent(self, tid, pg="1", filter=False, extend=None):
+        extend = extend or {}
         result = {}
         vlist = []
         result['page'] = pg
@@ -115,11 +118,17 @@ class Spider(Spider):
         result['total'] = 999999
         pagecount = 9999
         params = {'type': tid}
-        id = self.typeid[tid]
+        id = getattr(self, 'typeid', {}).get(tid, '')
         params.update(extend)
-        if pg == '1':
-            id=self.cf(params)
-        data=self.session.get(f'{self.host}/category/data?session={id}&params={quote(json.dumps(params))}&pageNo={pg}').json()
+        if str(pg) == '1' or not id:
+            try:
+                id=self.cf(params)
+            except Exception:
+                id=''
+        try:
+            data=self.session.get(f'{self.host}/category/data?session={id}&params={quote(json.dumps(params))}&pageNo={pg}', timeout=8).json()
+        except Exception:
+            result['list']=[]; result['pagecount']=pg; return result
         try:
             data=data['data']['filterData']
             for i in data['listData']:
@@ -138,9 +147,9 @@ class Spider(Spider):
         result['pagecount'] = pagecount
         return result
 
-    def detailContent(self, ids):
+    def detailContent(self, ids=None):
         try:
-            data=self.session.get(f'{self.ihost}/v_getvideo_info/?showId={ids[0]}').json()
+            data=self.session.get(f'{self.ihost}/v_getvideo_info/?showId={ids[0]}', timeout=8).json()
             v=data['data']
             vod = {
                 'type_name': v.get('showVideotype'),
@@ -185,8 +194,11 @@ class Spider(Spider):
             print(e)
             return {'list': [{'vod_play_from': '哎呀翻车啦', 'vod_play_url': f'呜呜呜${self.host}'}]}
 
-    def searchContent(self, key, quick, pg="1"):
-        data=self.session.get(f'{self.shost}/api/search?pg={pg}&keyword={key}').json()
+    def searchContent(self, key, quick=False, pg="1"):
+        try:
+            data=self.session.get(f'{self.shost}/api/search?pg={pg}&keyword={quote(str(key))}', timeout=8).json()
+        except Exception:
+            return {'list': [], 'page': pg}
         vlist = []
         for i in data['pageComponentList']:
             if i.get('commonData') and (i['commonData'].get('showId') or i['commonData'].get('realShowId')):
@@ -200,14 +212,14 @@ class Spider(Spider):
                     })
         return {'list': vlist, 'page': pg}
 
-    def playerContent(self, flag, id, vipFlags):
-        return  {'jx':1,'parse': 1, 'url': f"{self.ihost}/video?vid={id}", 'header': ''}
+    def playerContent(self, flag, id, vipFlags=None):
+        return {'jx': 1, 'parse': 1, 'url': f"{self.ihost}/video?vid={id}", 'header': {'Referer': self.host + '/', 'User-Agent': self.headers['User-Agent']}}
 
-    def localProxy(self, param):
-        pass
+    def localProxy(self, param=None):
+        return [404, 'text/plain', '']
 
     def cf(self,params,b=False):
-        response = self.session.get(f'{self.host}/category/data?params={quote(json.dumps(params))}&optionRefresh=1&pageNo=1').json()
+        response = self.session.get(f'{self.host}/category/data?params={quote(json.dumps(params))}&optionRefresh=1&pageNo=1', timeout=8).json()
         data=response['data']['filterData']
         session=quote(json.dumps(data['session']))
         if b:
@@ -253,7 +265,7 @@ class Spider(Spider):
         return result
 
     def get_ctoken(self):
-        data=self.session.get(f'{self.h5host}/h5/mtop.ykrec.recommendservice.recommend/1.0/?jsv=2.6.1&appKey=24679788')
+        data=self.session.get(f'{self.h5host}/h5/mtop.ykrec.recommendservice.recommend/1.0/?jsv=2.6.1&appKey=24679788', timeout=8)
 
     def md5(self,t,text):
         h = MD5.new()
@@ -271,7 +283,7 @@ class Spider(Spider):
             'sign': self.md5(t, data),
             'data': data
         }
-        response = self.session.get(url, params=jsdata)
+        response = self.session.get(url, params=jsdata, timeout=8)
         if '令牌过期' in response.text:
             if recursion_count >= max_recursion:
                 raise Exception("达到最大递归次数，无法继续请求")

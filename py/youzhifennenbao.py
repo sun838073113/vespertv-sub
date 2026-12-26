@@ -1,6 +1,3 @@
-# -*- coding: utf-8 -*-
-# TVBox爬虫 - 优质粉嫩鲍
-# 目标：https://fcy.yzfnb8.lat/yzfnb/
 
 import re
 import json
@@ -11,7 +8,7 @@ import requests
 
 class Spider(Spider):
     def __init__(self):
-        self.host = "https://fcy.yzfnb8.lat/cn/home/web/"
+        self.host = "https://rku.yzfnb8.pics/cn/home/web/"
         self.session = requests.Session()
         self.session.headers.update({
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
@@ -28,12 +25,7 @@ class Spider(Spider):
         }
 
     def init(self, extend=""):
-        try:
-            config = json.loads(extend) if extend else {}
-            if config.get("proxy"):
-                self.session.proxies = {"http": config["proxy"], "https": config["proxy"]}
-        except:
-            pass
+        pass
 
     def getName(self):
         return "优质粉嫩鲍"
@@ -53,7 +45,7 @@ class Spider(Spider):
             return "https:" + url
         return urllib.parse.urljoin(self.host, url)
 
-    def _fetch(self, url, timeout=15):
+    def _fetch(self, url, timeout=8):
         try:
             resp = self.session.get(url, timeout=timeout)
             resp.encoding = "utf-8"
@@ -71,7 +63,7 @@ class Spider(Spider):
                     {"n": "时间", "v": "time"}, {"n": "人气", "v": "hits"}
                 ]}
             ]
-        return {"class": classes, "filters": filters}
+        return {"class": classes, "filters": filters, "list": self.categoryContent("24", "1", False, {}).get("list", [])}
 
     def homeVideoContent(self):
         return self.categoryContent("20", "1", False, {})
@@ -183,7 +175,7 @@ class Spider(Spider):
 
     def detailContent(self, ids):
         try:
-            vod_id = ids[0]
+            vod_id = str(ids[0]) if ids else ""
             url = f"{self.host}index.php/vod/play/id/{vod_id}/sid/1/nid/1.html"
             html = self._fetch(url)
 
@@ -263,7 +255,7 @@ class Spider(Spider):
                 "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
                 "Referer": self.host
             }
-            return {"parse": 0, "url": id, "header": json.dumps(headers)}
+            return {"parse": 0, "url": id, "header": headers}
         except Exception:
             return {"parse": 0, "url": id, "header": {}}
 

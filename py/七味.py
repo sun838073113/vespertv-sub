@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+                       
 import re
 import ssl
 import json
@@ -18,7 +18,6 @@ from base.spider import Spider as BaseSpider
 
 urllib3.disable_warnings()
 
-
 class SSLAdapter(HTTPAdapter):
     def init_poolmanager(self, connections, maxsize, block=False, **kwargs):
         ctx = ssl.create_default_context()
@@ -34,14 +33,17 @@ class SSLAdapter(HTTPAdapter):
         kwargs["ssl_context"] = ctx
         return super().proxy_manager_for(proxy, **kwargs)
 
-
 class Spider(BaseSpider):
     hosts = [
+        "https://www.qmp4.com",
+        "https://www.gmp4.com",
+        "https://www.75mkv.com",
+        "https://www.75dvd.com",
+        "https://www.75film.com",
+        "https://www.75dyw.com",
         "https://www.qwmkv.com",
         "https://www.qwnull.com",
-        "https://www.qwfilm.com",
-        "https://www.qnmp4.com",
-        "https://www.qn63.com"
+        "https://www.qwfilm.com"
     ]
     host = hosts[0]
 
@@ -59,14 +61,14 @@ class Spider(BaseSpider):
     KEYWORDS = ["杜比", "dolby", "原盘", "高码", "remux", "蓝光", "hdr10+", "hdr10", "hdr", "4k", "2160p", "uhd"]
 
     QUARK_CHECK_LIMIT = 100
-    CHECK_TIME_BUDGET = 12.0  # 检测最多12秒
+    CHECK_TIME_BUDGET = 12.0           
 
     def getName(self):
         return "七味-最终稳定版(含大屏分组排序+防串位修复)"
 
     def init(self, extend=""):
         self.session = requests.Session()
-        adapter = SSLAdapter(max_retries=2)
+        adapter = SSLAdapter(max_retries=0)
         self.session.mount("http://", adapter)
         self.session.mount("https://", adapter)
         self.session.verify = False
@@ -94,11 +96,11 @@ class Spider(BaseSpider):
         except:
             pass
 
-    # ---------------- utils ----------------
+                                             
     def _probe_host(self):
-        for h in self.hosts:
+        for h in self.hosts[:5]:
             try:
-                r = self.session.get(h + "/", timeout=6, headers=self.headers, verify=False)
+                r = self.session.get(h + "/", timeout=2, headers=self.headers, verify=False)
                 if r.status_code == 200:
                     self.host = h
                     return
@@ -125,7 +127,7 @@ class Spider(BaseSpider):
             return path
         return urljoin(host.rstrip("/") + "/", path.lstrip("/"))
 
-    def _fetch(self, url, timeout=10):
+    def _fetch(self, url, timeout=6):
         tries = [self._full_url(url)]
         if isinstance(url, str) and not url.startswith(("http://", "https://", "magnet:?")):
             for h in self.hosts:
@@ -133,7 +135,7 @@ class Spider(BaseSpider):
                 if u not in tries:
                     tries.append(u)
 
-        for u in tries:
+        for u in tries[:3]:
             try:
                 h = dict(self.headers)
                 h["Referer"] = self.host + "/"
@@ -149,7 +151,7 @@ class Spider(BaseSpider):
                 continue
         return None
 
-    def _pq(self, url, timeout=10):
+    def _pq(self, url, timeout=6):
         r = self._fetch(url, timeout=timeout)
         return pq(r.text if r else "")
 
@@ -293,7 +295,7 @@ class Spider(BaseSpider):
             return self._full_url_by_host(h, rid)
         return f"{h}/mv/{rid}.html" if rid else ""
 
-    # ---------------- only check quark/115 ----------------
+                                                            
     def _check_pan_valid(self, url, provider, timeout=3):
         if not url:
             return False
@@ -314,27 +316,31 @@ class Spider(BaseSpider):
         except:
             return False
 
-    # ---------------- home ----------------
-    def homeContent(self, filter):
+                                            
+    def homeContent(self, filter=False):
         classes = [
-            {"type_name": "大陆电影", "type_id": "https://www.qwmkv.com/ms/1-大陆-time---------.html"},
-            {"type_name": "大陆剧集", "type_id": "https://www.qwmkv.com/ms/2-大陆-time---------.html"},
-            {"type_name": "大陆综艺", "type_id": "https://www.qwmkv.com/ms/3-大陆-time---------.html"},
-            {"type_name": "大陆动漫", "type_id": "https://www.qwmkv.com/ms/4-大陆-time---------.html"},
+            {"type_name": "大陆电影", "type_id": "/ms/1-大陆-time---------.html"},
+            {"type_name": "大陆剧集", "type_id": "/ms/2-大陆-time---------.html"},
+            {"type_name": "大陆综艺", "type_id": "/ms/3-大陆-time---------.html"},
+            {"type_name": "大陆动漫", "type_id": "/ms/4-大陆-time---------.html"},
             {"type_name": "电影", "type_id": "/vt/1.html"},
             {"type_name": "综艺", "type_id": "/vt/3.html"},
             {"type_name": "剧集", "type_id": "/vt/2.html"},
             {"type_name": "动漫", "type_id": "/vt/4.html"},
             {"type_name": "短剧", "type_id": "/vt/30.html"},
         ]
-        return {"class": classes}
+        try:
+            vids = self.homeVideoContent().get("list", [])
+        except Exception:
+            vids = []
+        return {"class": classes, "list": vids}
 
     def homeVideoContent(self):
         doc = self._pq(self.host + "/")
         videos = self._extract_video_list(doc)
         return {"list": videos, "page": 1, "pagecount": 1, "limit": len(videos), "total": len(videos)}
 
-    # ---------------- category ----------------
+                                                
     def _build_category_url(self, tid, pg, fdict):
         if isinstance(tid, str) and tid.startswith(("http://", "https://")):
             if pg <= 1:
@@ -364,7 +370,7 @@ class Spider(BaseSpider):
         base = f"{self.host}/ms/{mid}-" + "-".join(fields)
         return base + ".html" if pg <= 1 else base + f"-{pg}.html"
 
-    def categoryContent(self, tid, pg, filter, extend):
+    def categoryContent(self, tid, pg, filter=False, extend=None):
         pg = int(pg) if str(pg).isdigit() else 1
         fdict = extend if isinstance(extend, dict) else {}
         url = self._build_category_url(tid, pg, fdict)
@@ -393,7 +399,7 @@ class Spider(BaseSpider):
             "total": max(page_count, pg) * 30
         }
 
-    # ---------------- detail ----------------
+                                              
     def detailContent(self, ids):
         try:
             vod_id = ids[0] if isinstance(ids, list) and ids else ids
@@ -402,7 +408,7 @@ class Spider(BaseSpider):
             doc = self._pq(vod_id)
             raw = doc.html() or ""
 
-            # 1. 抓取基本影视信息
+                         
             title = self._clean_text(doc("h1").eq(0).text())
             if not title:
                 tt = self._clean_text(doc("title").text())
@@ -434,8 +440,8 @@ class Spider(BaseSpider):
                 doc(".content").text()
             )
 
-            # =====【优化修复】2. 多线路合并遍历抓取在线资源（彻底杜绝选择器冲突覆盖） =====
-            online_routes = {}  # 格式: {"在线线路1": ["第1集$payload", "第2集$payload"]}
+                                                            
+            online_routes = {}                                                 
             player_uls = doc("div#url .bd ul.player, ul.player")
             line_no = 1
             for ul_node in player_uls.items():
@@ -457,7 +463,7 @@ class Spider(BaseSpider):
                     online_routes[route_name] = episodes
                     line_no += 1
 
-            # ===== 3. 规整网盘与磁力资源链接 =====
+                                        
             pan_resources = []
             magnet_raw = []
             seen_pan = set()
@@ -496,7 +502,7 @@ class Spider(BaseSpider):
             for m in re.finditer(r"magnet:\?[^\s\"'<>]+", raw, re.I):
                 magnet_raw.append((html.unescape(m.group(0)), "磁力资源"))
 
-            # 磁力资源精简去重并打分排序
+                           
             magnet_unified = []
             btih_seen = set()
             for u, n in magnet_raw:
@@ -514,7 +520,7 @@ class Spider(BaseSpider):
                 })
             magnet_unified.sort(key=lambda x: -self._score_name(x.get("name", "")))
 
-            # ===== 4. 网盘有效性探针（保持原有超时/计数策略） =====
+                                                 
             check_begin = time.monotonic()
             quark_checked = 0
             valid_pan = []
@@ -540,7 +546,7 @@ class Spider(BaseSpider):
                 else:
                     valid_pan.append(p)
 
-            # =====【功能修复】5. 网盘资源渠道完全独立隔离，防止错乱混杂 =====
+                                                     
             pan_routes = {
                 "quark": {"name": "🟢夸克网盘", "list": []},
                 "ali": {"name": "☁️阿里云盘", "list": []},
@@ -562,11 +568,11 @@ class Spider(BaseSpider):
                 payload = self._b64e({"type": "pan", "url": r["url"], "pic": cover})
                 pan_routes[prov]["list"].append(f"{ep_name}${payload}")
 
-            # =====【核心修复】6. 按标准大屏壳子1:1规则完美有序组装，防串位 =====
+                                                        
             play_from = []
             play_url = []
 
-            # 分支 A：写入网盘分类线路（依照预设的网盘体验优先级高低呈现）
+                                             
             drive_order = ["quark", "ali", "115", "baidu", "uc", "xunlei", "189", "pan123", "other"]
             for d_key in drive_order:
                 route_info = pan_routes[d_key]
@@ -574,7 +580,7 @@ class Spider(BaseSpider):
                     play_from.append(route_info["name"])
                     play_url.append("#".join(route_info["list"]))
 
-            # 分支 B：写入磁力解析相关线路（保持互相隔离）
+                                     
             if magnet_unified:
                 lines_115 = []
                 lines_play = []
@@ -586,24 +592,24 @@ class Spider(BaseSpider):
                     lines_115.append(f"{nm}${encoded_mag}")
                     lines_play.append(f"{nm}${p_payload}")
 
-                # 独立线路一：115离线专用线
+                                
                 play_from.append("📥115云下载")
                 play_url.append("#".join(lines_115))
                 
-                # 独立一条空白ACK确认交互线
+                                
                 play_from.append("0")
                 play_url.append("已提交请到115离线任务查看$__ACK__")
                 
-                # 独立线路二：自带流播或通过本地壳嗅探弹磁力
+                                       
                 play_from.append("🧲磁力播放")
                 play_url.append("#".join(lines_play))
 
-            # 分支 C：写入在线直连/网页采集线路
+                                
             for r_name, r_eps in online_routes.items():
                 play_from.append(r_name)
                 play_url.append("#".join(r_eps))
 
-            # ===== 当前站搜索入口 =====
+                                 
             try:
                 search_payload = self._b64e({
                     "type": "search",
@@ -616,12 +622,12 @@ class Spider(BaseSpider):
             except Exception as e:
                 print(f"search line add error: {e}")
 
-            # 兜底处理
+                  
             if not play_from:
                 play_from.append("🌐原网页查看")
                 play_url.append(f"点击跳转原详情页${self._b64e({'type': 'web', 'url': vod_id, 'pic': cover})}")
 
-            # 7. 构建标准影视输出字典
+                           
             vod = {
                 "vod_id": vod_id,
                 "vod_name": self._clean_name(title, 100),
@@ -635,7 +641,7 @@ class Spider(BaseSpider):
             print(f"detailContent error: {e}")
             return {"list": []}
 
-    # ---------------- player ----------------
+                                              
     def _parse_py_page(self, py_url):
         r = self._fetch(py_url, timeout=10)
         if not r:
@@ -753,7 +759,7 @@ class Spider(BaseSpider):
         except Exception as e:
             print(f"115离线网络异常: {e}")
 
-    def playerContent(self, flag, id, vipFlags):
+    def playerContent(self, flag, id, vipFlags=None):
         if flag == "0" or id == "__ACK__":
             return self._return_ack_video()
 
@@ -841,15 +847,15 @@ class Spider(BaseSpider):
 
         return {"parse": 1, "url": url, "pic": pic, "poster": pic}
 
-    # ---------------- search ----------------
-    def searchContent(self, key, quick, pg="1"):
+                                              
+    def searchContent(self, key, quick=False, pg="1"):
         pg = int(pg) if str(pg).isdigit() else 1
         wd = quote(key)
 
-        for h in self.hosts:
+        for h in self.hosts[:2]:
             suggest_api = f"{h}/index.php/ajax/suggest?mid=1&limit=20&wd={wd}"
             try:
-                r = self.session.get(suggest_api, timeout=8, headers=self.headers, verify=False)
+                r = self.session.get(suggest_api, timeout=5, headers=self.headers, verify=False)
                 txt = r.text or ""
                 if not self._is_verify_page(txt) and r.status_code == 200:
                     data = r.json()
@@ -895,7 +901,7 @@ class Spider(BaseSpider):
             ]
             for api in api_list:
                 try:
-                    r = self.session.get(api, timeout=8, headers=self.headers, verify=False)
+                    r = self.session.get(api, timeout=5, headers=self.headers, verify=False)
                     txt = r.text or ""
                     if self._is_verify_page(txt):
                         continue

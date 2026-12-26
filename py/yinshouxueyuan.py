@@ -1,7 +1,3 @@
-# -*- coding: utf-8 -*-
-"""淫兽穴院 Spider
-实测结构：/y.php?class=分类&page=页码，详情 ?detail=ID，播放地址在详情页 HlsJsPlayer 配置中。
-"""
 import json
 import re
 import html as _html
@@ -77,7 +73,6 @@ def _parse_extend(extend):
 
 
 def _extract_items(source, host):
-    """解析站点真实列表卡片，避免把底部推荐链接当成视频。"""
     result = []
     pattern = re.compile(
         r'<a\s+[^>]*class=["\'][^"\']*\bitem_a\b[^"\']*["\'][^>]*'
@@ -131,12 +126,13 @@ class Spider:
     def __init__(self):
         self.host = "https://xn--b4w04e.ysxysp.buzz"
         self.name = "淫兽穴院"
-        self.timeout = 20
+        self.timeout = 10
         self.verify = False
         self.headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36",
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
             "Accept-Language": "zh-CN,zh;q=0.9",
+            "Accept-Encoding": "gzip, deflate",
             "Referer": self.host + "/y.php",
         }
         self.session = requests.Session() if requests else None
@@ -159,7 +155,7 @@ class Spider:
         referer = str(cfg.get("referer") or cfg.get("Referer") or "").strip()
         self.headers["Referer"] = referer if referer.startswith(("http://", "https://")) else self.host + "/y.php"
         try:
-            self.timeout = max(3, int(cfg.get("timeout", self.timeout)))
+            self.timeout = min(10, max(3, int(cfg.get("timeout", self.timeout))))
         except (ValueError, TypeError):
             pass
         if self.session:
@@ -170,7 +166,13 @@ class Spider:
         return self.name
 
     def homeContent(self, filter=None):
+        home_list = []
+        try:
+            home_list = self.categoryContent("", 1, {}, {}).get("list", [])
+        except Exception:
+            home_list = []
         return {
+            "list": home_list,
             "class": [
                 {"type_name": "国产", "type_id": "1050"},
                 {"type_name": "无码", "type_id": "1051"},
@@ -224,7 +226,7 @@ class Spider:
             query = "?class=%s&page=%d" % (quote(tid, safe=""), page)
         return self._list(self.host + "/y.php" + query, page)
 
-    def detailContent(self, ids):
+    def detailContent(self, ids=None):
         if isinstance(ids, str):
             text = ids.strip()
             if text.startswith("[") or text.startswith("{"):

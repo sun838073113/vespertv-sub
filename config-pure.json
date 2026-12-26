@@ -5347,17 +5347,6 @@
    "playerType": 2
   },
   {
-   "key": "yinshuidong",
-   "name": "影视｜yinshuidong",
-   "type": 3,
-   "api": "./py/yinshuidong.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
    "key": "yiqicao",
    "name": "影视｜yiqicao",
    "type": 3,
@@ -5439,17 +5428,6 @@
    "name": "直播｜yyds直播",
    "type": 3,
    "api": "./py/yyds%E7%9B%B4%E6%92%AD.py",
-   "searchable": 1,
-   "quickSearch": 1,
-   "filterable": 1,
-   "changeable": 1,
-   "playerType": 2
-  },
-  {
-   "key": "zhenshirenqi",
-   "name": "影视｜zhenshirenqi",
-   "type": 3,
-   "api": "./py/zhenshirenqi.py",
    "searchable": 1,
    "quickSearch": 1,
    "filterable": 1,

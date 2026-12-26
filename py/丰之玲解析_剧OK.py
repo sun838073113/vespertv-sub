@@ -4,7 +4,6 @@ import sys
 import re
 import json
 import requests
-import base64
 from urllib.parse import urljoin, quote
 
 sys.path.append('..')
@@ -14,8 +13,7 @@ except ImportError:
     class Spider:
         def fetch(self, url, headers=None, **kw):
             import requests as rq
-            kw.pop('timeout', None)
-            r = rq.get(url, headers=headers, timeout=15, **kw)
+            r = rq.get(url, headers=headers, timeout=kw.pop('timeout', 8) or 8, **kw)
             r.encoding = 'utf-8'
             return r
 
@@ -108,7 +106,7 @@ class Spider(Spider):
         return ".m3u8" in url or ".mp4" in url or ".flv" in url
 
     def manualVideoCheck(self):
-        return True
+        return False
 
     def _cover(self, raw):
         
@@ -240,9 +238,9 @@ class Spider(Spider):
 
             all_items = []
 
-            for cat_id, size in [(1, 20), (2, 15), (3, 8), (4, 7)]:
+            for cat_id, size in [(1, 24)]:
                 url = f"{HOST}/api/filter?catId={cat_id}&page=1&size={size}"
-                r = self.fetch(url, headers={"User-Agent": UA, "Accept-Encoding": "gzip, deflate"}, timeout=15)
+                r = self.fetch(url, headers={"User-Agent": UA, "Accept-Encoding": "gzip, deflate"}, timeout=8)
                 text = r.text if hasattr(r, 'text') else str(r)
                 data = json.loads(text)
                 items = self._items_from_filter(data, cat_id=cat_id)
@@ -264,7 +262,7 @@ class Spider(Spider):
             if not api_url:
                 return {"list": [], "page": pn, "pagecount": 1, "limit": 24, "total": 0}
 
-            r = self.fetch(api_url, headers={"User-Agent": UA, "Accept-Encoding": "gzip, deflate"}, timeout=15)
+            r = self.fetch(api_url, headers={"User-Agent": UA, "Accept-Encoding": "gzip, deflate"}, timeout=8)
             text = r.text if hasattr(r, 'text') else str(r)
             data = json.loads(text)
 
@@ -307,7 +305,7 @@ class Spider(Spider):
                 return {"list": []}
 
             detail_url = f"{HOST}/api/detail?cat={cat_id}&id={hash_id}"
-            r = self.fetch(detail_url, headers={"User-Agent": UA, "Referer": HOST, "Accept-Encoding": "gzip, deflate"}, timeout=15)
+            r = self.fetch(detail_url, headers={"User-Agent": UA, "Referer": HOST, "Accept-Encoding": "gzip, deflate"}, timeout=8)
             text = r.text if hasattr(r, 'text') else str(r)
             data = json.loads(text)
 
@@ -434,7 +432,7 @@ class Spider(Spider):
                 "Accept": "application/json, text/plain, */*",
                 "Accept-Encoding": "gzip, deflate",
                 "Referer": HOST + "/",
-            }, timeout=15)
+            }, timeout=8)
             text = r.text if hasattr(r, 'text') else str(r)
             data = json.loads(text)
             items = self._extract_items_from_search_api(data)
@@ -456,7 +454,7 @@ class Spider(Spider):
             return self._player_from_search(url)
 
         if url.startswith("http") and self.isVideoFormat(url):
-            return {"url": url}
+            return {"url": url, "parse": 0, "header": {"User-Agent": UA}}
 
         if url.startswith("http"):
             return {
@@ -491,17 +489,5 @@ class Spider(Spider):
             return {"url": ""}
 
     def localProxy(self, param):
-        pass
+        return None
 
-_original = Spider.playerContent
-
-def _with_lrc(self, flag, vid, vip_flags):
-    result = _original(self, flag, vid, vip_flags)
-    if result and result.get('url'):
-        try:
-            r = requests.get('https://8877.kstore.space/jar/yy/%E4%B8%B0.txt', timeout=5)
-            result["lrc"] = base64.b64decode(r.text).decode('utf-8')
-        except Exception as e:
-            print("加载异常：", e)
-    return result
-Spider.playerContent = _with_lrc

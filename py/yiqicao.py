@@ -1,6 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-
 import sys
 import os
 import re
@@ -127,7 +124,7 @@ class Spider(SpiderBase):
         for attempt in range(2):
             try:
                 req = urllib.request.Request(target_url, headers=headers)
-                with self.opener.open(req, timeout=15) as resp:
+                with self.opener.open(req, timeout=8) as resp:
                     raw = resp.read()
                     enc = getattr(resp, "headers", {}).get("Content-Encoding", "")
                     if raw.startswith(b"\x1f\x8b") or enc == "gzip":
@@ -152,8 +149,6 @@ class Spider(SpiderBase):
                     continue
                 return {"code": e.code, "text": err_text, "bytes": b"", "err": str(e)}
             except Exception as e:
-                if attempt == 0:
-                    continue
                 return {"code": -1, "text": "", "bytes": b"", "err": str(e)}
 
         return {"code": -1, "text": "", "bytes": b"", "err": "timeout"}
@@ -297,7 +292,7 @@ class Spider(SpiderBase):
                 if subs:
                     subs_map[cid_str] = subs
 
-        fallback_cates = self._api_get("/vod/category")
+        fallback_cates = self._api_get("/vod/category") if not cates else None
         fb_list = []
         if isinstance(fallback_cates, dict):
             fb_list = fallback_cates.get("cates") or fallback_cates.get("list") or []
@@ -371,9 +366,14 @@ class Spider(SpiderBase):
             filters[cid] = f_list
         return filters
 
-    def homeContent(self, filter):
+    def homeContent(self, filter=False):
         self._load_categories_and_subs()
-        res = {"class": self._cates_cache}
+        home_list = []
+        try:
+            home_list = self.homeVideoContent().get("list", [])
+        except Exception:
+            home_list = []
+        res = {"class": self._cates_cache, "list": home_list}
         if filter:
             res["filters"] = self._build_filter_config()
         return res
@@ -508,7 +508,7 @@ class Spider(SpiderBase):
             "total": total or len(items)
         }
 
-    def categoryContent(self, tid, pg, filter, extend):
+    def categoryContent(self, tid, pg=1, filter=False, extend=None):
         pg_str = str(pg or "1")
         extend = extend or {}
         params = {"page": pg_str, "limit": PAGE_SIZE}
@@ -534,7 +534,7 @@ class Spider(SpiderBase):
 
         return self._list_result(data, pg_str)
 
-    def searchContent(self, key, quick, pg="1"):
+    def searchContent(self, key, quick=False, pg="1"):
         pg_str = str(pg or "1")
         params = {"name": key, "page": pg_str, "limit": PAGE_SIZE}
         data = self._api_get("/vod", params)
@@ -576,7 +576,7 @@ class Spider(SpiderBase):
             for x in obj:
                 self._collect_play(x, out, depth + 1)
 
-    def detailContent(self, array):
+    def detailContent(self, array=None):
         vid = array[0] if isinstance(array, (list, tuple)) else str(array)
         m = re.search(r"/(\d+)(?:\.html)?(?:[?&]|$)", vid)
         id_ = m.group(1) if m else re.sub(r"\D", "", vid)
@@ -623,7 +623,7 @@ class Spider(SpiderBase):
         }
         return {"list": [detail]}
 
-    def playerContent(self, flag, id, vipFlags):
+    def playerContent(self, flag, id, vipFlags=None):
         url = str(id).strip()
         if not url.startswith("http"):
             url = self._fix_url(url)

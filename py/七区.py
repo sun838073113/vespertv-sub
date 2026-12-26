@@ -1,5 +1,5 @@
-# coding=utf-8
-#!/usr/bin/python
+              
+                 
 import sys
 sys.path.append('..')
 from base.spider import Spider
@@ -27,20 +27,18 @@ class Spider(Spider):
             'Connection': 'keep-alive',
             'Referer': self.host
         }
-        # 定义特殊分区ID列表
+                    
         self.special_categories = ['37', '43', '40', '49', '44', '41', '39', '45', '42', '38', '66', '46', '48', '47']
         self.log(f"苹果视频爬虫初始化完成，主站: {self.host}")
 
     def html(self, content):
-        """将HTML内容转换为可查询的对象"""
         try:
             return etree.HTML(content)
         except:
             self.log("HTML解析失败")
             return None
 
-    def regStr(self, pattern, string, index=1):
-        """正则表达式提取字符串"""
+    def _reg(self, pattern, string, index=1):
         try:
             match = re.search(pattern, string, re.IGNORECASE)
             if match and len(match.groups()) >= index:
@@ -50,15 +48,14 @@ class Spider(Spider):
         return ""
 
     def isVideoFormat(self, url):
-        pass
+        return any(x in (url or '') for x in ['.m3u8','.mp4','.flv','.ts'])
 
     def manualVideoCheck(self):
-        pass
+        return False
 
-    def homeContent(self, filter):
-        """获取首页内容和分类"""
+    def homeContent(self, filter=False):
         result = {}
-        # 分类定义
+              
         classes = [
             {'type_id': '618636.xyz_37', 'type_name': '国产AV'},
             {'type_id': '618636.xyz_43', 'type_name': '探花AV'},
@@ -98,8 +95,14 @@ class Spider(Spider):
         return result
 
     def homeVideoContent(self):
-        """分类定义 - 兼容性方法"""
+        try:
+            r=self.categoryContent('618636.xyz_37','1',False,{})
+            if r.get('list'):
+                return r
+        except Exception:
+            pass
         return {
+            'list': [],
             'class': [
                 {'type_id': '618636.xyz_37', 'type_name': '国产AV'},
                 {'type_id': '618636.xyz_43', 'type_name': '探花AV'},
@@ -118,8 +121,7 @@ class Spider(Spider):
             ]
         }
 
-    def categoryContent(self, tid, pg, filter, extend):
-        """分类内容 - 修复版"""
+    def categoryContent(self, tid, pg, filter=False, extend=None):
         try:
             domain, type_id = tid.split('_')
             url = f"https://{domain}/index.php/vod/type/id/{type_id}.html"
@@ -139,15 +141,15 @@ class Spider(Spider):
                 
             videos = self._get_videos(doc, category_id=type_id, limit=20)
             
-            # 尝试从分页元素中提取真实的分页信息
-            pagecount = 5  # 默认值
-            total = 100    # 默认值
+                               
+            pagecount = 5       
+            total = 100         
             
-            # 查找分页信息
+                    
             page_elements = doc.xpath('//ul[@class="pagination"]/li/a')
             if page_elements:
                 try:
-                    # 查找尾页链接
+                            
                     last_page = None
                     for elem in page_elements:
                         if '尾' in elem.text or 'last' in elem.text.lower():
@@ -171,10 +173,9 @@ class Spider(Spider):
             self.log(f"分类内容获取出错: {str(e)}")
             return {'list': []}
 
-    def searchContent(self, key, quick, pg="1"):
-        """搜索功能 - 修复版"""
+    def searchContent(self, key, quick=False, pg="1"):
         try:
-            # 构造搜索URL
+                     
             search_url = f"{self.host}/index.php/vod/search/wd/{urllib.parse.quote(key)}/page/{pg}.html"
             self.log(f"搜索URL: {search_url}")
             
@@ -190,7 +191,7 @@ class Spider(Spider):
             
             videos = self._get_videos(doc, limit=20)
             
-            # 分页信息
+                  
             pagecount = 5
             total = 100
             
@@ -206,11 +207,10 @@ class Spider(Spider):
             return {'list': []}
 
     def detailContent(self, ids):
-        """详情页面 - 修复版"""
         try:
             vid = ids[0]
             
-            # 检查是否是特殊分区的链接
+                          
             if vid.startswith('special_'):
                 parts = vid.split('_')
                 if len(parts) >= 4:
@@ -221,14 +221,14 @@ class Spider(Spider):
                     
                     self.log(f"特殊分区视频，直接使用链接: {play_url}")
                     
-                    # 从播放链接中提取视频URL
+                                   
                     parsed_url = urllib.parse.urlparse(play_url)
                     query_params = urllib.parse.parse_qs(parsed_url.query)
                     video_url = query_params.get('v', [''])[0]
                     pic_url = query_params.get('b', [''])[0]
                     title_encrypted = query_params.get('m', [''])[0]
                     
-                    # 解码标题
+                          
                     title = self._decrypt_title(title_encrypted)
                     
                     return {
@@ -243,7 +243,7 @@ class Spider(Spider):
                         }]
                     }
             
-            # 常规处理
+                  
             if '_' in vid and len(vid.split('_')) > 2:
                 domain, category_id, video_id = vid.split('_')
             else:
@@ -268,12 +268,11 @@ class Spider(Spider):
             self.log(f"详情获取出错: {str(e)}")
             return {'list': []}
 
-    def playerContent(self, flag, id, vipFlags):
-        """播放链接 - 修复版"""
+    def playerContent(self, flag, id, vipFlags=None):
         try:
             self.log(f"获取播放链接: flag={flag}, id={id}")
             
-            # 检查是否是特殊分区的链接
+                          
             if id.startswith('special_'):
                 parts = id.split('_')
                 if len(parts) >= 4:
@@ -284,7 +283,7 @@ class Spider(Spider):
                     
                     self.log(f"特殊分区视频，直接使用链接: {play_url}")
                     
-                    # 从播放链接中提取视频URL
+                                   
                     parsed_url = urllib.parse.urlparse(play_url)
                     query_params = urllib.parse.parse_qs(parsed_url.query)
                     video_url = query_params.get('v', [''])[0]
@@ -298,7 +297,7 @@ class Spider(Spider):
                         self.log(f"从特殊链接中提取到视频地址: {video_url}")
                         return {'parse': 0, 'playUrl': '', 'url': video_url}
             
-            # 检查传入的ID是否为完整URL
+                             
             if id.startswith('http'):
                 self.log("ID 是一个完整URL，直接解析参数")
                 parsed_url = urllib.parse.urlparse(id)
@@ -332,7 +331,7 @@ class Spider(Spider):
                     self.log("无法从页面提取视频链接，返回原始URL")
                     return {'parse': 1, 'playUrl': '', 'url': id}
 
-            # 从 id 格式中提取视频ID和分类ID
+                                 
             if id.count('_') >= 2:
                 parts = id.split('_')
                 video_id = parts[-1]
@@ -343,7 +342,7 @@ class Spider(Spider):
             
             self.log(f"视频ID: {video_id}, 分类ID: {category_id}")
             
-            # 对于特殊分类，使用直接解析播放页面的方式
+                                  
             if category_id in self.special_categories:
                 self.log("特殊分类，尝试从详情页提取直接播放链接")
                 play_page_url = f"{self.host}/index.php/vod/play/id/{video_id}.html"
@@ -371,7 +370,6 @@ class Spider(Spider):
             return {'parse': 1, 'playUrl': '', 'url': play_url}
 
     def _get_video_by_api(self, id, video_id):
-        """通过API获取视频地址"""
         try:
             api_url = f"{self.api_host}/api/v2/vod/reqplay/{video_id}"
             self.log(f"请求API获取视频地址: {api_url}")
@@ -420,7 +418,6 @@ class Spider(Spider):
             return {'parse': 1, 'playUrl': '', 'url': play_url}
 
     def _extract_direct_video_url(self, html_content):
-        """从HTML内容中提取直接播放链接"""
         try:
             patterns = [
                 r'v=([^&]+\.(?:m3u8|mp4))',
@@ -448,13 +445,12 @@ class Spider(Spider):
             return None
 
     def _get_videos(self, doc, category_id=None, limit=None):
-        """获取影片列表 - 根据实际网站结构修复"""
         try:
             videos = []
-            # 修复XPath选择器，匹配实际的HTML结构
+                                    
             elements = doc.xpath('//ul[@class="thumbnail-group"]//a[@class="thumbnail"]')
             if not elements:
-                # 尝试其他可能的选择器
+                            
                 elements = doc.xpath('//a[contains(@class, "thumbnail")]')
                 
             self.log(f"找到 {len(elements)} 个视频元素")
@@ -470,19 +466,18 @@ class Spider(Spider):
             return []
 
     def _extract_video(self, element, category_id=None):
-        """提取影片信息 - 修复版"""
         try:
-            # 获取链接
+                  
             link = element.xpath('./@href')[0]
             if link.startswith('/'):
                 link = self.host + link
             
-            # 检查是否是特殊分区的链接
+                          
             is_special_link = '/html/28k.html' in link or '/html/ar.html' in link
             
-            # 对于特殊分区，直接使用链接本身作为ID
+                                 
             if is_special_link and category_id in self.special_categories:
-                # 从链接中提取视频ID
+                            
                 parsed_url = urllib.parse.urlparse(link)
                 query_params = urllib.parse.parse_qs(parsed_url.query)
                 video_url = query_params.get('v', [''])[0]
@@ -498,8 +493,8 @@ class Spider(Spider):
                 
                 final_vod_id = f"special_{category_id}_{video_id}_{urllib.parse.quote(link)}"
             else:
-                # 常规处理
-                vod_id = self.regStr(r'/id/(\d+)\.html', link)
+                      
+                vod_id = self._reg(r'/id/(\d+)\.html', link)
                 if not vod_id:
                     vod_id = str(hash(link) % 1000000)
                 
@@ -507,7 +502,7 @@ class Spider(Spider):
                 if category_id:
                     final_vod_id = f"618636.xyz_{category_id}_{vod_id}"
             
-            # 提取标题 - 修复选择器
+                          
             title_elem = element.xpath('.//span[@class="title km-script"]/text()')
             if not title_elem:
                 title_elem = element.xpath('.//span[contains(@class, "title")]/text()')
@@ -524,7 +519,7 @@ class Spider(Spider):
             title_encrypted = title_elem[0].strip()
             title = self._decrypt_title(title_encrypted)
             
-            # 提取图片 - 修复选择器
+                          
             pic_elem = element.xpath('.//img/@data-original')
             if not pic_elem:
                 pic_elem = element.xpath('.//img/@src')
@@ -548,7 +543,6 @@ class Spider(Spider):
             return None
 
     def _decrypt_title(self, encrypted_text):
-        """解密标题"""
         try:
             decrypted_chars = []
             for char in encrypted_text:
@@ -564,7 +558,6 @@ class Spider(Spider):
             return encrypted_text
 
     def _get_detail(self, doc, html_content, vid):
-        """获取详情信息 - 修复版"""
         try:
             title = self._get_text(doc, ['//h1/text()', '//title/text()'])
             pic = self._get_text(doc, ['//div[contains(@class,"dyimg")]//img/@src', '//img[contains(@class,"poster")]/@src'])
@@ -577,7 +570,7 @@ class Spider(Spider):
             play_from = []
             play_urls = []
             
-            # 修复播放链接提取逻辑
+                        
             player_link_patterns = [
                 r'href="(/html/28k\.html[^"]*)"',
                 r'href="(/html/ar\.html[^"]*)"',
@@ -623,7 +616,6 @@ class Spider(Spider):
             return None
 
     def _get_text(self, doc, selectors):
-        """通用文本提取"""
         for selector in selectors:
             try:
                 texts = doc.xpath(selector)
@@ -635,11 +627,9 @@ class Spider(Spider):
         return ''
 
     def log(self, message):
-        """日志输出"""
         print(f"[苹果视频] {message}")
 
     def fetch(self, url, headers=None, method='GET', data=None, timeout=10):
-        """网络请求"""
         try:
             if headers is None:
                 headers = self.headers
@@ -652,7 +642,7 @@ class Spider(Spider):
             self.log(f"网络请求失败: {url}, 错误: {str(e)}")
             return None
 
-# 注册爬虫
+      
 if __name__ == '__main__':
     from base.spider import Spider as BaseSpider
     BaseSpider.register(Spider())
